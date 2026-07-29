@@ -2,8 +2,8 @@
  * 内置模拟 AI 引擎 —— 基于本地便签数据的规则式智能回复。
  * 所有 AI 功能在 mock 模式下即可完整演示：打字机延迟、结构化整理、回忆书检索问答。
  */
-import { format, getISOWeek } from 'date-fns'
-import type { Note, NoteSource, ReportType, ThinkingStep } from '@/types'
+import { format, addDays, getISOWeek } from 'date-fns'
+import type { Note, NoteSource, PlanItem, PlanScenario, PlanTimeRange, ReportType, ThinkingStep } from '@/types'
 import type {
   AIChatMessage,
   AIProvider,
@@ -157,6 +157,49 @@ ${prose ? `${prose}。` : '暂无内容'}
 > 🐟 ${time}
 
 ${tags.map((t) => `#${t}`).join(' ')}`
+}
+
+/* ---------------- 计划生成 ---------------- */
+
+function buildPlanMock(raw: string, timeRange: PlanTimeRange, scenario: PlanScenario): { markdown: string; planItems: PlanItem[] } {
+  const sentences = splitSentences(raw)
+  const scenarios: Record<PlanScenario, { label: string; icon: string }> = {
+    work: { label: '高效工作', icon: '💼' },
+    study: { label: '学习充电', icon: '📚' },
+    life: { label: '生活综合', icon: '🏠' },
+  }
+  const timeLabels: Record<PlanTimeRange, string> = {
+    today: format(new Date(), 'M月d日'),
+    week: `${format(new Date(), 'M月d日')} - ${format(addDays(new Date(), 7), 'M月d日')}`,
+    month: format(new Date(), 'yyyy年M月'),
+  }
+
+  // 按优先级规则分配：带「重要/必须/紧急」→ high，「考虑/可以/顺便」→ low，其余 medium
+  const items: PlanItem[] = sentences.map((s, i) => {
+    let priority: PlanItem['priority'] = 'medium'
+    if (/重要|必须|紧急|关键|核心|一定|务必|千万别忘|优先/.test(s)) priority = 'high'
+    else if (/考虑|可以|顺便|有空|或者|或许|可能/.test(s)) priority = 'low'
+    return { id: `pi-${i}`, text: s, done: false, order: i, priority, note: '' }
+  })
+
+  const priorityLabel = { high: '🔴 高优', medium: '🟡 中优', low: '🟢 低优' }
+  const label = scenarios[scenario].label
+  const icon = scenarios[scenario].icon
+
+  const markdown = `## ${icon} ${label} · ${timeLabels[timeRange]} 计划
+
+> 由小鱼根据你的记录自动生成 ✦
+
+${items.length > 0 ? items.map((pi) => `- [ ] ${pi.text} ${priorityLabel[pi.priority]}`).join('\n') : '- 暂无计划'}`
+
+  // 计划 Markdown 末尾嵌入 JSON 数据块
+  const markdownWithJSON = `${markdown}
+
+\`\`\`plan-json
+${JSON.stringify(items, null, 2)}
+\`\`\``
+
+  return { markdown: markdownWithJSON, planItems: items }
 }
 
 /* ---------------- 回忆书检索 ---------------- */
@@ -313,7 +356,22 @@ class MockEngine implements AIProvider {
   async structure(raw: string, opts?: StructureOptions): Promise<string> {
     await sleep(1200) // 模拟引擎思考延迟（home.md：1.2s）
     throwIfAborted(opts?.signal)
-    const full = opts?.target === 'memo' ? buildMemoMarkdown(raw) : buildDailyMarkdown(raw)
+    let full: string
+    if (opts?.target === 'memo') {
+      full = buildMemoMarkdown(raw)
+    } else if (opts?.target === 'plan') {
+      // 计划模式：内嵌 planItems JSON，由调用方从 Markdown 中解析
+      const { markdown } = buildPlanMock(raw, opts?.planTimeRange ?? 'today', opts?.planScenario ?? 'work')
+      full = markdown
+    } else {
+      full = buildDailyMarkdown(raw)
+      // 详细版：在 Markdown 输出后追加「详细展开」标注（mock 模式下保持输出结构一致）
+      if (opts?.style === 'detailed') {
+        full = full.replace('### ✅ 完成事项', '### ✅ 完成事项（详细）')
+          .replace('### ⚠️ 问题记录', '### ⚠️ 问题记录（详细）')
+          .replace('### 📌 明日计划', '### 📌 明日计划（详细）')
+      }
+    }
     const out = await streamText(full, opts, 28)
     recordTokens(raw, out)
     return out

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { motion } from 'framer-motion'
-import { Database, Info, Keyboard, SlidersHorizontal, Sparkles, type LucideIcon } from 'lucide-react'
+import { Database, FileClock, Info, Keyboard, SlidersHorizontal, Sparkles, type LucideIcon } from 'lucide-react'
 import { usePageHeader } from '@/components/Layout'
 import { cn } from '@/lib/utils'
 import PreferencesSection from './settings/PreferencesSection'
@@ -12,11 +12,12 @@ import AboutSection from './settings/AboutSection'
 
 type SectionId = 'prefs' | 'ai' | 'shortcuts' | 'data' | 'about'
 
-const NAV: Array<{ id: SectionId; label: string; icon: LucideIcon; aiBadge?: boolean }> = [
+const NAV: Array<{ id: SectionId | 'history'; label: string; icon: LucideIcon; aiBadge?: boolean; external?: boolean }> = [
   { id: 'prefs', label: '偏好', icon: SlidersHorizontal },
   { id: 'ai', label: 'AI 供应商', icon: Sparkles, aiBadge: true },
   { id: 'shortcuts', label: '快捷键', icon: Keyboard },
   { id: 'data', label: '数据管理', icon: Database },
+  { id: 'history', label: 'AI 日报记录', icon: FileClock, external: true },
   { id: 'about', label: '关于', icon: Info },
 ]
 
@@ -57,8 +58,10 @@ export default function Settings() {
       const probe = window.scrollY + 140
       let current: SectionId = 'prefs'
       for (const nav of NAV) {
-        const el = sectionRefs.current[nav.id]
-        if (el && el.offsetTop <= probe) current = nav.id
+        if (nav.external) continue
+        const id = nav.id as SectionId
+        const el = sectionRefs.current[id]
+        if (el && el.offsetTop <= probe) current = id
       }
       setActive(current)
     }
@@ -67,7 +70,11 @@ export default function Settings() {
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
 
-  const jump = (id: SectionId) => {
+  const jump = (id: SectionId | 'history') => {
+    if (id === 'history') {
+      navigate('/history')
+      return
+    }
     scrollingLockRef.current = true
     setActive(id)
     navigate(`#${id}`, { replace: true })
@@ -112,12 +119,12 @@ export default function Settings() {
 
       {/* 右侧设置卡片区 */}
       <div className="min-w-0 w-full flex-1 pb-[4vh]" style={{ maxWidth: '65vw' }}>
-        {NAV.map((item, groupIdx) => (
+        {NAV.filter((item) => !item.external).map((item, groupIdx) => (
           <section
             key={item.id}
             id={item.id}
             ref={(el) => {
-              sectionRefs.current[item.id] = el
+              sectionRefs.current[item.id as SectionId] = el
             }}
             className="scroll-mt-24"
           >

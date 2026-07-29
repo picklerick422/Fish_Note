@@ -119,23 +119,25 @@ export interface NoteCounts {
   weekly: number
   monthly: number
   memo: number
+  plan: number
 }
 
 /** 便签计数：基线 + 实际存活便签数 */
 export function useNoteCounts(): NoteCounts {
   const notes = useNotesStore((s) => s.notes)
   const counters = useStatsStore((s) => s.counters)
-  const live = { daily: 0, weekly: 0, monthly: 0, memo: 0 }
+  const live = { daily: 0, weekly: 0, monthly: 0, memo: 0, plan: 0 }
   for (const n of notes) {
     if (!n.deletedAt) live[n.kind] += 1
   }
-  const liveTotal = live.daily + live.weekly + live.monthly + live.memo
+  const liveTotal = live.daily + live.weekly + live.monthly + live.memo + live.plan
   return {
     total: counters.notes + liveTotal,
     daily: counters.daily + live.daily,
     weekly: counters.weekly + live.weekly,
     monthly: counters.monthly + live.monthly,
     memo: live.memo,
+    plan: live.plan,
   }
 }
 

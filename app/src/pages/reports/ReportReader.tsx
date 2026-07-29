@@ -191,7 +191,7 @@ export default function ReportReader({ report, onBack, onRegenerate, onDelete }:
         initial={{ y: -8, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-        className="sticky top-[72px] z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface/95 px-8 backdrop-blur"
+        className="sticky top-[var(--system-btn-height,44px)] z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface/95 px-8 backdrop-blur"
       >
         <div className="flex min-w-0 items-center gap-3">
           <button
@@ -260,7 +260,7 @@ export default function ReportReader({ report, onBack, onRegenerate, onDelete }:
           className="hidden xl:block"
           aria-label="报告目录"
         >
-          <div className="sticky top-[160px]">
+          <div className="sticky top-[calc(var(--system-btn-height,44px)+88px)]">
             <h4 className="px-2.5 text-[12px] font-semibold tracking-[0.06em] text-ink-400">目录</h4>
             <div className="mt-2 flex flex-col">
               {toc.length === 0 && <p className="px-2.5 text-[12px] text-ink-400">本报告暂无章节</p>}
@@ -316,7 +316,7 @@ export default function ReportReader({ report, onBack, onRegenerate, onDelete }:
           transition={{ delay: 0.3, duration: 0.3 }}
           className="hidden lg:block"
         >
-          <div className="sticky top-[160px] flex flex-col gap-4">
+          <div className="sticky top-[calc(var(--system-btn-height,44px)+88px)] flex flex-col gap-4">
             {sourcesCard}
             {infoCard}
           </div>

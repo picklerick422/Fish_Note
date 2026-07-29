@@ -3,7 +3,7 @@
  * 页面层只依赖本文件 + `getAIProvider()`，不关心底层是模拟引擎还是 OpenAI 兼容 API。
  * 所有方法返回完整文本的 Promise；流式输出通过 opts.onToken 回调逐段推送。
  */
-import type { Note, NoteSource, ReportType, ThinkingStep } from '@/types'
+import type { Note, NoteSource, PlanScenario, PlanTimeRange, ReportType, ThinkingStep } from '@/types'
 
 export interface AIChatMessage {
   role: 'system' | 'user' | 'assistant'
@@ -18,8 +18,14 @@ export interface StreamOptions {
 }
 
 export interface StructureOptions extends StreamOptions {
-  /** 整理目标：daily = 结构化日报；memo = 条理清晰的随手记 */
-  target?: 'daily' | 'memo'
+  /** 整理目标：daily = 结构化日报；memo = 条理清晰的随手记；plan = 结构化计划清单 */
+  target?: 'daily' | 'memo' | 'plan'
+  /** 日报/计划风格（target='daily' 或 'plan' 时生效） */
+  style?: 'concise' | 'detailed'
+  /** 计划时间范围（仅 target='plan' 生效） */
+  planTimeRange?: PlanTimeRange
+  /** 计划场景（仅 target='plan' 生效） */
+  planScenario?: PlanScenario
 }
 
 export interface GenerateReportInput {

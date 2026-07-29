@@ -2,17 +2,19 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ExternalLink, RefreshCw, Sparkles } from 'lucide-react'
+import type { DailyStyle, PlanScenario, PlanTimeRange } from '@/types'
 import AISparkleButton from '@/components/shared/AISparkleButton'
 import Kbd from '@/components/shared/Kbd'
 import MarkdownRenderer from '@/components/shared/MarkdownRenderer'
 import SegmentedControl from '@/components/shared/SegmentedControl'
 import { Button } from '@/components/ui/button'
-import { getAIProvider, isAbortError } from '@/ai'
+import { getAIProvider, isAbortError, parsePlanOutput } from '@/ai'
 import { cn } from '@/lib/utils'
 import { notify } from '@/lib/toast'
 import { useAIReady, useSettingsStore } from '@/store/useSettingsStore'
 import { useNotesStore } from '@/store/useNotesStore'
 import { useStatsStore } from '@/store/useStatsStore'
+import { useDailyHistoryStore } from '@/store/useDailyHistoryStore'
 
 const PLACEHOLDERS = [
   '随便写点什么…比如：今天把订单模块联调完了，分页 bug 修了俩，明天要和前端对优惠券接口，别忘了问张老师要测试账号',
@@ -30,9 +32,14 @@ export default function QuickCapture() {
   const addInspiration = useStatsStore((s) => s.addInspiration)
   const recordActivity = useStatsStore((s) => s.recordActivity)
   const userName = useSettingsStore((s) => s.userName)
+  const addRecord = useDailyHistoryStore((s) => s.addRecord)
+  const markRecordSaved = useDailyHistoryStore((s) => s.markSaved)
 
   const [text, setText] = useState('')
-  const [target, setTarget] = useState<'daily' | 'memo'>('daily')
+  const [target, setTarget] = useState<'daily' | 'memo' | 'plan'>('daily')
+  const [dailyStyle, setDailyStyle] = useState<DailyStyle>('concise')
+  const [planTimeRange, setPlanTimeRange] = useState<PlanTimeRange>('today')
+  const [planScenario, setPlanScenario] = useState<PlanScenario>('work')
   const [generating, setGenerating] = useState(false)
   const [preview, setPreview] = useState<string | null>(null)
   const [done, setDone] = useState(false)
@@ -41,6 +48,7 @@ export default function QuickCapture() {
   const [phIndex, setPhIndex] = useState(0)
   const [retryCount, setRetryCount] = useState(0)
   const abortRef = useRef<AbortController | null>(null)
+  const planNoteIdRef = useRef<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const saveBtnRef = useRef<HTMLButtonElement>(null)
 
@@ -82,12 +90,29 @@ export default function QuickCapture() {
     try {
       const md = await getAIProvider().structure(raw, {
         target,
+        style: target === 'daily' ? dailyStyle : undefined,
+        planTimeRange: target === 'plan' ? planTimeRange : undefined,
+        planScenario: target === 'plan' ? planScenario : undefined,
         signal: controller.signal,
         onToken: (_, full) => setPreview(full),
       })
       setPreview(md)
       setElapsed(((Date.now() - t0) / 1000).toFixed(1))
       setDone(true)
+      // 记录到日报历史
+      if (target === 'daily') {
+        addRecord({ input: raw, output: md, style: dailyStyle })
+      }
+      // 计划模式：生成即保存，替换预览为干净的 Markdown（去除 JSON 块）
+      if (target === 'plan') {
+        const { planItems, contentMarkdown } = parsePlanOutput(md)
+        setPreview(contentMarkdown)
+        const title = `📋 计划 ${new Date().toLocaleString('zh-CN', { month: 'short', day: 'numeric' })}`
+        const note = addNote({ title, contentMarkdown, kind: 'plan', notebookId: 'nb-plan', tags: ['计划'], aiGenerated: true, planItems })
+        planNoteIdRef.current = note.id
+        addXP(20)
+        recordActivity()
+      }
     } catch (err) {
       if (!isAbortError(err)) notify.error('AI 整理失败，请稍后重试')
       setPreview(null)
@@ -107,11 +132,30 @@ export default function QuickCapture() {
     setText('')
   }, [text, addNote, recordActivity])
 
+  const extractTitleAndTags = useCallback(() => {
+    if (target === 'plan') {
+      const title = `计划 ${new Date().toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+      return { title, tags: ['计划'], notebookId: 'nb-plan' }
+    }
+    const title = preview?.match(/^#{1,3}\s*(.+)$/m)?.[1]?.slice(0, 40) ?? `日报 ${new Date().toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+    const tags = [...(preview?.matchAll(/#([^\s#]+)/g) ?? [])].map((m) => m[1]).slice(0, 6)
+    const notebookId = target === 'daily' ? 'nb-daily' : 'nb-life'
+    return { title, tags, notebookId }
+  }, [preview, target])
+
   const handleSave = useCallback(() => {
     if (!preview || !done) return
-    const title = preview.match(/^#{1,3}\s*(.+)$/m)?.[1]?.slice(0, 40) ?? '未命名便签'
-    const tags = [...preview.matchAll(/#([^\s#]+)/g)].map((m) => m[1]).slice(0, 6)
-    const notebookId = target === 'daily' ? 'nb-daily' : 'nb-life'
+    // 计划模式：已自动保存，点击跳转到首页计划卡片
+    if (target === 'plan') {
+      notify.success('今日计划已生成')
+      setPreview(null)
+      setDone(false)
+      setText('')
+      const el = document.getElementById('today-plan')
+      if (el) el.scrollIntoView({ behavior: 'smooth' })
+      return
+    }
+    const { title, tags, notebookId } = extractTitleAndTags()
     addNote({ title, contentMarkdown: preview, kind: target, notebookId, tags, aiGenerated: true })
     addXP(20)
     recordActivity()
@@ -126,10 +170,36 @@ export default function QuickCapture() {
     setTimeout(() => addInspiration(20), 550)
     const nbName = notebooks.find((n) => n.id === notebookId)?.name ?? '便签'
     notify.success(`已保存到「${nbName}」· 灵感收益 +20`)
+    // 标记最近一条日报记录为已保存
+    if (target === 'daily') {
+      const records = useDailyHistoryStore.getState().records
+      if (records.length > 0) markRecordSaved(records[0].id)
+    }
     setPreview(null)
     setDone(false)
     setText('')
-  }, [preview, done, target, addNote, addXP, addInspiration, recordActivity, notebooks])
+  }, [preview, done, target, extractTitleAndTags, addNote, addXP, addInspiration, recordActivity, notebooks])
+
+  const openInEditor = useCallback(() => {
+    if (!preview || !done) return
+    // 计划模式：跳转到已保存的 Note
+    if (target === 'plan' && planNoteIdRef.current) {
+      setPreview(null)
+      setDone(false)
+      setText('')
+      navigate(`/notes?open=${planNoteIdRef.current}`)
+      return
+    }
+    const { title, tags, notebookId } = extractTitleAndTags()
+    const note = addNote({ title, contentMarkdown: preview, kind: target, notebookId, tags, aiGenerated: true })
+    addXP(20)
+    recordActivity()
+    setTimeout(() => addInspiration(20), 550)
+    setPreview(null)
+    setDone(false)
+    setText('')
+    navigate(`/notes?open=${note.id}`)
+  }, [preview, done, target, extractTitleAndTags, addNote, addXP, addInspiration, recordActivity, navigate])
 
   const charCount = text.replace(/\s/g, '').length
   const canSubmit = charCount >= 2 && !generating
@@ -141,7 +211,7 @@ export default function QuickCapture() {
       animate={{ y: 0, opacity: 1 }}
       transition={{ delay: 0.32, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
       className={cn(
-        'col-span-12 flex flex-col rounded-r-xl border bg-surface p-6 transition-shadow duration-200 xl:col-span-8',
+        'col-span-12 flex flex-col rounded-r-xl border bg-surface p-6 transition-shadow duration-200',
         focused ? 'border-ai-500/60 shadow-ai' : 'border-line shadow-card',
       )}
     >
@@ -201,11 +271,65 @@ export default function QuickCapture() {
             options={[
               { value: 'memo', label: '随手记' },
               { value: 'daily', label: '日报' },
+              { value: 'plan', label: '计划' },
             ]}
             value={target}
             onChange={setTarget}
             size="sm"
           />
+          {target === 'daily' && (
+            <AnimatePresence>
+              <motion.span
+                initial={{ opacity: 0, width: 0 }}
+                animate={{ opacity: 1, width: 'auto' }}
+                exit={{ opacity: 0, width: 0 }}
+                transition={{ duration: 0.2 }}
+                className="overflow-hidden"
+              >
+                <SegmentedControl
+                  options={[
+                    { value: 'concise', label: '简洁' },
+                    { value: 'detailed', label: '详细' },
+                  ]}
+                  value={dailyStyle}
+                  onChange={(v) => setDailyStyle(v as DailyStyle)}
+                  size="sm"
+                />
+              </motion.span>
+            </AnimatePresence>
+          )}
+          {target === 'plan' && (
+            <AnimatePresence>
+              <motion.span
+                initial={{ opacity: 0, width: 0 }}
+                animate={{ opacity: 1, width: 'auto' }}
+                exit={{ opacity: 0, width: 0 }}
+                transition={{ duration: 0.2 }}
+                className="flex items-center gap-3 overflow-hidden"
+              >
+                <SegmentedControl
+                  options={[
+                    { value: 'today', label: '今日' },
+                    { value: 'week', label: '本周' },
+                    { value: 'month', label: '本月' },
+                  ]}
+                  value={planTimeRange}
+                  onChange={(v) => setPlanTimeRange(v as PlanTimeRange)}
+                  size="sm"
+                />
+                <SegmentedControl
+                  options={[
+                    { value: 'work', label: '💼 工作' },
+                    { value: 'study', label: '📚 学习' },
+                    { value: 'life', label: '🏠 生活' },
+                  ]}
+                  value={planScenario}
+                  onChange={(v) => setPlanScenario(v as PlanScenario)}
+                  size="sm"
+                />
+              </motion.span>
+            </AnimatePresence>
+          )}
           <span className="text-[12px] tracking-[0.02em] text-ink-400">
             {charCount > 0 ? `${charCount} 字` : `${userName}，写点什么吧`}
           </span>
@@ -222,18 +346,20 @@ export default function QuickCapture() {
               disabled={!canSubmit}
               onClick={() => void handleGenerate()}
             >
-              {generating ? '整理中…' : '整理成便签'}
+              {generating ? '整理中…' : target === 'plan' ? '生成计划' : '整理成便签'}
             </AISparkleButton>
           ) : (
             <>
               <span title="请先在设置中配置 AI 供应商">
                 <AISparkleButton size="lg" disabled>
-                  整理成便签
+                  {target === 'plan' ? '生成计划' : '整理成便签'}
                 </AISparkleButton>
               </span>
-              <Button variant="outline" className="h-[38px] rounded-r-sm" disabled={charCount < 2} onClick={saveDirect}>
-                直接保存
-              </Button>
+              {target !== 'plan' && (
+                <Button variant="outline" className="h-[38px] rounded-r-sm" disabled={charCount < 2} onClick={saveDirect}>
+                  直接保存
+                </Button>
+              )}
             </>
           )}
         </div>
@@ -278,7 +404,7 @@ export default function QuickCapture() {
                   className="mt-3 flex items-center gap-2 border-t border-ai-500/10 pt-3"
                 >
                   <Button ref={saveBtnRef} className="h-9 rounded-r-sm" onClick={handleSave}>
-                    {target === 'daily' ? '保存为日报' : '保存为随手记'}
+                    {target === 'plan' ? '查看今日计划' : target === 'daily' ? '保存为日报' : '保存为随手记'}
                   </Button>
                   <Button
                     variant="ghost"
@@ -299,7 +425,7 @@ export default function QuickCapture() {
                     </motion.span>
                     重新整理
                   </Button>
-                  <Button variant="ghost" className="h-9 rounded-r-sm text-ink-500" onClick={() => navigate('/notes')}>
+                  <Button variant="ghost" className="h-9 rounded-r-sm text-ink-500" onClick={openInEditor}>
                     <ExternalLink size={14} className="mr-1" />
                     在编辑器中打开
                   </Button>

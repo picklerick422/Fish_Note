@@ -63,8 +63,8 @@ bash scripts/sync-webapp.sh   # 构建 app/ 并复制产物到 harmony/entry/...
 ```
 app/src/
 ├── ai/              # AI 可插拔 Provider 层
-│   ├── provider.ts      # AIProvider 统一接口定义
-│   ├── index.ts         # getAIProvider() — 根据设置返回 mock/openai 实例
+│   ├── provider.ts      # AIProvider 统一接口定义（7 方法）
+│   ├── index.ts         # getAIProvider() + isAIReady() — 根据设置返回 mock/openai 实例
 │   ├── mockEngine.ts    # 本地模拟引擎（离线可演示全部 AI 功能）
 │   └── openaiProvider.ts # OpenAI 兼容 API Provider
 ├── store/           # zustand 状态切片
@@ -74,28 +74,35 @@ app/src/
 │   ├── useSettingsStore.ts # 主题、AI 配置、用户名、resetAllData()
 │   ├── useStatsStore.ts    # 统计数据（派生指标 + 成就）
 │   ├── useUIStore.ts       # 侧栏折叠等 UI 状态
+│   ├── useDailyHistoryStore.ts # 每日 AI 生成记录历史
 │   └── seed.ts             # 首次使用种子数据
-├── pages/           # 路由页面
+├── pages/           # 路由页面（每个页面有独立子目录存放拆分子组件）
 │   ├── Home.tsx         # 首页工作台（快速记录、热力图、今日摘要）
 │   ├── Notes.tsx        # 便签编辑（Markdown 编辑器 + 笔记本列表）
 │   ├── Memory.tsx       # 回忆书 AI 对话（类 ChatGPT RAG）
 │   ├── Reports.tsx      # 报告中心（生成/查看日报/周报/月报）
 │   ├── Stats.tsx        # 统计面板（热力图、趋势图、成就墙）
-│   └── Settings.tsx     # 设置（AI 配置、偏好、数据管理）
+│   ├── Settings.tsx     # 设置（AI 配置、偏好、数据管理）
+│   └── History.tsx      # 每日历史记录查看
 ├── components/      # 共享组件 + shadcn/ui 组件
 │   ├── Layout.tsx       # 侧栏导航布局（HashRouter + Outlet）
 │   ├── SidebarRail.tsx  # 左侧窄图标导航栏
 │   ├── CommandPalette.tsx # ⌘K 命令面板
-│   ├── shared/          # 业务共享组件（Heatmap、MarkdownRenderer、StreamingText 等）
+│   ├── ThemeRipple.tsx  # 主题切换涟漪动画
+│   ├── shared/          # 业务共享组件（Heatmap、MarkdownRenderer、StreamingText、EmptyState、RollingNumber 等）
 │   └── ui/              # shadcn/ui 组件（button、dialog、dropdown-menu 等）
 ├── lib/             # 工具函数
 │   ├── persistStorage.ts # localStorage 写盘节流（1000ms）
 │   ├── download.ts       # 导出下载（浏览器 <a download> / 鸿蒙壳原生桥）
 │   ├── date.ts           # 日期工具
+│   ├── dailyDigest.ts    # 每日摘要生成逻辑
+│   ├── toast.ts          # Toast 通知封装
 │   └── utils.ts          # cn()、uid() 等
-├── hooks/           # 自定义 hooks
-├── types/index.ts   # 全局类型定义
+├── hooks/           # 自定义 hooks（use-mobile 等）
+├── types/index.ts   # 全局类型定义（15+ 类型/接口）
 ├── migrate.ts       # 数据版本迁移（main.tsx 首个 import）
+├── App.tsx          # 根组件（路由配置 + Providers）
+├── index.css        # 全局样式 + Tailwind
 └── main.tsx         # 入口
 ```
 
@@ -103,7 +110,7 @@ app/src/
 
 ### AI Provider 可插拔模式
 
-`AIProvider` 接口（`app/src/ai/provider.ts`）定义 6 个方法：`chat`、`structure`、`complete`、`summarize`、`extractTodos`、`generateReport`、`ask`。所有页面通过 `getAIProvider()` 获取当前 Provider，不直接依赖底层实现。内置 `mockEngine` 离线模拟全部功能，`openaiProvider` 接 OpenAI 兼容 API。用户可在设置页切换。
+`AIProvider` 接口（`app/src/ai/provider.ts`）定义 7 个方法：`chat`、`structure`、`complete`、`summarize`、`extractTodos`、`generateReport`、`ask`。所有页面通过 `getAIProvider()` 获取当前 Provider，`isAIReady()` 检查 AI 是否已配置可用，不直接依赖底层实现。内置 `mockEngine` 离线模拟全部功能，`openaiProvider` 接 OpenAI 兼容 API。用户可在设置页切换。
 
 ### 持久化与节流
 
@@ -143,12 +150,18 @@ Web 侧 `app/src/lib/download.ts` 检测 `window.fishNoteShell`：存在则走�
 
 所有日期时间统一使用 ISO 字符串。详见 `app/src/types/index.ts`：
 
+核心类型：
 - **Note**：便签（id、title、contentMarkdown、notebookId、kind、tags、color、pinned、deletedAt 等）
 - **Notebook**：笔记本（id、name、icon=lucide 图标名、count）
 - **Report**：AI 报告（type=daily/weekly/monthly、contentMarkdown、dateRange、sources）
 - **ChatMessage**：回忆书对话（role、content、thinkingSteps、sources）
 - **AISettings**：AI 配置（provider、baseURL、apiKey、model、temperature、mockEnabled）
 - **NoteKind** = `'daily' | 'weekly' | 'monthly' | 'memo'`
+- **ThinkingStep**：AI 推理步骤（用于 Memory 聊天思考链展示）
+- **NoteSource**：AI 引用来源（关联到具体便签）
+- **Achievement** / **StatsData**：成就系统与统计数据
+- **DailyDigest** / **DailyRecord** / **DailyStyle**：每日摘要与 AI 生成记录
+- **Theme**：`'light' | 'dark'`
 - localStorage key 前缀统一为 `sg-`（各 store：`sg-notes`、`sg-settings`、`sg-chat`、`sg-reports`、`sg-stats`）
 
 ## 脚本

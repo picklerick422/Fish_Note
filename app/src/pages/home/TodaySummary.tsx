@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Check, Flag, TriangleAlert, type LucideIcon } from 'lucide-react'
 import CountUp from '@/components/shared/CountUp'
 import { format } from 'date-fns'
-import { isTodayDaily, mergeDigests } from '@/lib/dailyDigest'
+import { isTodayDigestSource, mergeDigests } from '@/lib/dailyDigest'
 import { useNotesStore } from '@/store/useNotesStore'
 import type { DailyDigest } from '@/types'
 
@@ -97,14 +97,14 @@ function DigestColumn({
 export default function TodaySummary() {
   const navigate = useNavigate()
   const notes = useNotesStore((s) => s.notes)
-  const digest = useMemo(() => mergeDigests(notes.filter(isTodayDaily)), [notes])
+  const digest = useMemo(() => mergeDigests(notes.filter(isTodayDigestSource)), [notes])
   const isEmpty = digest.done.length === 0 && digest.issues.length === 0 && digest.plans.length === 0
 
   // 保存成功 → 对应列数字 +1 绿色闪烁（订阅 store 外部事件驱动）
   const [flashCol, setFlashCol] = useState<keyof DailyDigest | null>(null)
   useEffect(() => {
     const countsOf = () => {
-      const d = mergeDigests(useNotesStore.getState().notes.filter(isTodayDaily))
+      const d = mergeDigests(useNotesStore.getState().notes.filter(isTodayDigestSource))
       return [d.done.length, d.issues.length, d.plans.length]
     }
     let prev = countsOf()
@@ -132,7 +132,7 @@ export default function TodaySummary() {
       initial={{ y: 14, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ delay: 0.48, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-      className="col-span-12 rounded-r-xl border border-line bg-surface p-6 shadow-card"
+      className="col-span-12 rounded-r-xl border border-line bg-surface p-6 shadow-card xl:col-span-7"
     >
       <div className="flex items-center justify-between">
         <div className="flex items-baseline gap-3">

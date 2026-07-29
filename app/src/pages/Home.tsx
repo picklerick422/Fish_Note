@@ -12,6 +12,7 @@ import StatusCards from './home/StatusCards'
 import QuickCapture from './home/QuickCapture'
 import RecentNotes from './home/RecentNotes'
 import TodaySummary from './home/TodaySummary'
+import TodayPlan from './home/TodayPlan'
 import HeatmapCard from './home/HeatmapCard'
 import AssistantCard from './home/AssistantCard'
 import WelcomeBubble from './home/WelcomeBubble'
@@ -135,6 +136,7 @@ export default function Home() {
           <GreetingBanner />
           <StatusCards />
           <QuickCapture />
+          <TodayPlan />
           <RecentNotes />
           <TodaySummary />
           <HeatmapCard />

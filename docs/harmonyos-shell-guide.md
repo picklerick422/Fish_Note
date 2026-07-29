@@ -9,13 +9,14 @@
 1. [基础架构](#1-基础架构)
 2. [WebView 加载与配置](#2-webview-加载与配置)
 3. [沉浸式窗口（无标题栏）](#3-沉浸式窗口无标题栏)
-4. [窗口拖拽](#4-窗口拖拽)
-5. [系统三键避让](#5-系统三键避让)
-6. [深浅色主题同步](#6-深浅色主题同步)
-7. [JS 桥接（原生能力）](#7-js-桥接原生能力)
-8. [构建与同步流程](#8-构建与同步流程)
-9. [常见问题与陷阱](#9-常见问题与陷阱)
-10. [关键文件速查](#10-关键文件速查)
+4. [窗口启动尺寸恢复（消灭闪烁）](#4-窗口启动尺寸恢复消灭闪烁)
+5. [窗口拖拽](#5-窗口拖拽)
+6. [系统三键避让](#6-系统三键避让)
+7. [深浅色主题同步](#7-深浅色主题同步)
+8. [JS 桥接（原生能力）](#8-js-桥接原生能力)
+9. [构建与同步流程](#9-构建与同步流程)
+10. [常见问题与陷阱](#10-常见问题与陷阱)
+11. [关键文件速查](#11-关键文件速查)
 
 ---
 
@@ -139,7 +140,84 @@ Stack() {
 
 ---
 
-## 4. 窗口拖拽
+## 4. 窗口启动尺寸恢复（消灭闪烁）
+
+### 问题现象
+
+应用启动时，窗口先在屏幕中央以默认尺寸显示，随后"闪烁"到上次用户调整的尺寸。左上角位置不变（窗口向右下角膨胀），导致窗口偏离居中位置。
+
+### 问题根因
+
+`loadContent` 回调执行时，系统**已经将窗口以默认尺寸渲染到屏幕上**。回调中无论多早调用 `resizeAsync`，用户都已经看到了默认尺寸的第一帧：
+
+```
+系统创建默认尺寸窗口 → 渲染第一帧 → loadContent 回调 → resizeAsync → 用户看到闪烁
+```
+
+### 尝试过但不够彻底的方案
+
+**方案A：将 resize 移到回调最前面（消除前面的 await）**。用 `preferences.getPreferencesSync` 同步读取替代 `await getPreferences`，去掉 `await getWindowStatus`，让 `resizeAsync` 成为回调中第一个 await。但即便没有显式 await，`loadContent` 的回调本身就在异步上下文中，系统已经渲染了第一帧。
+
+**方案B：在 `onWindowStageCreate` 中、`loadContent` 之前调用 resize**。此时 `getMainWindowSync()` 在 loadContent 之前调用不受官方推荐，且主窗口尚未就绪，resize 可能不生效。
+
+### 最终方案：`setWindowRectAutoSave`（API 14+）
+
+系统级窗口尺寸/位置记忆 API。在 `loadContent` **之前**同步调用，系统在创建窗口时直接使用记忆的尺寸——**没有先默认再 resize 的过程**。
+
+```
+setWindowRectAutoSave(true) → loadContent → 系统以记忆尺寸创建窗口 → 首帧即正确尺寸
+```
+
+#### 核心代码
+
+```typescript
+// EntryAbility.ets — onWindowStageCreate
+onWindowStageCreate(windowStage: window.WindowStage): void {
+  // 在 loadContent 之前调用，确保窗口以记忆尺寸创建，消灭闪烁
+  try {
+    windowStage.setWindowRectAutoSave(true);
+  } catch (_e) {
+    // 设备不支持（非自由窗口模式等），静默跳过
+  }
+
+  windowStage.loadContent('pages/Index', async (err) => {
+    // ... 沉浸式配置等
+  });
+}
+```
+
+**一行 API 替代了之前 ~60 行手动代码**：不再需要 `preferences` 读/写、`resizeAsync`、`moveWindowToAsync`（居中）、`windowSizeChange` 监听保存。
+
+#### 记忆规则
+
+| 上一次窗口状态 | 记忆规则 |
+|--------------|---------|
+| 自由窗口 | 保留大小和位置（含居中位置），超出工作区自动回弹 |
+| 最大化/全屏 | 保留最大化状态 |
+| 二分屏 | 保留切分前的自由窗口大小/位置 |
+| 沉浸式/最小化 | 保留切换前的自由窗口大小/位置 |
+
+#### 兼容性
+
+| 条件 | 行为 |
+|------|------|
+| 支持自由窗口的设备（2-in-1、平板） | 正常工作，记忆尺寸+位置 |
+| 支持但不处于自由窗口模式 | 调用不报错不生效，切换回自由窗口后生效 |
+| 不支持自由窗口的设备 | 调用不报错不生效，窗口以默认尺寸启动 |
+
+API 级别要求 14+（项目 SDK 6.1.0 对应 API 23，完全满足）。该接口无额外权限要求。
+
+#### 与优先级的关系
+
+主窗显示设置优先级（来自官方文档）：
+
+> 全屏显示 > startOptions 指定大小/位置 > **setWindowRectAutoSave** > metadata 最大化 > metadata 大小/位置
+
+`setWindowRectAutoSave` 优先级高于 metadata 静态配置，但低于显式全屏命令。对本应用（自由窗口+浅色模式启动）完全适用。
+
+---
+
+## 5. 窗口拖拽
 
 ### 核心挑战
 
@@ -201,7 +279,7 @@ startMoving(): void {
 
 ---
 
-## 5. 系统三键避让
+## 6. 系统三键避让
 
 ### 问题
 
@@ -259,7 +337,7 @@ mainWindow.on('windowTitleButtonRectChange', (rect) => {
 
 ---
 
-## 6. 深浅色主题同步
+## 7. 深浅色主题同步
 
 ### 问题
 
@@ -305,7 +383,7 @@ setDarkMode(isDark: boolean): void {
 
 ---
 
-## 7. JS 桥接（原生能力）
+## 8. JS 桥接（原生能力）
 
 ### FishNoteShell 类
 
@@ -347,7 +425,7 @@ class FishNoteShell {
 
 ---
 
-## 8. 构建与同步流程
+## 9. 构建与同步流程
 
 ### 日常开发
 
@@ -380,7 +458,7 @@ cp -r "$APP_DIR/dist/"* "$DST_DIR/"    # 复制全部产物
 
 ---
 
-## 9. 常见问题与陷阱
+## 10. 常见问题与陷阱
 
 ### 9.1 virtiofs 文件系统限制
 
@@ -418,7 +496,7 @@ img, a { -webkit-user-drag: none; }
 
 ---
 
-## 10. 关键文件速查
+## 11. 关键文件速查
 
 | 文件 | 职责 |
 |------|------|

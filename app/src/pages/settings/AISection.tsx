@@ -432,7 +432,76 @@ export default function AISection() {
         </div>
       </SettingCard>
 
-      {/* 卡片 C · 用量说明 */}
+      {/* 卡片 D · Prompt 自定义 */}
+      <SettingCard
+        title="Prompt 自定义"
+        caption="调整日报生成的提示词，支持追加指令和完整替换默认 Prompt"
+      >
+        <div className="flex flex-col gap-4">
+          <div>
+            <label className="mb-1.5 block text-[13px] font-medium text-ink-700">
+              追加指令（拼接在默认 Prompt 末尾）
+            </label>
+            <textarea
+              value={prefs.ai.dailyPromptExtra ?? ''}
+              onChange={(e) =>
+                updatePrefs((p) => ({
+                  ...p,
+                  ai: { ...p.ai, dailyPromptExtra: e.target.value },
+                }))
+              }
+              placeholder="例如：请用英文输出 / 使用更加幽默的语气 / 专注于技术细节"
+              rows={3}
+              className="w-full resize-y rounded-r-sm border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-700 outline-none transition-colors placeholder:text-ink-300 focus:border-ai-500 focus:ring-[3px] focus:ring-ai-100"
+            />
+          </div>
+
+          <details className="group rounded-r-md border border-line">
+            <summary className="flex cursor-pointer items-center justify-between px-4 py-3 text-[13px] font-medium text-ink-700 transition-colors hover:bg-subtle">
+              完整覆盖默认 Prompt（高级）
+              <ChevronDown size={15} className="text-ink-400 transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="flex flex-col gap-4 border-t border-line px-4 py-4">
+              <div>
+                <label className="mb-1.5 block text-[12px] font-medium text-ink-600">
+                  简洁版 Prompt（留空则使用默认）
+                </label>
+                <textarea
+                  value={prefs.ai.dailyPromptConcise ?? ''}
+                  onChange={(e) =>
+                    updatePrefs((p) => ({
+                      ...p,
+                      ai: { ...p.ai, dailyPromptConcise: e.target.value },
+                    }))
+                  }
+                  placeholder="自定义简洁版 System Prompt…"
+                  rows={4}
+                  className="w-full resize-y rounded-r-sm border border-line-strong bg-surface px-3 py-2 text-[12px] font-mono text-ink-700 outline-none transition-colors placeholder:text-ink-300 focus:border-ai-500 focus:ring-[3px] focus:ring-ai-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-[12px] font-medium text-ink-600">
+                  详细版 Prompt（留空则使用默认）
+                </label>
+                <textarea
+                  value={prefs.ai.dailyPromptDetailed ?? ''}
+                  onChange={(e) =>
+                    updatePrefs((p) => ({
+                      ...p,
+                      ai: { ...p.ai, dailyPromptDetailed: e.target.value },
+                    }))
+                  }
+                  placeholder="自定义详细版 System Prompt…"
+                  rows={4}
+                  className="w-full resize-y rounded-r-sm border border-line-strong bg-surface px-3 py-2 text-[12px] font-mono text-ink-700 outline-none transition-colors placeholder:text-ink-300 focus:border-ai-500 focus:ring-[3px] focus:ring-ai-100"
+                />
+              </div>
+            </div>
+          </details>
+        </div>
+      </SettingCard>
+
+      {/* 卡片 E · 用量说明 */}
       <SettingCard>
         <div className="flex items-center justify-between gap-3">
           <p className="text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">

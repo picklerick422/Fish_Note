@@ -10,6 +10,7 @@ const TYPE_STYLES: Record<TagType, string> = {
   weekly: 'bg-blue-soft text-blue',
   monthly: 'bg-ai-50 text-ai-600',
   memo: 'bg-subtle text-ink-500',
+  plan: 'bg-amber-soft text-amber',
   ai: 'text-white',
 }
 
@@ -18,6 +19,7 @@ export const TAG_LABELS: Record<TagType, string> = {
   weekly: '周报',
   monthly: '月报',
   memo: '随手记',
+  plan: '计划',
   ai: 'AI 生成',
 }
 

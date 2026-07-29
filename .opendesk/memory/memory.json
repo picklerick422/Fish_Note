@@ -1,0 +1,14 @@
+[
+  {
+    "uid": "08de3584c438",
+    "title": "项目 Fish_note 是鸿蒙（HarmonyOS）应用，使用 TypeScript + V…",
+    "content": "项目 Fish_note 是鸿蒙（HarmonyOS）应用，使用 TypeScript + Vite + Rollup 作为构建工具链，项目中有同步脚本用于构建产物并同步到鸿蒙壳。",
+    "heat": 2
+  },
+  {
+    "uid": "6e0471d5c137",
+    "title": "在 HarmonyOS 上，npm 安装的原生二进制（esbuild、rollup 的 .no…",
+    "content": "在 HarmonyOS 上，npm 安装的原生二进制（esbuild、rollup 的 .node 模块）缺少执行权限和安全上下文，spawnSync 和 dlopen 均被系统以 EACCES 拒绝。即使使用 --no-bin-links 全新安装也无法绕过此限制。Fish_note 的 vite build 必须在 DevEco Studio 内完成——IDE 内置构建环境拥有正确的安全上下文来执行原生二进制。构建完成后通过 scripts/sync-webapp.sh 同步产物到鸿蒙壳。",
+    "heat": 1
+  }
+]

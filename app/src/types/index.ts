@@ -3,8 +3,8 @@
  * 所有日期时间统一使用 ISO 字符串（new Date().toISOString()），便于 localStorage 持久化。
  */
 
-/** 便签类型：日报 / 周报 / 月报 / 随手记 */
-export type NoteKind = 'daily' | 'weekly' | 'monthly' | 'memo'
+/** 便签类型：日报 / 周报 / 月报 / 随手记 / 计划 */
+export type NoteKind = 'daily' | 'weekly' | 'monthly' | 'memo' | 'plan'
 
 export interface Note {
   id: string
@@ -23,6 +23,8 @@ export interface Note {
   deletedAt: string | null
   /** 是否由 AI 生成/整理 */
   aiGenerated: boolean
+  /** 计划条目列表（仅 kind='plan' 时使用） */
+  planItems?: PlanItem[]
 }
 
 export interface Notebook {
@@ -123,3 +125,44 @@ export interface DailyDigest {
 }
 
 export type Theme = 'light' | 'dark'
+
+/** 计划场景 */
+export type PlanScenario = 'work' | 'study' | 'life'
+
+/** 计划时间范围 */
+export type PlanTimeRange = 'today' | 'week' | 'month'
+
+/** 计划条目优先级 */
+export type PlanPriority = 'high' | 'medium' | 'low'
+
+/** 单条计划项 */
+export interface PlanItem {
+  id: string
+  /** 计划内容 */
+  text: string
+  /** 是否已完成 */
+  done: boolean
+  /** 排序序号（越小越靠前） */
+  order: number
+  /** 优先级 */
+  priority: PlanPriority
+  /** 备注/补充说明 */
+  note: string
+}
+
+/** 日报生成风格 */
+export type DailyStyle = 'concise' | 'detailed'
+
+/** 日报 AI 生成记录 */
+export interface DailyRecord {
+  id: string
+  /** 用户输入 */
+  input: string
+  /** AI 生成输出 */
+  output: string
+  /** 生成风格 */
+  style?: DailyStyle
+  /** 是否已被用户保存 */
+  saved: boolean
+  createdAt: string
+}

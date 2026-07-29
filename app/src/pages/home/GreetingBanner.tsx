@@ -1,10 +1,16 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { motion } from 'framer-motion'
+import { AnimatePresence, motion } from 'framer-motion'
 import { Flame } from 'lucide-react'
-import { format } from 'date-fns'
 import { greetingByHour, WEEKDAYS_CN } from '@/lib/date'
 import { useSettingsStore } from '@/store/useSettingsStore'
 import { computeStreak, useStatsStore } from '@/store/useStatsStore'
+import RollingNumber from '@/components/shared/RollingNumber'
+
+/** 判断两个 Date 是否为同一天 */
+function isSameDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+}
 
 /** R1 · 问候横幅：问候语逐字入场 + 日期行 + 迷你日历 + 连续天数火焰徽章 */
 export default function GreetingBanner() {
@@ -13,8 +19,33 @@ export default function GreetingBanner() {
   const activity = useStatsStore((s) => s.activity)
   const streak = computeStreak(activity).current
 
-  const now = new Date()
+  const [now, setNow] = useState<Date>(() => new Date())
   const greeting = userName ? `${greetingByHour(now.getHours())}，${userName}` : '你好'
+  const tickRef = useRef<ReturnType<typeof setInterval>>(undefined)
+
+  const checkDate = useCallback(() => {
+    setNow((prev) => {
+      const next = new Date()
+      return isSameDay(prev, next) ? prev : next
+    })
+  }, [])
+
+  // 前台可见时立即检测 + 每分钟定时检测
+  useEffect(() => {
+    checkDate()
+    tickRef.current = setInterval(checkDate, 60_000)
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') checkDate()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearInterval(tickRef.current)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [checkDate])
+
+  const weekdayKey = WEEKDAYS_CN[now.getDay()]
 
   return (
     <div className="col-span-12 flex items-end justify-between">
@@ -37,9 +68,24 @@ export default function GreetingBanner() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 0.3, duration: 0.3 }}
-          className="mt-1.5 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400"
+          className="mt-1.5 flex items-baseline gap-0.5 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400"
         >
-          今天是 {format(now, 'M月d日')} {WEEKDAYS_CN[now.getDay()]}
+          <span>今天是</span>
+          <RollingNumber value={now.getMonth() + 1} className="tnum text-[12px] leading-[18px]" />
+          <span>月</span>
+          <RollingNumber value={now.getDate()} className="tnum text-[12px] leading-[18px]" />
+          <span>日</span>
+          <AnimatePresence mode="popLayout">
+            <motion.span
+              key={weekdayKey}
+              initial={{ y: 8, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: -8, opacity: 0 }}
+              transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+            >
+              {weekdayKey}
+            </motion.span>
+          </AnimatePresence>
         </motion.p>
       </div>
 
@@ -51,8 +97,13 @@ export default function GreetingBanner() {
           transition={{ delay: 0.4, duration: 0.3 }}
           className="flex items-center gap-2.5 rounded-r-md border border-line bg-surface px-3.5 py-2 shadow-card"
         >
-          <span className="text-[12px] font-medium text-ink-500">{format(now, 'M月')}</span>
-          <span className="tnum font-display text-[22px] font-bold leading-none text-ink-900">{format(now, 'd')}</span>
+          <span className="flex items-baseline gap-0.5 text-[12px] font-medium text-ink-500">
+            <RollingNumber value={now.getMonth() + 1} className="tnum text-[12px] font-medium" />
+            <span>月</span>
+          </span>
+          <span className="tnum font-display text-[22px] font-bold leading-none text-ink-900">
+            <RollingNumber value={now.getDate()} className="tnum font-display text-[22px] font-bold" />
+          </span>
         </motion.div>
 
         {/* 连续天数火焰徽章 */}

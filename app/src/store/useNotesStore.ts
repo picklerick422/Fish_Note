@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { Note, Notebook, NoteKind } from '@/types'
+import type { Note, Notebook, NoteKind, PlanItem } from '@/types'
 import { uid } from '@/lib/utils'
 import { createThrottledStorage } from '@/lib/persistStorage'
 import { seedNotebooks, seedNotes } from './seed'
@@ -26,6 +26,7 @@ export interface NewNoteInput {
   color?: string
   pinned?: boolean
   aiGenerated?: boolean
+  planItems?: PlanItem[]
 }
 
 interface NotesState {
@@ -52,6 +53,12 @@ interface NotesState {
   searchNotes: (filter?: NoteFilter) => Note[]
   /** 全部标签（去重，按出现频率降序） */
   allTags: () => string[]
+  /** 计划条目操作 */
+  togglePlanItem: (noteId: string, itemId: string) => void
+  updatePlanItem: (noteId: string, itemId: string, patch: Partial<Omit<PlanItem, 'id'>>) => void
+  addPlanItem: (noteId: string, item: PlanItem) => void
+  deletePlanItem: (noteId: string, itemId: string) => void
+  reorderPlanItems: (noteId: string, fromIndex: number, toIndex: number) => void
 }
 
 function withCounts(notebooks: Notebook[], notes: Note[]): Notebook[] {
@@ -102,6 +109,7 @@ export const useNotesStore = create<NotesState>()(
           updatedAt: now,
           deletedAt: null,
           aiGenerated: input.aiGenerated ?? false,
+          planItems: input.planItems,
         }
         set((s) => ({
           notes: [note, ...s.notes],
@@ -189,6 +197,66 @@ export const useNotesStore = create<NotesState>()(
         }
         return [...freq.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t)
       },
+
+      togglePlanItem: (noteId, itemId) =>
+        set((s) => ({
+          notes: s.notes.map((n) => {
+            if (n.id !== noteId || !n.planItems) return n
+            return {
+              ...n,
+              updatedAt: new Date().toISOString(),
+              planItems: n.planItems.map((pi) => (pi.id === itemId ? { ...pi, done: !pi.done } : pi)),
+            }
+          }),
+        })),
+
+      updatePlanItem: (noteId, itemId, patch) =>
+        set((s) => ({
+          notes: s.notes.map((n) => {
+            if (n.id !== noteId || !n.planItems) return n
+            return {
+              ...n,
+              updatedAt: new Date().toISOString(),
+              planItems: n.planItems.map((pi) => (pi.id === itemId ? { ...pi, ...patch, id: pi.id } : pi)),
+            }
+          }),
+        })),
+
+      addPlanItem: (noteId, item) =>
+        set((s) => ({
+          notes: s.notes.map((n) => {
+            if (n.id !== noteId) return n
+            const items = n.planItems ?? []
+            return { ...n, updatedAt: new Date().toISOString(), planItems: [...items, item] }
+          }),
+        })),
+
+      deletePlanItem: (noteId, itemId) =>
+        set((s) => ({
+          notes: s.notes.map((n) => {
+            if (n.id !== noteId || !n.planItems) return n
+            return {
+              ...n,
+              updatedAt: new Date().toISOString(),
+              planItems: n.planItems.filter((pi) => pi.id !== itemId),
+            }
+          }),
+        })),
+
+      reorderPlanItems: (noteId, fromIndex, toIndex) =>
+        set((s) => ({
+          notes: s.notes.map((n) => {
+            if (n.id !== noteId || !n.planItems) return n
+            const items = [...n.planItems]
+            const [moved] = items.splice(fromIndex, 1)
+            items.splice(toIndex, 0, moved)
+            return {
+              ...n,
+              updatedAt: new Date().toISOString(),
+              planItems: items.map((pi, i) => ({ ...pi, order: i })),
+            }
+          }),
+        })),
     }),
     { name: 'sg-notes', version: 1, storage: createThrottledStorage() },
   ),

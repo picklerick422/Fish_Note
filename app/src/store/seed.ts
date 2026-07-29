@@ -9,6 +9,7 @@ const now = () => new Date()
 
 export const seedNotebooks = (): Notebook[] => [
   { id: 'nb-guide', name: '新手指引', icon: 'Compass', count: 1 },
+  { id: 'nb-plan', name: '计划', icon: 'ListTodo', count: 0 },
 ]
 
 export const seedNotes = (): Note[] => {

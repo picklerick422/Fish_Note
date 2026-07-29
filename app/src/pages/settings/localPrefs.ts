@@ -25,6 +25,12 @@ export interface LocalPrefs {
     maxTokens: number
     /** ¥ / 1K tokens（统计页成本估算） */
     tokenPrice: number
+    /** 日报 Prompt 自定义指令（追加到默认 Prompt 末尾） */
+    dailyPromptExtra?: string
+    /** 简洁版完整 Prompt（覆盖默认，空则使用默认） */
+    dailyPromptConcise?: string
+    /** 详细版完整 Prompt（覆盖默认，空则使用默认） */
+    dailyPromptDetailed?: string
   }
   trashAutoClean: '7d' | '30d' | 'never'
 }

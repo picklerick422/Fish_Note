@@ -18,6 +18,7 @@ import { useSettingsStore } from '@/store/useSettingsStore'
 import { useUIStore } from '@/store/useUIStore'
 import type { NoteKind } from '@/types'
 import EditorPane from './notes/EditorPane'
+import PlanNoteEditor from './notes/PlanNoteEditor'
 import NotebookNav, { type NavCounts } from './notes/NotebookNav'
 import NoteListPanel, { type ListView } from './notes/NoteListPanel'
 import type { NavSel, SortBy } from './notes/constants'
@@ -143,7 +144,7 @@ export default function Notes() {
   /* ---------------- 派生数据 ---------------- */
   const counts = useMemo<NavCounts>(() => {
     const live = notes.filter((n) => !n.deletedAt)
-    const kinds: Record<NoteKind, number> = { daily: 0, weekly: 0, monthly: 0, memo: 0 }
+    const kinds: Record<NoteKind, number> = { daily: 0, weekly: 0, monthly: 0, memo: 0, plan: 0 }
     const tagFreq = new Map<string, number>()
     for (const n of live) {
       kinds[n.kind] += 1
@@ -246,12 +247,16 @@ export default function Notes() {
       {/* 三、编辑器区 */}
       <motion.div {...colIn(2)} className="h-full min-w-0 flex-1">
         <div className={cn('h-full w-full', focusMode && 'mx-auto max-w-[860px] border-x border-line')}>
-          <EditorPane
-            note={selectedNote && !selectedNote.deletedAt ? selectedNote : undefined}
-            onRequestNew={createNote}
-            focusMode={focusMode}
-            onToggleFocus={() => setFocusMode((f) => !f)}
-          />
+          {selectedNote?.kind === 'plan' && !selectedNote.deletedAt ? (
+            <PlanNoteEditor note={selectedNote} />
+          ) : (
+            <EditorPane
+              note={selectedNote && !selectedNote.deletedAt ? selectedNote : undefined}
+              onRequestNew={createNote}
+              focusMode={focusMode}
+              onToggleFocus={() => setFocusMode((f) => !f)}
+            />
+          )}
         </div>
       </motion.div>
     </div>

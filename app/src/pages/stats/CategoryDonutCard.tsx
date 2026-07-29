@@ -31,6 +31,7 @@ export default function CategoryDonutCard({ baseDelay = 0.26 }: CategoryDonutCar
     { name: '随手记', value: counts.memo, color: '#94A3B8' },
     { name: '周报', value: counts.weekly, color: 'var(--blue)' },
     { name: '月报', value: counts.monthly, color: 'var(--ai-500)' },
+    { name: '计划', value: counts.plan, color: 'var(--amber)' },
   ].filter((s) => s.value > 0)
 
   const total = counts.total

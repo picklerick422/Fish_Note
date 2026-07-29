@@ -10,6 +10,7 @@ const Memory = lazy(() => import('@/pages/Memory'))
 const Reports = lazy(() => import('@/pages/Reports'))
 const Stats = lazy(() => import('@/pages/Stats'))
 const Settings = lazy(() => import('@/pages/Settings'))
+const History = lazy(() => import('@/pages/History'))
 import { useSettingsStore } from '@/store/useSettingsStore'
 import { loadLocalPrefs } from '@/pages/settings/localPrefs'
 
@@ -73,6 +74,7 @@ export default function App() {
             <Route path="reports" element={<Reports />} />
             <Route path="stats" element={<Stats />} />
             <Route path="settings" element={<Settings />} />
+            <Route path="history" element={<History />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

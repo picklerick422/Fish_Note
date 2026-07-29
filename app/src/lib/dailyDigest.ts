@@ -45,14 +45,37 @@ export function isTodayDaily(note: Note): boolean {
   )
 }
 
-/** 合并多篇日报的摘要（去重） */
+/** 今日计划便签（kind=plan 且今天创建、未删除） */
+export function isTodayPlan(note: Note): boolean {
+  return (
+    note.kind === 'plan' &&
+    !note.deletedAt &&
+    format(new Date(note.createdAt), 'yyyy-MM-dd') === format(new Date(), 'yyyy-MM-dd')
+  )
+}
+
+/** 判断是否属于今日摘要数据源（日报 + 计划） */
+export function isTodayDigestSource(note: Note): boolean {
+  return isTodayDaily(note) || isTodayPlan(note)
+}
+
+/** 合并多篇日报的摘要（去重）。同时从今日 plan Note 的 planItems 中提取计划项。 */
 export function mergeDigests(notes: Note[]): DailyDigest {
   const merged: DailyDigest = { done: [], issues: [], plans: [] }
   for (const note of notes) {
+    // 从日报 Markdown 解析
     const d = parseDailyDigest(note.contentMarkdown)
     for (const key of ['done', 'issues', 'plans'] as const) {
       for (const item of d[key]) {
         if (!merged[key].includes(item)) merged[key].push(item)
+      }
+    }
+    // 从 plan Note 的 planItems 中提取未完成计划
+    if (note.kind === 'plan' && note.planItems) {
+      for (const pi of note.planItems) {
+        if (!pi.done && !merged.plans.includes(pi.text)) {
+          merged.plans.push(pi.text)
+        }
       }
     }
   }
