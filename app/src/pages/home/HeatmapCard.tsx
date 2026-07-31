@@ -37,9 +37,9 @@ export default function HeatmapCard() {
       initial={{ y: 14, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ delay: 0.56, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-      className="col-span-12 rounded-r-xl border border-line bg-surface p-6 shadow-card xl:col-span-8"
+      className="col-span-12 flex flex-col rounded-r-xl border border-line bg-surface p-6 shadow-card xl:col-span-8"
     >
-      <div className="flex items-center justify-between">
+      <div className="flex shrink-0 items-center justify-between">
         <h3 className="text-[16px] font-semibold leading-6 text-ink-900">活跃热力图</h3>
         <div className="flex items-center gap-4">
           <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
@@ -67,7 +67,7 @@ export default function HeatmapCard() {
         </div>
       </div>
 
-      <div className="mt-4 overflow-x-auto pb-1">
+      <div className="mt-4 flex flex-1 items-center overflow-x-auto pb-1">
         <Heatmap
           key={year}
           data={activity}
@@ -81,7 +81,7 @@ export default function HeatmapCard() {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 0.9, duration: 0.3 }}
-        className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-[12px] tracking-[0.02em] text-ink-400"
+        className="mt-auto flex flex-wrap gap-x-6 gap-y-1 pt-4 text-[12px] tracking-[0.02em] text-ink-400"
       >
         <span>
           过去一年共 <span className="tnum font-medium text-ink-700">{totalYear}</span> 条记录

@@ -135,6 +135,12 @@ export type PlanTimeRange = 'today' | 'week' | 'month'
 /** 计划条目优先级 */
 export type PlanPriority = 'high' | 'medium' | 'low'
 
+/** 计划类型（统一模型） */
+export type PlanType = 'general' | 'ielts'
+
+/** IELTS 计划技能分类 */
+export type IELTSPlanCategory = 'listening' | 'reading' | 'writing' | 'speaking' | 'vocabulary' | 'general'
+
 /** 单条计划项 */
 export interface PlanItem {
   id: string
@@ -148,6 +154,18 @@ export interface PlanItem {
   priority: PlanPriority
   /** 备注/补充说明 */
   note: string
+
+  // ── 统一扩展字段（全部可选，向后兼容）──
+  /** 计划类型，'general' 为日常计划，'ielts' 为学习计划 */
+  planType?: PlanType
+  /** IELTS 技能分类 */
+  category?: IELTSPlanCategory
+  /** 截止日期（ISO 字符串） */
+  dueDate?: string
+  /** 预估耗时（分钟） */
+  durationMinutes?: number
+  /** 详细说明 */
+  description?: string
 }
 
 /** 日报生成风格 */
@@ -165,4 +183,138 @@ export interface DailyRecord {
   /** 是否已被用户保存 */
   saved: boolean
   createdAt: string
+}
+
+/* ===== IELTS 写作批改 ===== */
+
+/** IELTS 写作四维度评分（0-9） */
+export interface WritingScore {
+  tr: number   // Task Response
+  cc: number   // Coherence & Cohesion
+  lr: number   // Lexical Resource
+  gra: number  // Grammatical Range & Accuracy
+  total: number
+}
+
+/** 逐句批改建议 */
+export interface WritingSuggestion {
+  /** 原文句子 */
+  original: string
+  /** 修改建议 */
+  suggestion: string
+  /** 问题说明 */
+  explanation: string
+  /** 问题类别 */
+  category: 'tr' | 'cc' | 'lr' | 'gra'
+  /** 严重程度 */
+  severity: 'minor' | 'major' | 'critical'
+}
+
+/** 写作批改记录 */
+export interface WritingEssay {
+  id: string
+  title: string
+  topic: string
+  content: string
+  score: WritingScore
+  suggestions: WritingSuggestion[]
+  correctedContent: string
+  generalFeedback: string
+  createdAt: string
+}
+
+/* ===== 词汇闪卡 ===== */
+
+export type VocabDifficulty = 'easy' | 'medium' | 'hard'
+
+export interface VocabItem {
+  id: string
+  word: string
+  phonetic: string
+  meaning: string
+  exampleSentence: string
+  tag: string
+  starred: boolean
+  /** 掌握度 0-5 */
+  mastery: number
+  nextReview: string
+  difficulty: VocabDifficulty
+  sourceText?: string
+  createdAt: string
+}
+
+/* ===== 番茄钟 ===== */
+
+export interface PomodoroSession {
+  id: string
+  taskName: string
+  targetMinutes: number
+  elapsedSeconds: number
+  status: 'idle' | 'running' | 'paused' | 'completed' | 'cancelled'
+  startedAt: string | null
+  completedAt: string | null
+  planItemId?: string
+  createdAt: string
+}
+
+/* ===== IELTS 学习计划 ===== */
+
+export interface StudyPlanGroup {
+  id: string
+  title: string
+  description: string
+  items: PlanItem[]
+  createdAt: string
+}
+
+/* ===== AI 交互记录 ===== */
+
+export type InteractionCategory =
+  | 'daily_report'
+  | 'memo'
+  | 'plan'
+  | 'ielts_write'
+  | 'ielts_vocab'
+  | 'ielts_plan'
+  | 'ielts_chat'
+  | 'memory_chat'
+  | 'summary'
+  | 'other'
+
+export interface InteractionRecord {
+  id: string
+  category: InteractionCategory
+  input: string
+  output: string
+  metadata?: Record<string, unknown>
+  saved: boolean
+  createdAt: string
+}
+
+/* ===== AI Provider 扩展输入/输出类型 ===== */
+
+export interface CorrectWritingInput {
+  topic: string
+  content: string
+}
+
+export interface CorrectWritingResult {
+  score: WritingScore
+  suggestions: WritingSuggestion[]
+  correctedContent: string
+  generalFeedback: string
+}
+
+export interface GenerateVocabInput {
+  text: string
+  difficulty: VocabDifficulty
+  count?: number
+  excludeWords?: string[]
+}
+
+export interface GenerateStudyPlanInput {
+  currentScore: number
+  targetScore: number
+  examDate: string
+  weeklyHours: number
 }

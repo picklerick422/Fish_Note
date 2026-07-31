@@ -29,7 +29,7 @@ export function usePageHeader(config: PageHeaderConfig | null, deps: unknown[] =
   }, [config?.title, config?.subtitle, setHeader, ...deps])
 }
 
-const G_SHORTCUTS: Record<string, string> = { h: '/', n: '/notes', m: '/memory', r: '/reports', s: '/stats' }
+const G_SHORTCUTS: Record<string, string> = { h: '/', n: '/notes', m: '/fish-assistant', r: '/reports', s: '/stats' }
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false

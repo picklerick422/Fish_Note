@@ -3,7 +3,12 @@
  * 页面层只依赖本文件 + `getAIProvider()`，不关心底层是模拟引擎还是 OpenAI 兼容 API。
  * 所有方法返回完整文本的 Promise；流式输出通过 opts.onToken 回调逐段推送。
  */
-import type { Note, NoteSource, PlanScenario, PlanTimeRange, ReportType, ThinkingStep } from '@/types'
+import type {
+  Note, NoteSource, PlanScenario, PlanTimeRange, ReportType, ThinkingStep,
+  CorrectWritingInput, CorrectWritingResult,
+  GenerateVocabInput, VocabItem,
+  GenerateStudyPlanInput, StudyPlanGroup,
+} from '@/types'
 
 export interface AIChatMessage {
   role: 'system' | 'user' | 'assistant'
@@ -69,6 +74,15 @@ export interface AIProvider {
 
   /** 回忆书问答：检索本地便签，生成带引用溯源的回答 */
   ask(question: string, opts?: AskOptions): Promise<AskResult>
+
+  /** IELTS 写作批改：四维度评分 + 逐句建议 + 润色 */
+  correctWriting(input: CorrectWritingInput, opts?: StreamOptions): Promise<CorrectWritingResult>
+
+  /** IELTS 词汇生成：从阅读文章中智能提取适合学习的词汇 */
+  generateVocabList(input: GenerateVocabInput, opts?: StreamOptions): Promise<VocabItem[]>
+
+  /** IELTS 学习计划生成：根据当前/目标分数和备考时间生成阶段性计划 */
+  generateStudyPlan(input: GenerateStudyPlanInput, opts?: StreamOptions): Promise<StudyPlanGroup[]>
 }
 
 /** 判断错误是否为用户主动取消 */

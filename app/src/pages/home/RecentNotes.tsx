@@ -39,7 +39,7 @@ export default function RecentNotes() {
           if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
           return b.updatedAt.localeCompare(a.updatedAt)
         })
-        .slice(0, 5),
+        .slice(0, 3),
     [notes],
   )
 
@@ -48,9 +48,9 @@ export default function RecentNotes() {
       initial={{ y: 14, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ delay: 0.4, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-      className="col-span-12 rounded-r-lg border border-line bg-surface p-5 shadow-card xl:col-span-5"
+      className="col-span-12 flex flex-col rounded-r-lg border border-line bg-surface p-5 shadow-card xl:col-span-5"
     >
-      <div className="flex items-center justify-between">
+      <div className="flex shrink-0 items-center justify-between">
         <h3 className="text-[16px] font-semibold leading-6 text-ink-900">最近便签</h3>
         <button
           type="button"

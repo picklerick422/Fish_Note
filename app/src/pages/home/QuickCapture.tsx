@@ -266,7 +266,7 @@ export default function QuickCapture() {
 
       {/* 底栏 */}
       <div className="mt-auto flex items-center justify-between border-t border-line pt-3">
-        <div className="flex items-center gap-3">
+        <motion.div layout className="flex items-center gap-3">
           <SegmentedControl
             options={[
               { value: 'memo', label: '随手记' },
@@ -277,14 +277,14 @@ export default function QuickCapture() {
             onChange={setTarget}
             size="sm"
           />
-          {target === 'daily' && (
-            <AnimatePresence>
+          <AnimatePresence mode="popLayout">
+            {target === 'daily' && (
               <motion.span
-                initial={{ opacity: 0, width: 0 }}
-                animate={{ opacity: 1, width: 'auto' }}
-                exit={{ opacity: 0, width: 0 }}
-                transition={{ duration: 0.2 }}
-                className="overflow-hidden"
+                key="daily-sub"
+                initial={{ opacity: 0, x: -6 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -6 }}
+                transition={{ duration: 0.15, ease: 'easeOut' }}
               >
                 <SegmentedControl
                   options={[
@@ -296,16 +296,15 @@ export default function QuickCapture() {
                   size="sm"
                 />
               </motion.span>
-            </AnimatePresence>
-          )}
-          {target === 'plan' && (
-            <AnimatePresence>
+            )}
+            {target === 'plan' && (
               <motion.span
-                initial={{ opacity: 0, width: 0 }}
-                animate={{ opacity: 1, width: 'auto' }}
-                exit={{ opacity: 0, width: 0 }}
-                transition={{ duration: 0.2 }}
-                className="flex items-center gap-3 overflow-hidden"
+                key="plan-sub"
+                initial={{ opacity: 0, x: -6 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -6 }}
+                transition={{ duration: 0.15, ease: 'easeOut' }}
+                className="flex items-center gap-3"
               >
                 <SegmentedControl
                   options={[
@@ -328,12 +327,15 @@ export default function QuickCapture() {
                   size="sm"
                 />
               </motion.span>
-            </AnimatePresence>
-          )}
-          <span className="text-[12px] tracking-[0.02em] text-ink-400">
+            )}
+          </AnimatePresence>
+          <motion.span
+            layout
+            className="text-[12px] tracking-[0.02em] text-ink-400"
+          >
             {charCount > 0 ? `${charCount} 字` : `${userName}，写点什么吧`}
-          </span>
-        </div>
+          </motion.span>
+        </motion.div>
         <div className="flex items-center gap-3">
           <span className="hidden items-center gap-1 lg:flex">
             <Kbd>⌘</Kbd>

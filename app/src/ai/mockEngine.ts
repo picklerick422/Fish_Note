@@ -3,7 +3,12 @@
  * 所有 AI 功能在 mock 模式下即可完整演示：打字机延迟、结构化整理、回忆书检索问答。
  */
 import { format, addDays, getISOWeek } from 'date-fns'
-import type { Note, NoteSource, PlanItem, PlanScenario, PlanTimeRange, ReportType, ThinkingStep } from '@/types'
+import type {
+  Note, NoteSource, PlanItem, PlanScenario, PlanTimeRange, ReportType, ThinkingStep,
+  CorrectWritingInput, CorrectWritingResult,
+  GenerateVocabInput, VocabItem,
+  GenerateStudyPlanInput, StudyPlanGroup,
+} from '@/types'
 import type {
   AIChatMessage,
   AIProvider,
@@ -469,6 +474,136 @@ class MockEngine implements AIProvider {
       excerpt: h.excerpt,
     }))
     return { answer: out, sources, thinkingSteps: steps }
+  }
+
+  /* ---------------- IELTS 写作批改 ---------------- */
+
+  async correctWriting(input: CorrectWritingInput, opts?: StreamOptions): Promise<CorrectWritingResult> {
+    await sleep(1500)
+    throwIfAborted(opts?.signal)
+    const { content } = input
+    const sentences = content.split(/(?<=[.。!！?？\n])/).filter((s) => s.trim().length > 5)
+    const wordCount = content.split(/\s+/).filter(Boolean).length
+    const baseTR = Math.min(9, 5 + wordCount / 80)
+    const baseCC = Math.min(9, 5.5 + sentences.length / 8)
+    const baseLR = Math.min(9, 5 + Math.min(20, wordCount / 40) * 0.2)
+    const baseGRA = Math.min(9, 5.5 + sentences.filter((s) => s.length > 40).length * 0.3)
+    const score = {
+      tr: Math.round(baseTR * 2) / 2,
+      cc: Math.round(baseCC * 2) / 2,
+      lr: Math.round(baseLR * 2) / 2,
+      gra: Math.round(baseGRA * 2) / 2,
+      total: 0,
+    }
+    score.total = Math.round(((score.tr + score.cc + score.lr + score.gra) / 4) * 2) / 2
+
+    const pool: Array<{ category: CorrectWritingResult['suggestions'][number]['category']; tips: string[] }> = [
+      { category: 'tr', tips: ['题目核心论点未充分展开，建议增加具体例证', '部分段落与题目关联不够紧密'] },
+      { category: 'cc', tips: ['段落间过渡略显生硬，建议使用更自然的衔接词', '文章结构逻辑性可加强'] },
+      { category: 'lr', tips: ['部分词汇重复使用较多，建议替换同义词', '可适当升级部分基础词汇'] },
+      { category: 'gra', tips: ['存在少量主谓一致错误', '建议丰富句型结构，交替使用简单句和复合句'] },
+    ]
+
+    const suggestions: CorrectWritingResult['suggestions'] = sentences.slice(0, 4).map((s, i) => {
+      const p = pool[i % pool.length]
+      return {
+        original: s.trim().slice(0, 80),
+        suggestion: s.trim().slice(0, 60) + (p.category === 'lr' ? ' [建议：使用更地道表达]' : ' [修改建议]'),
+        explanation: p.tips[i % p.tips.length],
+        category: p.category,
+        severity: (i === 0 ? 'major' : i === 3 ? 'critical' : 'minor') as 'minor' | 'major' | 'critical',
+      }
+    })
+
+    const generalFeedback = `总体得分 ${score.total}。${score.total >= 7 ? '文章整体质量不错！' : score.total >= 6 ? '文章有一定基础，继续加油！' : '建议加强基础训练。'} Task Response ${score.tr >= 7 ? '论点回应充分' : '需更紧扣题目'}；词汇${score.lr >= 7 ? '丰富度不错' : '可多使用同义替换'}。`
+
+    const correctedContent = content + '\n\n<!-- AI 润色版本（mock 模式仅演示结构） -->'
+    const result = { score, suggestions, correctedContent, generalFeedback }
+    const summary = `## IELTS 写作批改\n\n**总分**: ${score.total} / 9.0\n\n| 维度 | 分数 |\n|------|------|\n| TR | ${score.tr} |\n| CC | ${score.cc} |\n| LR | ${score.lr} |\n| GRA | ${score.gra} |\n\n${generalFeedback}`
+    await streamText(summary, opts, 28)
+    recordTokens(JSON.stringify(input), JSON.stringify(result))
+    return result
+  }
+
+  /* ---------------- IELTS 词汇生成 ---------------- */
+
+  async generateVocabList(input: GenerateVocabInput, opts?: StreamOptions): Promise<VocabItem[]> {
+    await sleep(1000)
+    throwIfAborted(opts?.signal)
+    const { text, difficulty, excludeWords = [] } = input
+    const words = text
+      .split(/\s+/)
+      .map((w) => w.replace(/^[^a-zA-Z]+|[^a-zA-Z]+$/g, ''))
+      .filter((w) => w.length >= 4 && /[aeiou]/i.test(w) && !excludeWords.includes(w.toLowerCase()))
+    const uniqueWords = [...new Set(words)]
+    const diffFilter = { easy: (w: string) => w.length <= 6, medium: (w: string) => w.length >= 5 && w.length <= 9, hard: (w: string) => w.length >= 7 }
+    const candidates = uniqueWords.filter(diffFilter[difficulty]).slice(0, input.count || 8)
+
+    const mockDB: Record<string, { meaning: string; example: string }> = {
+      environment: { meaning: '环境', example: 'Protecting the environment is crucial.' },
+      sustainable: { meaning: '可持续的', example: 'We need sustainable energy solutions.' },
+      significant: { meaning: '显著的', example: 'There was a significant improvement.' },
+      analysis: { meaning: '分析', example: 'A thorough analysis is required.' },
+      government: { meaning: '政府', example: 'The government introduced new policies.' },
+      technology: { meaning: '技术', example: 'Technology has transformed education.' },
+      research: { meaning: '研究', example: 'Recent research suggests new approaches.' },
+      evidence: { meaning: '证据', example: 'There is strong evidence to support this.' },
+      approach: { meaning: '方法', example: 'A different approach might work better.' },
+      demonstrate: { meaning: '展示', example: 'The study demonstrates the importance of practice.' },
+      consequence: { meaning: '后果', example: 'Climate change has serious consequences.' },
+      phenomenon: { meaning: '现象', example: 'This is a common phenomenon.' },
+      perspective: { meaning: '视角', example: 'From a global perspective, this matters.' },
+      fundamental: { meaning: '基本的', example: 'Reading is a fundamental skill.' },
+      comprehensive: { meaning: '全面的', example: 'We need a comprehensive review.' },
+    }
+
+    const items: VocabItem[] = candidates.map((word, i) => {
+      const lower = word.toLowerCase()
+      const mock = mockDB[lower] || { meaning: `(${difficulty === 'easy' ? '基础' : difficulty === 'medium' ? '进阶' : '高级'}词汇)`, example: `The concept of ${word} is widely discussed.` }
+      return {
+        id: `vocab-${i}-${Date.now()}`, word, phonetic: `/${lower}/`, meaning: mock.meaning,
+        exampleSentence: mock.example, tag: 'IELTS', starred: false, mastery: 0,
+        nextReview: new Date().toISOString(), difficulty,
+        sourceText: text.slice(Math.max(0, text.indexOf(word) - 30), text.indexOf(word) + word.length + 30),
+        createdAt: new Date().toISOString(),
+      }
+    })
+    await streamText(`从文章中提取了 ${items.length} 个${difficulty === 'easy' ? '基础' : difficulty === 'medium' ? '进阶' : '高级'}词汇`, opts, 28)
+    recordTokens(JSON.stringify(input), JSON.stringify(items))
+    return items
+  }
+
+  /* ---------------- IELTS 学习计划生成 ---------------- */
+
+  async generateStudyPlan(input: GenerateStudyPlanInput, opts?: StreamOptions): Promise<StudyPlanGroup[]> {
+    await sleep(1200)
+    throwIfAborted(opts?.signal)
+    const { currentScore, targetScore, examDate, weeklyHours } = input
+    const daysUntilExam = Math.max(1, Math.ceil((new Date(examDate).getTime() - Date.now()) / 86400000))
+    const weeks = Math.max(1, Math.ceil(daysUntilExam / 7))
+    const phases = weeks <= 4
+      ? [{ name: '基础夯实', icon: '📖', w: Math.ceil(weeks * 0.4) }, { name: '强化突破', icon: '🎯', w: Math.ceil(weeks * 0.4) }, { name: '冲刺模拟', icon: '🚀', w: Math.ceil(weeks * 0.2) }]
+      : [{ name: '基础阶段', icon: '📖', w: Math.ceil(weeks * 0.3) }, { name: '强化阶段', icon: '🎯', w: Math.ceil(weeks * 0.3) }, { name: '提升阶段', icon: '📈', w: Math.ceil(weeks * 0.25) }, { name: '冲刺阶段', icon: '🚀', w: Math.ceil(weeks * 0.15) }]
+    let order = 0
+    const groups: StudyPlanGroup[] = []
+    for (const phase of phases) {
+      const items: PlanItem[] = [
+        { id: `sp-${order}-1`, text: `每日听力练习 ${Math.round(weeklyHours * 0.25)} 分钟`, done: false, order: order * 10, priority: 'high', note: 'BBC / Cambridge 真题 Section 3-4', planType: 'ielts', category: 'listening', durationMinutes: Math.round(weeklyHours * 0.25 * 60 / 7) },
+        { id: `sp-${order}-2`, text: `阅读真题训练 ${Math.round(weeklyHours * 0.2)} 套/周`, done: false, order: order * 10 + 1, priority: 'high', note: '计时 20 分钟/篇', planType: 'ielts', category: 'reading', durationMinutes: Math.round(weeklyHours * 0.2 * 60 / 7) },
+        { id: `sp-${order}-3`, text: `Task 2 写作 ${Math.ceil(weeklyHours * 0.2)} 篇/周`, done: false, order: order * 10 + 2, priority: 'medium', note: `当前约 ${currentScore} 分，重点提升逻辑和词汇`, planType: 'ielts', category: 'writing', durationMinutes: Math.round(weeklyHours * 0.2 * 60 / 7) },
+        { id: `sp-${order}-4`, text: '口语话题练习 Part 2', done: false, order: order * 10 + 3, priority: 'medium', note: '每天 2 个话题，录音自评', planType: 'ielts', category: 'speaking', durationMinutes: 15 },
+        { id: `sp-${order}-5`, text: `词汇积累 ${Math.round(weeklyHours * 1.5)} 个/天`, done: false, order: order * 10 + 4, priority: 'medium', note: '闪卡复习搭配和例句', planType: 'ielts', category: 'vocabulary', durationMinutes: 15 },
+      ]
+      groups.push({
+        id: `spg-${order}`, title: `${phase.icon} ${phase.name}（第 ${order + 1}-${Math.min(order + phase.w, weeks)} 周）`,
+        description: `当前 ${currentScore} → 目标 ${targetScore}，每周 ${weeklyHours}h`,
+        items, createdAt: new Date().toISOString(),
+      })
+      order++
+    }
+    await streamText(`生成了 ${groups.length} 阶段备考计划：${currentScore} → ${targetScore}（+${(targetScore - currentScore).toFixed(1)}）`, opts, 28)
+    recordTokens(JSON.stringify(input), JSON.stringify(groups))
+    return groups
   }
 }
 

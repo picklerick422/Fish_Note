@@ -132,9 +132,9 @@ export default function TodaySummary() {
       initial={{ y: 14, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ delay: 0.48, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-      className="col-span-12 rounded-r-xl border border-line bg-surface p-6 shadow-card xl:col-span-7"
+      className="col-span-12 flex flex-col rounded-r-xl border border-line bg-surface p-6 shadow-card xl:col-span-7"
     >
-      <div className="flex items-center justify-between">
+      <div className="flex shrink-0 items-center justify-between">
         <div className="flex items-baseline gap-3">
           <h3 className="text-[16px] font-semibold leading-6 text-ink-900">今日摘要</h3>
           <span className="text-[12px] tracking-[0.02em] text-ink-400">{format(new Date(), 'M月d日')}</span>
@@ -151,7 +151,7 @@ export default function TodaySummary() {
       </div>
 
       {isEmpty ? (
-        <div className="mt-6 flex divide-x divide-line">
+        <div className="flex flex-1 items-center divide-x divide-line">
           {COLS.map((col, i) =>
             i === 1 ? (
               <div key={col.key} className="flex flex-1 items-center justify-center px-4 py-4">
@@ -170,7 +170,7 @@ export default function TodaySummary() {
           )}
         </div>
       ) : (
-        <div className="mt-5 flex divide-x divide-line">
+        <div className="flex flex-1 items-center divide-x divide-line">
           {COLS.map((col, i) => (
             <DigestColumn
               key={col.key}

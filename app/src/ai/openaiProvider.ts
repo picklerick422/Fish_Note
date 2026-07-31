@@ -3,7 +3,7 @@
  * 读取 useSettingsStore 中的 baseURL / apiKey / model / temperature。
  */
 import { format } from 'date-fns'
-import type { NoteSource, PlanScenario, PlanTimeRange, ThinkingStep } from '@/types'
+import type { NoteSource, PlanScenario, PlanTimeRange, ThinkingStep, CorrectWritingInput, CorrectWritingResult, GenerateVocabInput, VocabItem, GenerateStudyPlanInput, StudyPlanGroup, PlanItem } from '@/types'
 import type {
   AIChatMessage,
   AIProvider,
@@ -273,6 +273,137 @@ class OpenAIProvider implements AIProvider {
     )
     const sources: NoteSource[] = hits.map((h) => ({ noteId: h.note.id, title: h.note.title, excerpt: h.excerpt }))
     return { answer, sources, thinkingSteps: steps }
+  }
+
+  /* ---------------- IELTS 写作批改 ---------------- */
+
+  async correctWriting(input: CorrectWritingInput, opts?: StreamOptions): Promise<CorrectWritingResult> {
+    const systemPrompt = `你是 IELTS 写作批改专家。严格按评分标准对作文进行四维度评分（TR/CC/LR/GRA），每项 0-9。
+返回 JSON 包裹在 \`\`\`ielts-write 代码块中：
+{
+  "score": { "tr": 7, "cc": 6.5, "lr": 7, "gra": 6.5, "total": 6.8 },
+  "suggestions": [
+    { "original": "原文句子", "suggestion": "修改建议", "explanation": "说明", "category": "tr", "severity": "minor" }
+  ],
+  "correctedContent": "润色后的完整作文",
+  "generalFeedback": "总体评价（中文，100-200字）"
+}
+参数说明：category 为 tr|cc|lr|gra，severity 为 minor|major|critical。`
+    const reply = await callChat([
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: `题目：${input.topic}\n\n作文：${input.content}` },
+    ], opts)
+    return this._parseWritingResult(reply)
+  }
+
+  private _parseWritingResult(reply: string): CorrectWritingResult {
+    try {
+      const m = reply.match(/```ielts-write\s*\n([\s\S]*?)```/)
+      if (m) {
+        const parsed = JSON.parse(m[1].trim())
+        return {
+          score: parsed.score || { tr: 0, cc: 0, lr: 0, gra: 0, total: 0 },
+          suggestions: parsed.suggestions || [],
+          correctedContent: parsed.correctedContent || '',
+          generalFeedback: parsed.generalFeedback || 'AI 评分完成',
+        }
+      }
+    } catch { /* fallback */ }
+    return {
+      score: { tr: 6, cc: 6, lr: 6, gra: 6, total: 6 },
+      suggestions: [],
+      correctedContent: reply,
+      generalFeedback: 'AI 评分完成（JSON 解析失败，显示原始回复）',
+    }
+  }
+
+  /* ---------------- IELTS 词汇生成 ---------------- */
+
+  async generateVocabList(input: GenerateVocabInput, opts?: StreamOptions): Promise<VocabItem[]> {
+    const diffHint = input.difficulty === 'easy' ? '四级核心词' : input.difficulty === 'medium' ? '雅思 6-7 分高频词' : '雅思 7.5+ 学术词汇'
+    const excludeHint = input.excludeWords?.length ? `排除以下词（太简单）：${input.excludeWords.join(', ')}` : ''
+    const systemPrompt = `你是 IELTS 词汇老师。从文章中挑选 ${input.count || 8} 个${diffHint}。${excludeHint}
+返回纯 JSON 数组（不要代码块包裹），每项含：word, phonetic(音标), meaning(中文释义), exampleSentence(文章原文例句), difficulty("${input.difficulty}")`
+    const reply = await callChat([
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: input.text },
+    ], opts)
+    return this._parseVocabList(reply, input.difficulty)
+  }
+
+  private _parseVocabList(reply: string, difficulty: VocabItem['difficulty']): VocabItem[] {
+    try {
+      const json = reply.replace(/```json\s*|```/g, '').trim()
+      const arr = JSON.parse(json)
+      if (Array.isArray(arr)) {
+        return arr.map((item, i) => ({
+          id: `ov-${i}-${Date.now()}`,
+          word: item.word || 'unknown',
+          phonetic: item.phonetic || '',
+          meaning: item.meaning || '',
+          exampleSentence: item.exampleSentence || '',
+          tag: 'IELTS',
+          starred: false,
+          mastery: 0,
+          nextReview: new Date().toISOString(),
+          difficulty,
+          sourceText: item.exampleSentence || '',
+          createdAt: new Date().toISOString(),
+        }))
+      }
+    } catch { /* fallback */ }
+    return []
+  }
+
+  /* ---------------- IELTS 学习计划生成 ---------------- */
+
+  async generateStudyPlan(input: GenerateStudyPlanInput, opts?: StreamOptions): Promise<StudyPlanGroup[]> {
+    const { currentScore, targetScore, examDate, weeklyHours } = input
+    const systemPrompt = `你是 IELTS 学习规划师。用户当前 ${currentScore} 分，目标 ${targetScore} 分，考试日期 ${examDate}，每周 ${weeklyHours}h。
+按周划分学习阶段（备考时间长则 4 阶段：基础/强化/提升/冲刺，短则 3 阶段：基础夯实/强化突破/冲刺模拟），每阶段含 4-6 个 PlanItem。
+返回纯 JSON 数组（不要代码块包裹）：
+[{
+  "title": "🎯 强化突破（第 3-5 周）",
+  "description": "当前 6.0 → 目标 7.5，每周 10h，持续 3 周",
+  "items": [{
+    "id": "sp-0", "text": "每日听力练习 30 分钟", "done": false, "order": 0, "priority": "high",
+    "note": "BBC / Cambridge 真题", "planType": "ielts",
+    "category": "listening", "durationMinutes": 30, "description": "重点训练 Section 3-4"
+  }]
+}]`
+    const reply = await callChat([
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: `请生成完整学习计划` },
+    ], opts)
+    return this._parseStudyPlan(reply)
+  }
+
+  private _parseStudyPlan(reply: string): StudyPlanGroup[] {
+    try {
+      const json = reply.replace(/```json\s*|```/g, '').trim()
+      const arr = JSON.parse(json)
+      if (Array.isArray(arr)) {
+        return arr.map((g) => ({
+          id: g.id || `spg-${Date.now()}`,
+          title: g.title || '',
+          description: g.description || '',
+          items: (g.items || []).map((item: Record<string, unknown>) => ({
+            id: (item.id as string) || '',
+            text: (item.text as string) || '',
+            done: (item.done as boolean) || false,
+            order: (item.order as number) || 0,
+            priority: (item.priority as PlanItem['priority']) || 'medium',
+            note: (item.note as string) || '',
+            planType: (item.planType as PlanItem['planType']) || 'ielts',
+            category: (item.category as PlanItem['category']),
+            durationMinutes: (item.durationMinutes as number),
+            description: (item.description as string),
+          })),
+          createdAt: g.createdAt || new Date().toISOString(),
+        }))
+      }
+    } catch { /* fallback */ }
+    return []
   }
 }
 

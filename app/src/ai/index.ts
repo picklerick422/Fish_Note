@@ -31,6 +31,12 @@ export type {
   AskOptions,
   AskResult,
 } from './provider'
+export type {
+  CorrectWritingInput,
+  CorrectWritingResult,
+  GenerateVocabInput,
+  GenerateStudyPlanInput,
+} from '@/types'
 export { isAbortError } from './provider'
 export { retrieveNotes } from './mockEngine'
 

@@ -15,6 +15,7 @@ import TodaySummary from './home/TodaySummary'
 import TodayPlan from './home/TodayPlan'
 import HeatmapCard from './home/HeatmapCard'
 import AssistantCard from './home/AssistantCard'
+import PomodoroCard from './home/PomodoroCard'
 import WelcomeBubble from './home/WelcomeBubble'
 
 /** 骨架屏 shimmer 块 */
@@ -135,6 +136,7 @@ export default function Home() {
         <div className="grid grid-cols-12 gap-[1.5vw]">
           <GreetingBanner />
           <StatusCards />
+          <PomodoroCard />
           <QuickCapture />
           <TodayPlan />
           <RecentNotes />

@@ -32,7 +32,7 @@ const THEME_TOOLTIP: Record<ThemeMode, string> = {
 const NAV_ITEMS = [
   { to: '/', label: '工作台', icon: LayoutDashboard, shortcut: 'G then H', end: true },
   { to: '/notes', label: '便签', icon: NotebookPen, shortcut: 'G then N' },
-  { to: '/memory', label: '回忆书', icon: MessagesSquare, shortcut: 'G then M', aiBadge: true },
+  { to: '/fish-assistant', label: '小鱼助手', icon: MessagesSquare, shortcut: 'G then M', aiBadge: true },
   { to: '/reports', label: '报告', icon: FileBarChart2, shortcut: 'G then R' },
   { to: '/stats', label: '统计', icon: ChartPie, shortcut: 'G then S' },
 ]

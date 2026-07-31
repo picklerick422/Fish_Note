@@ -53,14 +53,14 @@ export default function AssistantCard() {
       initial={{ y: 14, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ delay: 0.64, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-      className="col-span-12 rounded-r-xl border border-ai-500/10 bg-ai-50 p-6 xl:col-span-4"
+      className="col-span-12 flex flex-col rounded-r-xl border border-ai-500/10 bg-ai-50 p-6 xl:col-span-4"
     >
-      <div className="flex items-center gap-3">
+      <div className="flex shrink-0 items-center gap-3">
         <img src="./mascot-fish.svg" alt="小鱼" className="h-16 w-16 animate-float-breathe" />
         <h3 className="text-[16px] font-semibold leading-6 text-ink-900">小鱼提醒</h3>
       </div>
 
-      <div className="mt-3 min-h-[78px] text-[14px] leading-[22px] text-ink-700">
+      <div className="mt-3 flex-1 text-[14px] leading-[22px] text-ink-700">
         {typed ? (
           <MarkdownRenderer>{body}</MarkdownRenderer>
         ) : (
@@ -78,14 +78,14 @@ export default function AssistantCard() {
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.74, duration: 0.3 }}
-        className="mt-4 flex flex-col gap-2"
+        className="mt-auto flex flex-col gap-2 pt-4"
       >
         <AISparkleButton className="w-full" onClick={() => navigate('/reports?generate=weekly')}>
           生成周报
         </AISparkleButton>
         <button
           type="button"
-          onClick={() => navigate('/memory')}
+          onClick={() => navigate('/fish-assistant')}
           className="h-9 rounded-r-sm text-[14px] font-medium text-ai-600 transition-colors hover:bg-ai-100"
         >
           和小鱼聊聊

@@ -292,40 +292,45 @@ function AddPlanRow({ onAdd }: { onAdd: (item: PlanItem) => void }) {
   }
 
   return (
-    <motion.div
-      initial={{ opacity: 0, height: 0 }}
-      animate={{ opacity: 1, height: 'auto' }}
-      className="flex items-start gap-3 px-2 py-2"
-    >
-      <span className="mt-1.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-line-strong" />
-      <div className="min-w-0 flex-1">
-        <input
-          type="text"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') handleSubmit()
-            if (e.key === 'Escape') setOpen(false)
-          }}
-          placeholder="输入新计划…"
-          autoFocus
-          className="w-full bg-transparent text-[14px] leading-6 text-ink-900 outline-none placeholder:text-ink-300"
-        />
-      </div>
-      <button
-        onClick={handleSubmit}
-        disabled={!text.trim()}
-        className="rounded-r-sm px-3 py-1 text-[12px] font-medium text-brand-600 hover:bg-subtle disabled:opacity-40"
+    <AnimatePresence>
+      <motion.div
+        key="add-form"
+        initial={{ opacity: 0, height: 0 }}
+        animate={{ opacity: 1, height: 'auto' }}
+        exit={{ opacity: 0, height: 0 }}
+        transition={{ duration: 0.15 }}
+        className="flex items-start gap-3 px-2 py-2"
       >
-        添加
-      </button>
-      <button
-        onClick={() => setOpen(false)}
-        className="rounded-r-sm p-1 text-ink-300 hover:text-ink-600"
-      >
-        <X size={14} />
-      </button>
-    </motion.div>
+        <span className="mt-1.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-line-strong" />
+        <div className="min-w-0 flex-1">
+          <input
+            type="text"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleSubmit()
+              if (e.key === 'Escape') setOpen(false)
+            }}
+            placeholder="输入新计划…"
+            autoFocus
+            className="w-full bg-transparent text-[14px] leading-6 text-ink-900 outline-none placeholder:text-ink-300"
+          />
+        </div>
+        <button
+          onClick={handleSubmit}
+          disabled={!text.trim()}
+          className="rounded-r-sm px-3 py-1 text-[12px] font-medium text-brand-600 hover:bg-subtle disabled:opacity-40"
+        >
+          添加
+        </button>
+        <button
+          onClick={() => setOpen(false)}
+          className="rounded-r-sm p-1 text-ink-300 hover:text-ink-600"
+        >
+          <X size={14} />
+        </button>
+      </motion.div>
+    </AnimatePresence>
   )
 }
 

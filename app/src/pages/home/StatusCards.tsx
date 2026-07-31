@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { motion } from 'framer-motion'
 import CountUp from '@/components/shared/CountUp'
@@ -27,7 +27,7 @@ function StatCard({
       animate={{ y: 0, opacity: 1 }}
       transition={{ delay: index * 0.08, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
       whileHover={{ y: -2, boxShadow: 'var(--shadow-hover)' }}
-      className="col-span-12 flex h-32 flex-col justify-between rounded-r-lg border border-line bg-surface p-5 text-left sm:col-span-6 xl:col-span-3"
+      className="relative col-span-12 flex h-32 flex-col justify-between rounded-r-lg border border-line bg-surface p-5 text-left sm:col-span-6 xl:col-span-3"
       style={{ boxShadow: 'var(--shadow-card)' }}
     >
       {children}
@@ -39,67 +39,6 @@ const Caption = ({ children }: { children: ReactNode }) => (
   <span className="text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">{children}</span>
 )
 
-/** 近 14 天收益 sparkline（描边动画 + 面积淡入） */
-function Sparkline({ series }: { series: number[] }) {
-  const W = 64
-  const H = 28
-  const { line, area } = useMemo(() => {
-    const max = Math.max(...series, 1)
-    const min = Math.min(...series, 0)
-    const range = max - min || 1
-    const pad = 2
-    const stepX = (W - pad * 2) / (series.length - 1)
-    const pts = series.map(
-      (v, i) => [pad + i * stepX, H - pad - ((v - min) / range) * (H - pad * 2)] as const,
-    )
-    const line = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')
-    const area = `${line} L${(W - pad).toFixed(1)},${H} L${pad},${H} Z`
-    return { line, area }
-  }, [series])
-  return (
-    <svg width={W} height={H} className="shrink-0 self-end">
-      <defs>
-        <linearGradient id="spark-grad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="var(--brand-100)" />
-          <stop offset="100%" stopColor="var(--brand-100)" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <motion.path d={area} fill="url(#spark-grad)" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.1, duration: 0.3 }} />
-      <motion.path
-        d={line}
-        fill="none"
-        stroke="var(--brand-500)"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        initial={{ pathLength: 0 }}
-        animate={{ pathLength: 1 }}
-        transition={{ delay: 0.3, duration: 0.8, ease: 'easeOut' }}
-      />
-    </svg>
-  )
-}
-
-/** 小鱼头像：每 5s 眨眼（下压 200ms） */
-function BlinkingFish() {
-  const [blink, setBlink] = useState(0)
-  useEffect(() => {
-    const t = setInterval(() => setBlink((b) => b + 1), 5000)
-    return () => clearInterval(t)
-  }, [])
-  return (
-    <span className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-brand-50">
-      <motion.img
-        key={blink}
-        src="./mascot-fish.svg"
-        alt="小鱼"
-        className="h-8 w-8"
-        animate={{ scaleY: [1, 0.88, 1] }}
-        transition={{ duration: 0.2 }}
-      />
-    </span>
-  )
-}
-
 /** R2 · 状态卡 ×4：等级 / 灵感收益 / 累计便签 / 连续记录 */
 export default function StatusCards() {
   const navigate = useNavigate()
@@ -107,7 +46,6 @@ export default function StatusCards() {
   const xp = useStatsStore((s) => s.xp)
   const inspiration = useStatsStore((s) => s.inspiration)
   const inspirationWeek = useStatsStore((s) => s.inspirationWeek)
-  const series = useStatsStore((s) => s.inspirationSeries)
   const activity = useStatsStore((s) => s.activity)
   const counts = useNoteCounts()
   const streak = computeStreak(activity)
@@ -120,16 +58,19 @@ export default function StatusCards() {
 
   return (
     <>
-      {/* 卡 1 · 当前等级 */}
-      <StatCard index={0} onClick={() => navigate('/stats')}>
-        <div className="flex items-start justify-between">
-          <div className="flex flex-col gap-1">
-            <Caption>当前等级</Caption>
-            <span className="tnum font-display text-[36px] font-bold leading-10 text-ink-900">
-              Lv.<CountUp value={level} duration={900} separator={false} />
-            </span>
-          </div>
-          <BlinkingFish />
+      {/* 卡 1 · 当前等级 + 灵感收益（+20 飞入目标 id=inspiration-card） */}
+      <StatCard index={0} onClick={() => navigate('/stats')} id="inspiration-card">
+        <div className="flex flex-col gap-0.5">
+          <Caption>当前等级</Caption>
+          <span className="tnum font-display text-[36px] font-bold leading-10 text-ink-900">
+            Lv.<CountUp value={level} duration={900} separator={false} />
+          </span>
+        </div>
+        <div className="absolute right-5 top-5 flex items-center gap-1.5 rounded-r-pill bg-brand-50 px-2.5 py-1">
+          <span className="text-[11px] leading-[16px] tracking-[0.02em] text-brand-600">
+            灵感 <span className="tnum font-semibold">{inspiration.toLocaleString()}</span>
+          </span>
+          <span className="text-[10px] text-brand-500">▲ +{inspirationWeek}</span>
         </div>
         <div>
           <ProgressBar value={xp} max={nextXp} variant="xp" delay={0.2} />
@@ -139,22 +80,8 @@ export default function StatusCards() {
         </div>
       </StatCard>
 
-      {/* 卡 2 · 灵感收益（+20 飞入目标 id=inspiration-card） */}
-      <StatCard index={1} onClick={() => navigate('/stats')} id="inspiration-card">
-        <div className="flex items-start justify-between">
-          <div className="flex flex-col gap-1">
-            <Caption>灵感收益</Caption>
-            <span className="tnum font-display text-[32px] font-bold leading-9 text-ink-900">
-              <CountUp value={inspiration} duration={1200} />
-            </span>
-          </div>
-          <Sparkline series={series} />
-        </div>
-        <span className="text-[12px] font-medium text-brand-600">▲ +{inspirationWeek} 本周</span>
-      </StatCard>
-
-      {/* 卡 3 · 累计便签 */}
-      <StatCard index={2} onClick={() => navigate('/notes')}>
+      {/* 卡 2 · 累计便签 */}
+      <StatCard index={1} onClick={() => navigate('/notes')}>
         <div className="flex flex-col gap-1">
           <Caption>累计便签</Caption>
           <span className="tnum font-display text-[32px] font-bold leading-9 text-ink-900">
@@ -180,8 +107,8 @@ export default function StatusCards() {
         </div>
       </StatCard>
 
-      {/* 卡 4 · 连续记录 */}
-      <StatCard index={3} onClick={() => navigate('/stats')}>
+      {/* 卡 3 · 连续记录 */}
+      <StatCard index={2} onClick={() => navigate('/stats')}>
         <div className="flex flex-col gap-1">
           <Caption>连续记录</Caption>
           <div className="flex items-baseline gap-1">

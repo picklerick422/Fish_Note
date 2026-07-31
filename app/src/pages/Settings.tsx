@@ -17,7 +17,7 @@ const NAV: Array<{ id: SectionId | 'history'; label: string; icon: LucideIcon; a
   { id: 'ai', label: 'AI 供应商', icon: Sparkles, aiBadge: true },
   { id: 'shortcuts', label: '快捷键', icon: Keyboard },
   { id: 'data', label: '数据管理', icon: Database },
-  { id: 'history', label: 'AI 日报记录', icon: FileClock, external: true },
+  { id: 'history', label: 'AI 交互记录', icon: FileClock, external: true },
   { id: 'about', label: '关于', icon: Info },
 ]
 

@@ -6,7 +6,7 @@ import ThemeRipple, { isRippling } from '@/components/ThemeRipple'
 
 const Home = lazy(() => import('@/pages/Home'))
 const Notes = lazy(() => import('@/pages/Notes'))
-const Memory = lazy(() => import('@/pages/Memory'))
+const FishAssistant = lazy(() => import('@/pages/fish-assistant'))
 const Reports = lazy(() => import('@/pages/Reports'))
 const Stats = lazy(() => import('@/pages/Stats'))
 const Settings = lazy(() => import('@/pages/Settings'))
@@ -70,7 +70,8 @@ export default function App() {
           <Route element={<Layout />}>
             <Route index element={<Home />} />
             <Route path="notes" element={<Notes />} />
-            <Route path="memory" element={<Memory />} />
+            <Route path="memory" element={<Navigate to="/fish-assistant" replace />} />
+            <Route path="fish-assistant" element={<FishAssistant />} />
             <Route path="reports" element={<Reports />} />
             <Route path="stats" element={<Stats />} />
             <Route path="settings" element={<Settings />} />

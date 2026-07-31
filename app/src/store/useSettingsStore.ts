@@ -6,6 +6,10 @@ import { useChatStore } from './useChatStore'
 import { useNotesStore } from './useNotesStore'
 import { useReportsStore } from './useReportsStore'
 import { useStatsStore } from './useStatsStore'
+import { usePomodoroStore } from './usePomodoroStore'
+import { useVocabStore } from './useVocabStore'
+import { useIELTSStore } from './useIELTSStore'
+import { useInteractionHistoryStore } from './useInteractionHistoryStore'
 
 interface SettingsState {
   theme: Theme
@@ -55,7 +59,7 @@ export const useSettingsStore = create<SettingsState>()(
       resetAllData: () => {
         // 先经各 store 的 persist API 清存储：节流 storage 的 removeItem 会
         // flush 并清掉 pending/timer，避免 reload 时 beforeunload 把旧状态写回
-        for (const store of [useNotesStore, useReportsStore, useChatStore, useStatsStore, useSettingsStore]) {
+        for (const store of [useNotesStore, useReportsStore, useChatStore, useStatsStore, useSettingsStore, usePomodoroStore, useVocabStore, useIELTSStore, useInteractionHistoryStore]) {
           store.persist.clearStorage()
         }
         // 再清理非 store 的杂项 key（sg-local-prefs / sg-ai-completion / sg-stats-badge-seen / sg-data-version 等）

@@ -1,0 +1,430 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { GraduationCap, Trash2 } from 'lucide-react'
+import { usePageHeader } from '@/components/Layout'
+import { Switch } from '@/components/ui/switch'
+import { Button } from '@/components/ui/button'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import AssistantMessage from '@/pages/memory/AssistantMessage'
+import ChatInput from '@/pages/memory/ChatInput'
+import EmptyWelcome from '@/pages/memory/EmptyWelcome'
+import SourceDrawer from '@/pages/memory/SourceDrawer'
+import { filterSourcesByScope, noteInScope, type MemoryScope } from '@/pages/memory/scope'
+import { getAIProvider, isAbortError } from '@/ai'
+import { notify } from '@/lib/toast'
+import { useChatStore } from '@/store/useChatStore'
+import { useNotesStore } from '@/store/useNotesStore'
+import { useNoteCounts } from '@/store/useStatsStore'
+import { useAIReady } from '@/store/useSettingsStore'
+import { useIELTSStore } from '@/store/useIELTSStore'
+import type { ChatMessage } from '@/types'
+import IELTSWelcome from './IELTSWelcome'
+import FeatureShell from './FeatureShell'
+import WritingTab from './WritingTab'
+import PlanTab from './PlanTab'
+import VocabTab from './VocabTab'
+import PomodoroTab from './PomodoroTab'
+import ChatTab from './ChatTab'
+
+const FEATURE_LABELS: Record<string, string> = {
+  writing: '写作批改',
+  plan: '学习计划',
+  vocab: '词汇闪卡',
+  pomodoro: '番茄钟',
+  chat: '雅思对话',
+}
+
+/* ---- UserBubble（与 Memory.tsx 完全一致）---- */
+function UserBubble({ content }: { content: string }) {
+  return (
+    <motion.div
+      initial={{ x: 20, opacity: 0 }}
+      animate={{ x: 0, opacity: 1 }}
+      transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+      className="flex justify-end"
+    >
+      <div className="max-w-[70%] whitespace-pre-wrap rounded-r-md rounded-br-[4px] bg-brand-500 px-4 py-3 text-[14px] leading-[22px] text-white shadow-card">
+        {content}
+      </div>
+    </motion.div>
+  )
+}
+
+function findPrevUser(messages: ChatMessage[], idx: number): string {
+  for (let i = idx - 1; i >= 0; i--) {
+    if (messages[i].role === 'user') return messages[i].content
+  }
+  return ''
+}
+
+/* ---- 主组件 ---- */
+export default function FishAssistant() {
+  /* ── 聊天共享状态 ── */
+  const messages = useChatStore((s) => s.messages)
+  const addMessage = useChatStore((s) => s.addMessage)
+  const clearMessages = useChatStore((s) => s.clearMessages)
+  const notes = useNotesStore((s) => s.notes)
+  const counts = useNoteCounts()
+  const aiReady = useAIReady()
+
+  const [scope, setScope] = useState<MemoryScope>('all')
+  const [input, setInput] = useState('')
+  const [pendingId, setPendingId] = useState<string | null>(null)
+  const [deepThink, setDeepThink] = useState(true)
+  const [drawerNoteId, setDrawerNoteId] = useState<string | null>(null)
+  const [feedback, setFeedback] = useState<Record<string, 'up' | 'down'>>({})
+  const [confirmOpen, setConfirmOpen] = useState(false)
+
+  const abortRef = useRef<AbortController | null>(null)
+  const pendingRef = useRef<string | null>(null)
+  const typeTimer = useRef<ReturnType<typeof setInterval> | null>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const pinnedRef = useRef(true)
+
+  /* ── IELTS 模式状态 ── */
+  const ieltsEnabled = useIELTSStore((s) => s.enabled)
+  const setIELTSEnabled = useIELTSStore((s) => s.setEnabled)
+  const ieltsView = useIELTSStore((s) => s.ieltsView)
+  const setIELTSView = useIELTSStore((s) => s.setIELTSView)
+  const activeFeature = useIELTSStore((s) => s.activeFeature)
+  const setActiveFeature = useIELTSStore((s) => s.setActiveFeature)
+
+  // 小鱼动画控制：仅手动切换开关时播放，刷新页面/子页面返回均不播放
+  const [fishAnimPlayed, setFishAnimPlayed] = useState(true)
+
+  const handleIELTSToggle = useCallback(
+    (on: boolean) => {
+      if (on) {
+        setIELTSEnabled(true)
+        setIELTSView('hub')
+        setFishAnimPlayed(false) // 首次进入 → 播放动画
+      } else {
+        setIELTSEnabled(false)
+        setIELTSView('hub')
+        setActiveFeature(null)
+        setFishAnimPlayed(false)
+      }
+    },
+    [setIELTSEnabled, setIELTSView, setActiveFeature],
+  )
+
+  const handleFeatureSelect = useCallback(
+    (feature: string) => {
+      setActiveFeature(feature)
+      setIELTSView('feature')
+    },
+    [setActiveFeature, setIELTSView],
+  )
+
+  const handleBackToHub = useCallback(() => {
+    setIELTSView('hub')
+    setActiveFeature(null)
+    setFishAnimPlayed(true) // 从子页面返回 → 不播动画
+  }, [setIELTSView, setActiveFeature])
+
+  const setPending = useCallback((id: string | null) => {
+    pendingRef.current = id
+    setPendingId(id)
+  }, [])
+
+  const cancelTypeIn = useCallback(() => {
+    if (typeTimer.current) {
+      clearInterval(typeTimer.current)
+      typeTimer.current = null
+    }
+  }, [])
+
+  /* ── 顶栏 ── */
+  usePageHeader(
+    {
+      title: '小鱼助手',
+      subtitle: !ieltsEnabled
+        ? '问它任何关于你记录过的事'
+        : ieltsView === 'hub'
+          ? '雅思学习助手'
+          : `雅思 · ${FEATURE_LABELS[activeFeature ?? ''] ?? ''}`,
+      actions: (
+        <div className="flex items-center gap-3">
+          {messages.length > 0 && (
+            <Button variant="outline" size="sm" className="h-7 rounded-r-sm text-[12px]" onClick={() => setConfirmOpen(true)}>
+              <Trash2 size={13} className="mr-1" />
+              清空
+            </Button>
+          )}
+          <span className="flex items-center gap-1.5 text-[12px] tracking-[0.02em] text-ai-500">
+            <GraduationCap size={15} />
+            雅思模式
+          </span>
+          <Switch
+            checked={ieltsEnabled}
+            onCheckedChange={handleIELTSToggle}
+            aria-label="雅思模式"
+            className="h-[18px] w-8 data-[state=checked]:bg-ai-500 [&>span]:h-3.5 [&>span]:w-3.5 [&>span]:data-[state=checked]:translate-x-[14px]"
+          />
+        </div>
+      ),
+    },
+    [ieltsEnabled, ieltsView, activeFeature, messages.length],
+  )
+
+  /* ── 派生数据 ── */
+  const liveNotes = useMemo(() => notes.filter((n) => !n.deletedAt).length, [notes])
+  const scopedCount = useMemo(() => {
+    if (scope === 'all') return counts.total
+    if (scope === 'daily') return counts.daily
+    return notes.filter((n) => noteInScope(n, 'recent30')).length
+  }, [scope, counts.total, counts.daily, notes])
+
+  /* ── 滚动钉底 ── */
+  const handleScroll = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) return
+    pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+  }, [])
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el && pinnedRef.current) el.scrollTop = el.scrollHeight
+  }, [messages])
+
+  /* ── 生成流程（与 Memory.tsx 完全一致）── */
+  const runAsk = useCallback(
+    async (question: string, targetId?: string) => {
+      const chat = useChatStore.getState()
+      let aiId = targetId
+      if (aiId) {
+        chat.updateMessageNow(aiId, { content: '', sources: [], thinkingSteps: [] })
+      } else {
+        aiId = chat.addMessage({ role: 'assistant', content: '', thinkingSteps: [], sources: [] }).id
+      }
+      setPending(aiId)
+      const controller = new AbortController()
+      abortRef.current = controller
+      try {
+        const res = await getAIProvider().ask(question, {
+          signal: controller.signal,
+          onToken: (_, full) => useChatStore.getState().updateMessage(aiId, { content: full }),
+          onThinking: (steps) => useChatStore.getState().updateMessage(aiId, { thinkingSteps: steps }),
+        })
+        const sources = filterSourcesByScope(res.sources, scope, (id) => useNotesStore.getState().getById(id))
+        useChatStore.getState().updateMessageNow(aiId, { content: res.answer, sources, thinkingSteps: res.thinkingSteps })
+      } catch (err) {
+        const partial = useChatStore.getState().messages.find((m) => m.id === aiId)?.content ?? ''
+        if (isAbortError(err)) {
+          useChatStore.getState().updateMessageNow(aiId, { content: partial ? `${partial}\n\n*（已停止生成）*` : '*（已停止生成）*' })
+        } else {
+          useChatStore.getState().updateMessageNow(aiId, { content: partial || '抱歉，回答生成失败了，请稍后重试。' })
+          notify.error('AI 回答失败，请稍后重试')
+        }
+      } finally {
+        setPending(null)
+        abortRef.current = null
+      }
+    },
+    [scope, setPending],
+  )
+
+  const send = useCallback(
+    (raw: string) => {
+      const q = raw.trim()
+      if (!q || pendingRef.current) return
+      cancelTypeIn()
+      setInput('')
+      addMessage({ role: 'user', content: q })
+      void runAsk(q)
+    },
+    [addMessage, cancelTypeIn, runAsk],
+  )
+
+  const stop = useCallback(() => abortRef.current?.abort(), [])
+
+  useEffect(() => {
+    if (!pendingId) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') abortRef.current?.abort() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [pendingId])
+
+  useEffect(() => () => { cancelTypeIn(); abortRef.current?.abort() }, [cancelTypeIn])
+
+  const typeAndSend = useCallback(
+    (question: string) => {
+      if (pendingRef.current) return
+      cancelTypeIn()
+      setInput('')
+      let i = 0
+      typeTimer.current = setInterval(() => {
+        i += 1
+        setInput(question.slice(0, i))
+        if (i >= question.length) { cancelTypeIn(); setTimeout(() => send(question), 120) }
+      }, 40)
+    },
+    [cancelTypeIn, send],
+  )
+
+  const handleInputChange = useCallback((v: string) => { cancelTypeIn(); setInput(v) }, [cancelTypeIn])
+
+  const handleFeedback = useCallback(
+    (id: string, value: 'up' | 'down') => {
+      const current = feedback[id]
+      setFeedback((f) => {
+        const next = { ...f }
+        if (current === value) delete next[id]
+        else next[id] = value
+        return next
+      })
+      if (current !== value) {
+        notify.info(value === 'up' ? '感谢点赞，小鱼会继续努力 ✦' : '已记录反馈，会努力改进')
+      }
+    },
+    [feedback],
+  )
+
+  const generating = pendingId !== null
+
+  const handleClear = useCallback(() => {
+    abortRef.current?.abort()
+    clearMessages()
+    setFeedback({})
+    setConfirmOpen(false)
+    notify.success('已清空对话')
+  }, [clearMessages])
+
+  /* ── 子页面内容 ── */
+  const renderFeature = () => {
+    switch (activeFeature) {
+      case 'writing': return <WritingTab />
+      case 'plan': return <PlanTab />
+      case 'vocab': return <VocabTab />
+      case 'pomodoro': return <PomodoroTab />
+      case 'chat': return <ChatTab />
+      default: return null
+    }
+  }
+
+  /* ── 共享的消息列表（默认模式和 IELTS hub 模式共用）── */
+  const messageList = (
+    <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto overscroll-contain py-2 pr-1">
+      <div className="flex flex-col gap-6 pb-2">
+        {messages.map((m, i) =>
+          m.role === 'user' ? (
+            <UserBubble key={m.id} content={m.content} />
+          ) : (
+            <AssistantMessage
+              key={m.id}
+              message={m}
+              isPending={pendingId === m.id}
+              showThinking={deepThink}
+              promptText={findPrevUser(messages, i)}
+              feedback={feedback[m.id]}
+              onOpenSource={setDrawerNoteId}
+              onRegenerate={(msg) => {
+                if (pendingRef.current) return
+                const all = useChatStore.getState().messages
+                const idx = all.findIndex((m2) => m2.id === msg.id)
+                const q = findPrevUser(all, idx)
+                if (!q) { notify.error('找不到对应的问题'); return }
+                void runAsk(q, msg.id)
+              }}
+              onFeedback={handleFeedback}
+            />
+          ),
+        )}
+      </div>
+    </div>
+  )
+
+  /* ── 共享的输入条 ── */
+  const chatInputBar = (
+    <ChatInput
+      value={input}
+      onChange={handleInputChange}
+      onSend={() => send(input)}
+      onStop={stop}
+      generating={generating}
+      scope={scope}
+      onScopeChange={setScope}
+      scopedCount={scopedCount}
+      deepThink={deepThink}
+      onDeepThinkChange={setDeepThink}
+      aiReady={aiReady}
+    />
+  )
+
+  const sourceDrawer = <SourceDrawer noteId={drawerNoteId} onClose={() => setDrawerNoteId(null)} />
+
+  return (
+    <motion.div
+      initial={{ y: 12, opacity: 0 }}
+      animate={{ y: 0, opacity: 1 }}
+      transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+      className={`mx-auto flex h-[calc(100dvh-136px)] min-h-[420px] w-full flex-col ${ieltsEnabled && ieltsView === 'feature' ? 'max-w-none' : 'max-w-[780px]'}`}
+    >
+      {!ieltsEnabled ? (
+        /* ═══ 默认回忆书模式 ═══ */
+        <>
+          {messages.length === 0 ? (
+            <div className="flex-1 overflow-y-auto">
+              <EmptyWelcome totalNotes={counts.total} liveNotes={liveNotes} onPick={typeAndSend} />
+            </div>
+          ) : (
+            messageList
+          )}
+          {chatInputBar}
+          {sourceDrawer}
+        </>
+      ) : ieltsView === 'hub' ? (
+        /* ═══ IELTS Hub：与默认模式结构一致，仅欢迎页不同 ═══ */
+        <>
+          {messages.length === 0 ? (
+            <div className="flex-1 overflow-y-auto">
+              <IELTSWelcome
+                showAnimation={!fishAnimPlayed}
+                onSelectFeature={handleFeatureSelect}
+              />
+            </div>
+          ) : (
+            messageList
+          )}
+          {chatInputBar}
+          {sourceDrawer}
+        </>
+      ) : (
+        /* ═══ IELTS 功能子页面 ═══ */
+        <AnimatePresence mode="wait">
+          <FeatureShell
+            key={activeFeature}
+            title={FEATURE_LABELS[activeFeature ?? ''] ?? ''}
+            onBack={handleBackToHub}
+          >
+            {renderFeature()}
+          </FeatureShell>
+        </AnimatePresence>
+      )}
+
+      {/* 清空对话二次确认 */}
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent className="rounded-r-xl border-line bg-surface">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-ink-900">清空当前对话？</AlertDialogTitle>
+            <AlertDialogDescription>将删除本次对话的全部消息，该操作不可撤销。</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-r-sm">取消</AlertDialogCancel>
+            <AlertDialogAction className="rounded-r-sm bg-red text-white hover:bg-red/90" onClick={handleClear}>
+              清空对话
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </motion.div>
+  )
+}
