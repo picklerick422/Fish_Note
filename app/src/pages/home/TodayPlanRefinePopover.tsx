@@ -7,6 +7,7 @@ import { getAIProvider } from '@/ai'
 import { PLAN_PRIORITY_UI } from '@/lib/plan'
 import { cn, uid } from '@/lib/utils'
 import { notify } from '@/lib/toast'
+import { useClickOutside } from '@/hooks/use-click-outside'
 
 interface ChatMsg {
   id: string
@@ -36,8 +37,49 @@ export default function RefinePopover({
   const [messages, setMessages] = useState<ChatMsg[]>([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
-  const [webSearchOn, setWebSearchOn] = useState(false)
+  // 联网搜索默认开启：找资料/文章场景是主用法，手动关闭反而少见
+  const [webSearchOn, setWebSearchOn] = useState(true)
+  const [suggestion, setSuggestion] = useState<string | null>(null)
+  const [suggesting, setSuggesting] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const boxRef = useRef<HTMLDivElement>(null)
+
+  // 打开时自动生成贴合当前条目的例句（同一会话只生成一次；mock 引擎跳过，失败静默隐藏）
+  useEffect(() => {
+    const provider = getAIProvider()
+    if (provider.name === 'mock') return
+    const ctrl = new AbortController()
+    setSuggesting(true)
+    provider
+      .chat(
+        [
+          {
+            role: 'system',
+            content:
+              '你是计划完善指令示例生成器。下面是一条「今日计划」条目，请输出 1 条用户最可能对它说的完善指令（可朝拆解步骤、补充耗时、调整优先级、丰富细节等方向），不超过 12 个字，直接输出指令本身：不要引号、不要前缀、不要解释。',
+          },
+          { role: 'user', content: item.note ? `${item.text}（备注：${item.note}）` : item.text },
+        ],
+        { signal: ctrl.signal },
+      )
+      .then((s) =>
+        setSuggestion(
+          s
+            .trim()
+            .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+            .slice(0, 24),
+        ),
+      )
+      .catch(() => {
+        /* 生成失败静默隐藏例句，不打扰用户 */
+      })
+      .finally(() => setSuggesting(false))
+    return () => ctrl.abort()
+  }, [item.text, item.note])
+
+  // 点击气泡外部关闭
+  useClickOutside(boxRef, onClose)
 
   // 新消息后滚动到底部
   useEffect(() => {
@@ -78,10 +120,12 @@ export default function RefinePopover({
 
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.95, y: -4 }}
+      ref={boxRef}
+      initial={{ opacity: 0, scale: 0.96, y: -6 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.95, y: -4 }}
-      transition={{ duration: 0.16 }}
+      exit={{ opacity: 0, scale: 0.96, y: -6 }}
+      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+      style={{ transformOrigin: 'top right' }}
       className="absolute right-0 top-full z-30 mt-1 w-[380px] rounded-lg border border-line bg-surface shadow-lg transition-shadow duration-200 hover:shadow-ai"
     >
       {/* 头部 */}
@@ -99,12 +143,27 @@ export default function RefinePopover({
       {/* 消息区 */}
       <div ref={listRef} className="max-h-[264px] space-y-2.5 overflow-y-auto px-4 py-3">
         {messages.length === 0 && (
-          <p className="text-sm leading-5 text-ink-400">
-            对「{item.text}」说点什么，例如：
-            <span className="mt-1 block rounded-sm bg-subtle px-2 py-1.5 text-ink-500">
-              把这条拆成三步 / 加上预估耗时 / 改成高优
-            </span>
-          </p>
+          <div className="text-sm leading-5 text-ink-400">
+            <p>对「{item.text}」说点什么</p>
+            {suggesting ? (
+              <p className="mt-1 flex items-center gap-1.5 text-xs text-ink-300">
+                <Sparkles size={11} className="animate-pulse text-ai-500" />
+                正在生成示例指令…
+              </p>
+            ) : (
+              suggestion && (
+                <button
+                  onClick={() => {
+                    setInput(suggestion)
+                    inputRef.current?.focus()
+                  }}
+                  className="mt-1.5 block w-full rounded-sm bg-subtle px-2.5 py-1.5 text-left text-ink-500 transition-colors hover:bg-ai-500/10 hover:text-ai-600"
+                >
+                  例如：「{suggestion}」
+                </button>
+              )
+            )}
+          </div>
         )}
         <AnimatePresence initial={false}>
           {messages.map((m) => (
@@ -184,17 +243,20 @@ export default function RefinePopover({
             <button
               onClick={() => setWebSearchOn((v) => !v)}
               aria-label="联网搜索"
+              aria-pressed={webSearchOn}
               title="联网搜索（仅鸿蒙应用内可用）：开启后本轮先搜索再回答"
               className={cn(
-                'rounded-sm p-1.5 transition-colors',
+                'inline-flex items-center justify-center rounded-full border p-1.5 transition-all duration-150',
                 webSearchOn
-                  ? 'bg-ai-500/15 text-ai-500'
-                  : 'text-ink-300 hover:bg-subtle hover:text-ink-500',
+                  ? // 开启：整个按钮实心紫色 + 发光，一眼可辨
+                    'border-ai-500 bg-ai-500 text-white shadow-ai hover:bg-ai-600'
+                  : 'border-line-strong/70 text-ink-400 hover:border-ai-400/70 hover:bg-ai-500/10 hover:text-ai-500',
               )}
             >
               <Search size={13} />
             </button>
             <input
+              ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {

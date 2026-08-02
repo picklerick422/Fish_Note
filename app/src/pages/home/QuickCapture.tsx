@@ -275,7 +275,8 @@ export default function QuickCapture() {
 
       {/* 底栏 */}
       <div className="mt-auto flex items-center justify-between border-t border-line pt-3">
-        <motion.div layout className="flex items-center gap-3">
+        {/* 不用 layout 动画：选项栏出现时容器宽度变化会被 scaleX 拉伸（字体变形），改由选项栏自身淡入过渡 */}
+        <div className="flex items-center gap-3">
           <SegmentedControl
             options={[
               { value: 'memo', label: '随手记' },
@@ -338,13 +339,10 @@ export default function QuickCapture() {
               </motion.span>
             )}
           </AnimatePresence>
-          <motion.span
-            layout
-            className="text-sm tracking-[0.02em] text-ink-400"
-          >
+          <span className="text-sm tracking-[0.02em] text-ink-400">
             {charCount > 0 ? `${charCount} 字` : `${userName}，写点什么吧`}
-          </motion.span>
-        </motion.div>
+          </span>
+        </div>
         <div className="flex items-center gap-3">
           <span className="hidden items-center gap-1 lg:flex">
             <Kbd>⌘</Kbd>
@@ -380,16 +378,34 @@ export default function QuickCapture() {
       <AnimatePresence>
         {preview !== null && (
           <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            initial={{ height: 0 }}
+            animate={{ height: 'auto' }}
+            exit={{ height: 0, transition: { height: { duration: 0.16 } } }}
+            transition={{ height: { duration: 0.22, ease: [0.25, 0.1, 0.25, 1] } }}
             className="overflow-hidden"
           >
             <motion.div
               key={`done-${done}-${retryCount}`}
-              animate={done ? { boxShadow: ['0 0 0 0 rgba(139,92,246,.45)', '0 0 0 6px rgba(139,92,246,0)'] } : {}}
-              transition={{ duration: 0.8 }}
+              initial={{ opacity: 0, y: -4 }}
+              animate={
+                done
+                  ? {
+                      opacity: 1,
+                      y: 0,
+                      boxShadow: ['0 0 0 0 rgba(139,92,246,.45)', '0 0 0 6px rgba(139,92,246,0)'],
+                      transition: {
+                        opacity: { duration: 0.16, delay: 0.18 },
+                        y: { duration: 0.16, delay: 0.18 },
+                        boxShadow: { duration: 0.8 },
+                      },
+                    }
+                  : {
+                      opacity: 1,
+                      y: 0,
+                      transition: { opacity: { duration: 0.16, delay: 0.18 }, y: { duration: 0.16, delay: 0.18 } },
+                    }
+              }
+              exit={{ opacity: 0, y: 4, transition: { opacity: { duration: 0.1 }, y: { duration: 0.1 } } }}
               className="mt-4 rounded-md bg-ai-50 p-4"
             >
               <div className="flex items-center gap-2">

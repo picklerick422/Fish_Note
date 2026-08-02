@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Check,
@@ -19,6 +19,7 @@ import { useNotesStore } from '@/store/useNotesStore'
 import { useAIReady } from '@/store/useSettingsStore'
 import { notify } from '@/lib/toast'
 import RefinePopover from './TodayPlanRefinePopover'
+import { useClickOutside } from '@/hooks/use-click-outside'
 import { format } from 'date-fns'
 
 const PRIORITY_CONFIG = PLAN_PRIORITY_UI
@@ -36,14 +37,20 @@ function EditPopover({
   const [text, setText] = useState(item.text)
   const [priority, setPriority] = useState<PlanPriority>(item.priority)
   const [note, setNote] = useState(item.note)
+  const boxRef = useRef<HTMLDivElement>(null)
+
+  // 点击弹窗外部关闭
+  useClickOutside(boxRef, onClose)
 
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.95, y: -4 }}
+      ref={boxRef}
+      initial={{ opacity: 0, scale: 0.96, y: -6 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.95, y: -4 }}
-      transition={{ duration: 0.16 }}
-      className="absolute right-0 top-full z-20 mt-1 w-[320px] rounded-lg border border-line bg-surface p-4 shadow-lg"
+      exit={{ opacity: 0, scale: 0.96, y: -6 }}
+      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+      style={{ transformOrigin: 'top right' }}
+      className="absolute right-0 top-full z-20 mt-1 w-[320px] rounded-lg border border-line bg-surface p-4 shadow-lg transition-shadow duration-200 hover:shadow-ai"
     >
       <div className="mb-3 flex items-center justify-between">
         <span className="text-body font-medium text-ink-700">编辑计划</span>
@@ -56,6 +63,9 @@ function EditPopover({
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') onClose()
+        }}
         rows={2}
         className="mb-3 w-full resize-none rounded-sm border border-line bg-surface px-2.5 py-1.5 text-body text-ink-900 outline-none focus:border-ai-500"
       />
@@ -147,9 +157,13 @@ function PlanRow({
       initial={{ opacity: 0, y: 4 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, height: 0, marginBottom: 0 }}
-      transition={{ duration: 0.2 }}
+      // 重排/增删走更长的让位过渡，入场保持轻快，避免列表「急动」
+      transition={{
+        default: { duration: 0.2 },
+        layout: { duration: 0.24, ease: [0.25, 0.1, 0.25, 1] },
+      }}
       className={cn(
-        'group relative flex items-start gap-2.5 rounded-sm px-2 py-2 transition-colors hover:bg-subtle',
+        'group relative flex items-start gap-2.5 rounded-sm px-2 py-2 transition-[color,background-color,opacity] hover:bg-subtle',
         item.done && 'opacity-50',
       )}
     >
@@ -163,7 +177,15 @@ function PlanRow({
             : 'border-line-strong hover:border-brand-400',
         )}
       >
-        {item.done && <Check size={11} strokeWidth={3} />}
+        {item.done && (
+          <motion.span
+            initial={{ scale: 0 }}
+            animate={{ scale: 1 }}
+            transition={{ type: 'spring', stiffness: 520, damping: 26 }}
+          >
+            <Check size={11} strokeWidth={3} />
+          </motion.span>
+        )}
       </button>
 
       {/* Content */}
@@ -203,18 +225,29 @@ function PlanRow({
           )}
         </div>
 
-        {/* Note expand */}
+        {/* Note expand：外层容器做高度展开（裁剪），内层内容错峰淡入/淡出——文字不随容器被挤压拉伸 */}
         <AnimatePresence>
           {noteOpen && item.note && (
-            <motion.p
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.16 }}
-              className="mt-1 overflow-hidden rounded-sm bg-subtle px-2.5 py-1.5 text-sm leading-5 text-ink-500"
+            <motion.div
+              initial={{ height: 0 }}
+              animate={{ height: 'auto' }}
+              exit={{ height: 0, transition: { height: { duration: 0.16 } } }}
+              transition={{ height: { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] } }}
+              className="overflow-hidden"
             >
-              {item.note}
-            </motion.p>
+              <motion.div
+                initial={{ opacity: 0, y: -3 }}
+                animate={{
+                  opacity: 1,
+                  y: 0,
+                  transition: { opacity: { duration: 0.14, delay: 0.15 }, y: { duration: 0.14, delay: 0.15 } },
+                }}
+                exit={{ opacity: 0, y: 3, transition: { opacity: { duration: 0.1 }, y: { duration: 0.1 } } }}
+                className="mt-1 rounded-sm bg-subtle px-2.5 py-1.5 text-sm leading-5 text-ink-500"
+              >
+                {item.note}
+              </motion.div>
+            </motion.div>
           )}
         </AnimatePresence>
       </div>
@@ -222,7 +255,12 @@ function PlanRow({
       {/* Inline actions */}
       <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
         <button
-          onClick={onMoveUp}
+          onPointerDown={(e) => {
+            // pointerdown 触发 + preventDefault：移动立即生效；行让位 layout 动画期间元素位移
+            // 会导致 click 判定失败（连点无效），且 preventDefault 阻止后续 click 生成（避免重复移动）
+            e.preventDefault()
+            onMoveUp()
+          }}
           disabled={index === 0}
           aria-label="上移"
           className="rounded-sm p-1 text-ink-300 hover:text-ink-700 disabled:opacity-30"
@@ -230,7 +268,10 @@ function PlanRow({
           <ChevronUp size={14} />
         </button>
         <button
-          onClick={onMoveDown}
+          onPointerDown={(e) => {
+            e.preventDefault()
+            onMoveDown()
+          }}
           disabled={index === total - 1}
           aria-label="下移"
           className="rounded-sm p-1 text-ink-300 hover:text-ink-700 disabled:opacity-30"
@@ -238,7 +279,13 @@ function PlanRow({
           <ChevronDown size={14} />
         </button>
         <button
-          onClick={() => setAiOpen((v) => !v)}
+          onClick={(e) => {
+            // stopPropagation：React 对 click 同步 flush，同轮事件会继续冒泡到 document 触发
+            // click-outside 关闭刚打开的 popover；互斥保证两个 popover 不会同时打开
+            e.stopPropagation()
+            setEditing(false)
+            setAiOpen((v) => !v)
+          }}
           disabled={!aiReady}
           aria-label="AI 完善"
           title={aiReady ? 'AI 完善' : '配置 AI 后可用'}
@@ -247,7 +294,11 @@ function PlanRow({
           <Sparkles size={13} />
         </button>
         <button
-          onClick={() => setEditing(true)}
+          onClick={(e) => {
+            e.stopPropagation()
+            setAiOpen(false)
+            setEditing(true)
+          }}
           aria-label="编辑"
           className="rounded-sm p-1 text-ink-300 hover:text-ink-700"
         >
@@ -401,6 +452,13 @@ export default function TodayPlan() {
     })
   }, [planNote?.planItems])
 
+  // 双列按列填充（左列从上到下排完，再排右列），而非逐行左右交替；
+  // 手动切片而不是 CSS columns：multi-column 会等高分栏且与 layout 动画不兼容
+  const planColumns = useMemo(() => {
+    const half = Math.ceil(sortedItems.length / 2)
+    return [sortedItems.slice(0, half), sortedItems.slice(half)]
+  }, [sortedItems])
+
   const handleAdd = useCallback(
     (item: PlanItem) => {
       if (!planNote) return
@@ -483,25 +541,33 @@ export default function TodayPlan() {
           </button>
         </div>
       ) : (
-        <div className="mt-4 grid grid-cols-1 divide-y divide-line xl:grid-cols-2 xl:divide-y-0 xl:gap-x-6">
-          <AnimatePresence initial={false}>
-            {sortedItems.map((item, idx) => (
-              <PlanRow
-                key={item.id}
-                item={item}
-                index={idx}
-                total={sortedItems.length}
-                aiReady={aiReady}
-                contextItems={sortedItems}
-                onToggle={() => togglePlanItem(planNote.id, item.id)}
-                onEdit={(patch) => updatePlanItem(planNote.id, item.id, patch)}
-                onDelete={() => deletePlanItem(planNote.id, item.id)}
-                onMoveUp={() => handleMove(idx, idx - 1)}
-                onMoveDown={() => handleMove(idx, idx + 1)}
-                onAiApply={(newItems) => handleAiApply(item.id, newItems)}
-              />
-            ))}
-          </AnimatePresence>
+        <div className="mt-4 grid grid-cols-1 gap-x-6 xl:grid-cols-2">
+          {planColumns.map((colItems, ci) => (
+            <div key={ci} className="min-w-0 divide-y divide-line">
+              <AnimatePresence initial={false}>
+                {colItems.map((item, idx) => {
+                  // 全局索引（用于上下移动与禁用判断）：左列为自身索引，右列接左列长度
+                  const gIdx = ci === 0 ? idx : planColumns[0].length + idx
+                  return (
+                    <PlanRow
+                      key={item.id}
+                      item={item}
+                      index={gIdx}
+                      total={sortedItems.length}
+                      aiReady={aiReady}
+                      contextItems={sortedItems}
+                      onToggle={() => togglePlanItem(planNote.id, item.id)}
+                      onEdit={(patch) => updatePlanItem(planNote.id, item.id, patch)}
+                      onDelete={() => deletePlanItem(planNote.id, item.id)}
+                      onMoveUp={() => handleMove(gIdx, gIdx - 1)}
+                      onMoveDown={() => handleMove(gIdx, gIdx + 1)}
+                      onAiApply={(newItems) => handleAiApply(item.id, newItems)}
+                    />
+                  )
+                })}
+              </AnimatePresence>
+            </div>
+          ))}
         </div>
       )}
 
