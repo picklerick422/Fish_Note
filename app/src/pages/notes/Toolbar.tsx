@@ -119,16 +119,16 @@ export default function Toolbar({
             aria-label={label}
             onClick={onClick}
             className={cn(
-              'flex h-8 w-8 shrink-0 items-center justify-center rounded-r-sm text-ink-500 transition-colors duration-150 hover:bg-subtle hover:text-ink-900',
+              'flex h-8 w-8 shrink-0 items-center justify-center rounded-sm text-ink-500 transition-colors duration-150 hover:bg-subtle hover:text-ink-900',
               active && 'bg-subtle text-ink-900',
             )}
           >
             <Icon size={16} />
           </button>
         </TooltipTrigger>
-        <TooltipContent side="bottom" className="flex items-center gap-1.5 text-[12px]">
+        <TooltipContent side="bottom" className="flex items-center gap-1.5 text-sm">
           {label}
-          {kbd && <span className="font-mono text-[10px] opacity-70">{kbd}</span>}
+          {kbd && <span className="font-mono text-2xs opacity-70">{kbd}</span>}
         </TooltipContent>
       </Tooltip>
     )
@@ -149,7 +149,7 @@ export default function Toolbar({
           <TooltipTrigger asChild>
             <label
               className={cn(
-                'flex h-8 items-center gap-1.5 rounded-r-sm px-2 text-[13px]',
+                'flex h-8 items-center gap-1.5 rounded-sm px-2 text-body',
                 aiReady ? 'text-ai-500' : 'cursor-not-allowed text-ink-300',
               )}
             >
@@ -163,7 +163,7 @@ export default function Toolbar({
               />
             </label>
           </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-[12px]">
+          <TooltipContent side="bottom" className="text-sm">
             {aiReady ? '输入停顿时由 AI 接着补全（Tab 接受）' : '未配置 AI：前往 设置 → AI 供应商'}
           </TooltipContent>
         </Tooltip>
@@ -175,7 +175,7 @@ export default function Toolbar({
                 <button
                   type="button"
                   className={cn(
-                    'flex h-8 items-center gap-1.5 rounded-r-sm px-2 text-[13px] font-medium transition-colors',
+                    'flex h-8 items-center gap-1.5 rounded-sm px-2 text-body font-medium transition-colors',
                     aiReady ? 'text-ai-500 hover:bg-ai-50' : 'cursor-not-allowed text-ink-300',
                   )}
                 >
@@ -184,33 +184,33 @@ export default function Toolbar({
                 </button>
               </DropdownMenuTrigger>
             </TooltipTrigger>
-            <TooltipContent side="bottom" className="text-[12px]">
+            <TooltipContent side="bottom" className="text-sm">
               {aiReady ? '对选中文字生效，无选中则对全文' : '未配置 AI：前往 设置 → AI 供应商'}
             </TooltipContent>
           </Tooltip>
-          <DropdownMenuContent align="start" className="w-[280px] rounded-r-md border-ai-100 shadow-ai">
+          <DropdownMenuContent align="start" className="w-[280px] rounded-md border-ai-100 shadow-ai">
             {AI_ACTIONS.map((a) => (
               <DropdownMenuItem
                 key={a.action}
                 onClick={() => onAIAction(a.action)}
-                className="flex items-start gap-2.5 rounded-r-sm px-2.5 py-2 focus:bg-ai-50"
+                className="flex items-start gap-2.5 rounded-sm px-2.5 py-2 focus:bg-ai-50"
               >
                 <a.icon size={15} className="mt-0.5 shrink-0 text-ai-500" />
                 <span>
-                  <span className="block text-[13px] font-medium text-ink-900">{a.label}</span>
-                  <span className="block text-[12px] text-ink-400">{a.desc}</span>
+                  <span className="block text-body font-medium text-ink-900">{a.label}</span>
+                  <span className="block text-sm text-ink-400">{a.desc}</span>
                 </span>
               </DropdownMenuItem>
             ))}
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={() => onAIAction('ask')}
-              className="flex items-start gap-2.5 rounded-r-sm px-2.5 py-2 focus:bg-ai-50"
+              className="flex items-start gap-2.5 rounded-sm px-2.5 py-2 focus:bg-ai-50"
             >
               <MessageCircleQuestion size={15} className="mt-0.5 shrink-0 text-ai-500" />
               <span>
-                <span className="block text-[13px] font-medium text-ink-900">自由提问</span>
-                <span className="block text-[12px] text-ink-400">以当前便签为上下文向 AI 提问</span>
+                <span className="block text-body font-medium text-ink-900">自由提问</span>
+                <span className="block text-sm text-ink-400">以当前便签为上下文向 AI 提问</span>
               </span>
             </DropdownMenuItem>
           </DropdownMenuContent>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { NavLink, useNavigate } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
@@ -16,7 +16,12 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { cn } from '@/lib/utils'
 import { useSettingsStore } from '@/store/useSettingsStore'
 import { computeStreak, useStatsStore, xpForNext } from '@/store/useStatsStore'
-import { loadLocalPrefs, saveLocalPrefs, type LocalPrefs } from '@/pages/settings/localPrefs'
+import {
+  loadLocalPrefs,
+  saveLocalPrefs,
+  useLocalPrefsValue,
+  type LocalPrefs,
+} from '@/pages/settings/localPrefs'
 import { triggerThemeRipple } from '@/components/ThemeRipple'
 
 type ThemeMode = LocalPrefs['themeMode']
@@ -47,20 +52,14 @@ export default function SidebarRail() {
   const activity = useStatsStore((s) => s.activity)
   const [avatarOpen, setAvatarOpen] = useState(false)
 
-  const [themeMode, setThemeMode] = useState<ThemeMode>(loadLocalPrefs().themeMode)
-
-  // 设置页改动主题时同步到边栏（store.theme 变化 → 读取最新 localStorage）
-  useEffect(() => {
-    setThemeMode(loadLocalPrefs().themeMode)
-  }, [theme])
+  // themeMode 的唯一来源：localPrefs 订阅（设置页/边栏任一处修改都会同步）
+  const themeMode: ThemeMode = useLocalPrefsValue().themeMode
 
   const cycleTheme = useCallback((e: React.MouseEvent) => {
-    const current = loadLocalPrefs().themeMode
-    const idx = THEME_CYCLE.indexOf(current)
-    const next = THEME_CYCLE[(idx + 1) % THEME_CYCLE.length]
     const prefs = loadLocalPrefs()
-    saveLocalPrefs({ ...prefs, themeMode: next })
-    setThemeMode(next) // 强制本地重渲染（即使 store 值不变，图标也能更新）
+    const idx = THEME_CYCLE.indexOf(prefs.themeMode)
+    const next = THEME_CYCLE[(idx + 1) % THEME_CYCLE.length]
+    saveLocalPrefs({ ...prefs, themeMode: next }) // 广播 → 图标立即更新
     // 确定实际切换的目标主题
     let target: 'light' | 'dark'
     if (next === 'light') target = 'light'
@@ -76,14 +75,14 @@ export default function SidebarRail() {
 
   return (
     <TooltipProvider delayDuration={300}>
-      <aside className="fixed inset-y-0 left-0 z-40 flex flex-col items-center border-r border-line bg-surface py-[2vh]" style={{ width: 'clamp(56px, 5vw, 80px)' }}>
+      <aside className="fixed inset-y-0 left-0 z-40 flex flex-col items-center border-r border-line bg-surface py-[2vh]" style={{ width: 'var(--rail-w)' }}>
         {/* Logo：hover 小鱼摇摆 400ms */}
         <motion.button
           type="button"
           aria-label="FishNote"
           onClick={() => navigate('/')}
           whileHover="hover"
-          className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-r-md bg-brand-500 shadow-card"
+          className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-md bg-brand-500 shadow-card"
         >
           <motion.img
             src="./logo.svg"
@@ -98,11 +97,11 @@ export default function SidebarRail() {
           {NAV_ITEMS.map((item) => (
             <Tooltip key={item.to}>
               <TooltipTrigger asChild>
-                <NavLink to={item.to} end={item.end} className="relative block">
+                <NavLink to={item.to} end={item.end} aria-label={item.label} className="relative block">
                   {({ isActive }) => (
                     <span
                       className={cn(
-                        'group relative flex h-11 w-11 items-center justify-center rounded-r-md transition-colors duration-150',
+                        'group relative flex h-11 w-11 items-center justify-center rounded-md transition-colors duration-150',
                         isActive
                           ? 'border border-line bg-surface shadow-card'
                           : 'border border-transparent hover:bg-subtle',
@@ -111,7 +110,11 @@ export default function SidebarRail() {
                       {isActive && (
                         <motion.span
                           layoutId="nav-pill"
-                          className="absolute -left-[13px] top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-pill bg-brand-500 lg:-left-[17px]"
+                          /* 指示条要贴在导轨最左缘。图标块 44px 居中于 var(--rail-w)，
+                             故左偏移 = -(rail-w - 44px)/2；原先写死 -13px/-17px，
+                             在 rail-w 收缩到 56px（768–1120px 视口）时会溢出导轨。 */
+                          style={{ left: 'calc((var(--rail-w) - 2.75rem) / -2)' }}
+                          className="absolute top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-full bg-brand-500"
                           transition={{ type: 'spring', stiffness: 500, damping: 35 }}
                         />
                       )}
@@ -129,7 +132,7 @@ export default function SidebarRail() {
               </TooltipTrigger>
               <TooltipContent side="right" className="flex items-center gap-2">
                 <span>{item.label}</span>
-                <span className="text-[11px] text-ink-400">{item.shortcut}</span>
+                <span className="text-xs text-ink-400">{item.shortcut}</span>
               </TooltipContent>
             </Tooltip>
           ))}
@@ -141,9 +144,9 @@ export default function SidebarRail() {
             <TooltipTrigger asChild>
               <button
                 type="button"
-                aria-label="切换主题"
+                aria-label={`当前${themeLabel}，点击切换`}
                 onClick={cycleTheme}
-                className="flex h-11 w-11 items-center justify-center rounded-r-md text-ink-400 transition-colors duration-150 hover:bg-subtle hover:text-ink-900"
+                className="flex h-11 w-11 items-center justify-center rounded-md text-ink-400 transition-colors duration-150 hover:bg-subtle hover:text-ink-900"
               >
                 <motion.span
                   key={themeMode}
@@ -158,18 +161,18 @@ export default function SidebarRail() {
             </TooltipTrigger>
             <TooltipContent side="right">
               {themeLabel}
-              <span className="ml-1 text-[11px] text-ink-400">· 点击切换</span>
+              <span className="ml-1 text-xs text-ink-400">· 点击切换</span>
             </TooltipContent>
           </Tooltip>
 
           <Tooltip>
             <TooltipTrigger asChild>
-              <NavLink to="/settings">
+              <NavLink to="/settings" aria-label="设置">
                 {({ isActive }) => (
                   <span
                     className={cn(
-                      'relative flex h-11 w-11 items-center justify-center rounded-r-md transition-colors duration-150',
-                      isActive ? 'border border-line bg-surface shadow-card' : 'hover:bg-subtle',
+                      'relative flex h-11 w-11 items-center justify-center rounded-md transition-colors duration-150',
+                      isActive ? 'border border-line bg-surface shadow-card' : 'border border-transparent hover:bg-subtle',
                     )}
                   >
                     <Settings2 size={20} strokeWidth={1.8} className={isActive ? 'text-brand-600' : 'text-ink-400'} />
@@ -177,15 +180,22 @@ export default function SidebarRail() {
                 )}
               </NavLink>
             </TooltipTrigger>
-            <TooltipContent side="right">设置</TooltipContent>
+            <TooltipContent side="right" className="flex items-center gap-2">
+              <span>设置</span>
+              <span className="text-xs text-ink-400">G then ,</span>
+            </TooltipContent>
           </Tooltip>
 
           {/* 头像 + hover 用户卡 */}
           <div className="relative" onMouseEnter={() => setAvatarOpen(true)} onMouseLeave={() => setAvatarOpen(false)}>
             <button
               type="button"
+              aria-label={`打开个人设置${userName ? `（${userName}）` : ''}`}
+              aria-expanded={avatarOpen}
+              onFocus={() => setAvatarOpen(true)}
+              onBlur={() => setAvatarOpen(false)}
               onClick={() => navigate('/settings')}
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-500 text-[13px] font-semibold text-white"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-500 text-body font-semibold text-white"
             >
               {userName ? userName.slice(0, 1) : '?'}
             </button>
@@ -196,18 +206,18 @@ export default function SidebarRail() {
                   animate={{ opacity: 1, x: 0, scale: 1 }}
                   exit={{ opacity: 0, x: -4, scale: 0.97 }}
                   transition={{ duration: 0.14 }}
-                  className="absolute bottom-0 left-11 z-50 w-44 rounded-r-lg border border-line bg-surface p-3 shadow-pop"
+                  className="absolute bottom-0 left-11 z-50 w-44 rounded-lg border border-line bg-surface p-3 shadow-pop"
                 >
                   <div className="flex items-center gap-2.5">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-500 text-[14px] font-semibold text-white">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-500 text-md font-semibold text-white">
                       {userName ? userName.slice(0, 1) : '?'}
                     </span>
                     <div>
-                      <div className="text-[14px] font-semibold text-ink-900">{userName || '未设置昵称'}</div>
-                      <div className="font-display text-[12px] font-semibold text-brand-600">Lv.{level}</div>
+                      <div className="text-md font-semibold text-ink-900">{userName || '未设置昵称'}</div>
+                      <div className="font-display text-sm font-semibold text-brand-600">Lv.{level}</div>
                     </div>
                   </div>
-                  <div className="mt-2.5 space-y-1 text-[12px] text-ink-500">
+                  <div className="mt-2.5 space-y-1 text-sm text-ink-500">
                     <div className="flex justify-between">
                       <span>经验值</span>
                       <span className="tnum font-medium text-ink-700">

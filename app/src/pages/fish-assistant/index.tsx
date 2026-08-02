@@ -52,7 +52,7 @@ function UserBubble({ content }: { content: string }) {
       transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
       className="flex justify-end"
     >
-      <div className="max-w-[70%] whitespace-pre-wrap rounded-r-md rounded-br-[4px] bg-brand-500 px-4 py-3 text-[14px] leading-[22px] text-white shadow-card">
+      <div className="max-w-[70%] whitespace-pre-wrap rounded-md rounded-br-[4px] bg-brand-500 px-4 py-3 text-md leading-[22px] text-white shadow-card">
         {content}
       </div>
     </motion.div>
@@ -155,12 +155,12 @@ export default function FishAssistant() {
       actions: (
         <div className="flex items-center gap-3">
           {messages.length > 0 && (
-            <Button variant="outline" size="sm" className="h-7 rounded-r-sm text-[12px]" onClick={() => setConfirmOpen(true)}>
+            <Button variant="outline" size="sm" className="h-7 rounded-sm text-sm" onClick={() => setConfirmOpen(true)}>
               <Trash2 size={13} className="mr-1" />
               清空
             </Button>
           )}
-          <span className="flex items-center gap-1.5 text-[12px] tracking-[0.02em] text-ai-500">
+          <span className="flex items-center gap-1.5 text-sm tracking-[0.02em] text-ai-500">
             <GraduationCap size={15} />
             雅思模式
           </span>
@@ -200,8 +200,12 @@ export default function FishAssistant() {
     async (question: string, targetId?: string) => {
       const chat = useChatStore.getState()
       let aiId = targetId
+      let prevContent = ''
       if (aiId) {
-        chat.updateMessageNow(aiId, { content: '', sources: [], thinkingSteps: [] })
+        // 重新生成：不清空旧答案，保留到首个新 token 到来。
+        // 若失败且首个 token 未到，可回滚恢复旧答案，避免内容丢失。
+        prevContent = chat.messages.find((m) => m.id === aiId)?.content ?? ''
+        chat.updateMessageNow(aiId, { sources: [], thinkingSteps: [] })
       } else {
         aiId = chat.addMessage({ role: 'assistant', content: '', thinkingSteps: [], sources: [] }).id
       }
@@ -219,9 +223,18 @@ export default function FishAssistant() {
       } catch (err) {
         const partial = useChatStore.getState().messages.find((m) => m.id === aiId)?.content ?? ''
         if (isAbortError(err)) {
-          useChatStore.getState().updateMessageNow(aiId, { content: partial ? `${partial}\n\n*（已停止生成）*` : '*（已停止生成）*' })
+          // 中止：已有新内容则保留 + 标记；否则还原旧答案
+          useChatStore.getState().updateMessageNow(aiId, {
+            content: partial && partial !== prevContent ? `${partial}\n\n*（已停止生成）*` : prevContent || '*（已停止生成）*',
+          })
         } else {
-          useChatStore.getState().updateMessageNow(aiId, { content: partial || '抱歉，回答生成失败了，请稍后重试。' })
+          if (partial && partial !== prevContent) {
+            // 已有部分新内容：保留并追加内联失败标记，用户能看出答案不完整
+            useChatStore.getState().updateMessageNow(aiId, { content: `${partial}\n\n*（生成中断，点「重新生成」重试）*` })
+          } else {
+            // 首个 token 未到即失败：回滚旧答案，避免最后一个好答案丢失
+            useChatStore.getState().updateMessageNow(aiId, { content: prevContent || '抱歉，回答生成失败了，请稍后重试。' })
+          }
           notify.error('AI 回答失败，请稍后重试')
         }
       } finally {
@@ -412,14 +425,14 @@ export default function FishAssistant() {
 
       {/* 清空对话二次确认 */}
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <AlertDialogContent className="rounded-r-xl border-line bg-surface">
+        <AlertDialogContent className="rounded-xl border-line bg-surface">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-ink-900">清空当前对话？</AlertDialogTitle>
             <AlertDialogDescription>将删除本次对话的全部消息，该操作不可撤销。</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-r-sm">取消</AlertDialogCancel>
-            <AlertDialogAction className="rounded-r-sm bg-red text-white hover:bg-red/90" onClick={handleClear}>
+            <AlertDialogCancel className="rounded-sm">取消</AlertDialogCancel>
+            <AlertDialogAction className="rounded-sm bg-red text-white hover:bg-red/90" onClick={handleClear}>
               清空对话
             </AlertDialogAction>
           </AlertDialogFooter>

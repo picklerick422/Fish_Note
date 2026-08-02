@@ -172,11 +172,11 @@ export default function AchievementWall({ baseDelay = 0.4 }: AchievementWallProp
       initial={{ y: 14, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ delay: baseDelay, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-      className="col-span-12 rounded-r-xl border border-line bg-surface p-6 shadow-card"
+      className="col-span-12 rounded-xl border border-line bg-surface p-6 shadow-card"
     >
       <div className="flex items-baseline gap-3">
-        <h3 className="text-[16px] font-semibold leading-6 text-ink-900">成就</h3>
-        <span className="text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">
+        <h3 className="text-xl font-semibold leading-6 text-ink-900">成就</h3>
+        <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">
           已解锁 <span className="tnum font-medium text-brand-600">{unlockedCount}</span> / {badges.length}
         </span>
       </div>
@@ -192,7 +192,7 @@ export default function AchievementWall({ baseDelay = 0.4 }: AchievementWallProp
               initial={{ scale: 0.6, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               transition={{ delay: baseDelay + 0.1 + i * 0.06, type: 'spring', stiffness: 400, damping: 24 }}
-              className="flex flex-col items-center gap-2 rounded-r-md px-2 py-3 text-center"
+              className="flex flex-col items-center gap-2 rounded-md px-2 py-3 text-center"
             >
               <motion.div
                 className="relative flex h-20 w-20 items-center justify-center"
@@ -210,12 +210,12 @@ export default function AchievementWall({ baseDelay = 0.4 }: AchievementWallProp
                 </div>
               </motion.div>
               <div>
-                <div className={cn('text-[13px] font-semibold leading-5', unlocked ? 'text-ink-900' : 'text-ink-400')}>
+                <div className={cn('text-body font-semibold leading-5', unlocked ? 'text-ink-900' : 'text-ink-400')}>
                   {b.title}
                 </div>
-                <div className="mt-0.5 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">{b.desc}</div>
+                <div className="mt-0.5 text-sm leading-[18px] tracking-[0.02em] text-ink-400">{b.desc}</div>
                 {!unlocked && (
-                  <div className="tnum mt-0.5 text-[11px] leading-4 text-ink-400">
+                  <div className="tnum mt-0.5 text-xs leading-4 text-ink-400">
                     {b.current.toLocaleString()}/{b.target.toLocaleString()}
                   </div>
                 )}
@@ -238,14 +238,14 @@ export default function AchievementWall({ baseDelay = 0.4 }: AchievementWallProp
                 animate={{ x: 0, opacity: 1, scale: 1 }}
                 exit={{ x: 40, opacity: 0, scale: 0.95 }}
                 transition={{ type: 'spring', stiffness: 400, damping: 26 }}
-                className="pointer-events-auto flex items-center gap-3 rounded-r-lg border border-line bg-surface py-2.5 pl-3 pr-4 shadow-pop"
+                className="pointer-events-auto flex items-center gap-3 rounded-lg border border-line bg-surface py-2.5 pl-3 pr-4 shadow-pop"
               >
                 <span className="flex h-10 w-10 items-center justify-center rounded-full" style={{ backgroundImage: t.gradient }}>
                   <Icon size={18} className="text-white" />
                 </span>
-                <span className="text-[13px] font-medium text-ink-900">
+                <span className="text-body font-medium text-ink-900">
                   解锁成就「{t.title}」！
-                  <span className="block text-[12px] font-normal text-ink-400">继续保持，下枚徽章在路上了</span>
+                  <span className="block text-sm font-normal text-ink-400">继续保持，下枚徽章在路上了</span>
                 </span>
               </motion.div>
             )

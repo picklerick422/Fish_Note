@@ -17,7 +17,7 @@ export default function AboutSection() {
         initial={{ scale: 0.8, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         transition={{ type: 'spring', stiffness: 400, damping: 22 }}
-        className="mx-auto flex h-16 w-16 items-center justify-center overflow-hidden rounded-r-lg bg-brand-500 shadow-card"
+        className="mx-auto flex h-16 w-16 items-center justify-center overflow-hidden rounded-lg bg-brand-500 shadow-card"
       >
         <motion.img
           src="./logo.svg"
@@ -33,10 +33,10 @@ export default function AboutSection() {
         animate={{ y: 0, opacity: 1 }}
         transition={{ delay: 0.1, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
       >
-        <h2 className="mt-4 text-[20px] font-bold leading-7 text-ink-900">鱼记 FishNote</h2>
-        <p className="mt-1 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">v1.0.0 · HarmonyOS 版</p>
-        <p className="mt-3 text-[14px] leading-[22px] text-ink-700">随手记录，AI 整理，让碎碎念沉淀成你的知识资产。</p>
-        <p className="mt-1 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">
+        <h2 className="mt-4 text-3xl font-bold leading-7 text-ink-900">鱼记 FishNote</h2>
+        <p className="mt-1 text-sm leading-[18px] tracking-[0.02em] text-ink-400">v1.0.0 · HarmonyOS 版</p>
+        <p className="mt-3 text-md leading-[22px] text-ink-700">随手记录，AI 整理，让碎碎念沉淀成你的知识资产。</p>
+        <p className="mt-1 text-sm leading-[18px] tracking-[0.02em] text-ink-400">
           HarmonyOS 原生壳 + Web 技术构建，数据完全属于你。
         </p>
       </motion.div>
@@ -51,7 +51,7 @@ export default function AboutSection() {
           href="https://github.com/Radiant303/SpringNote"
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1 text-[12px] tracking-[0.02em] text-ink-400 transition-colors hover:text-brand-600"
+          className="inline-flex items-center gap-1 text-sm tracking-[0.02em] text-ink-400 transition-colors hover:text-brand-600"
         >
           灵感来自开源项目 SpringNote <ExternalLink size={11} />
         </a>
@@ -64,7 +64,7 @@ export default function AboutSection() {
         className="mt-4 flex flex-wrap justify-center gap-2"
       >
         {STACK.map((s) => (
-          <span key={s} className="rounded-r-pill bg-subtle px-2.5 py-1 font-mono text-[11px] text-ink-500">
+          <span key={s} className="rounded-full bg-subtle px-2.5 py-1 font-mono text-xs text-ink-500">
             {s}
           </span>
         ))}
@@ -85,8 +85,8 @@ export default function AboutSection() {
       </motion.div>
 
       <SgModal open={licenseOpen} onClose={() => setLicenseOpen(false)}>
-        <h3 className="text-[16px] font-semibold text-ink-900">开源协议</h3>
-        <div className="mt-3 max-h-[300px] overflow-y-auto text-[13px] leading-6 text-ink-500">
+        <h3 className="text-xl font-semibold text-ink-900">开源协议</h3>
+        <div className="mt-3 max-h-[300px] overflow-y-auto text-body leading-6 text-ink-500">
           <p>鱼记 FishNote 基于以下开源项目构建，感谢开源社区：</p>
           <ul className="mt-2 list-disc space-y-1 pl-5">
             <li>React / React DOM（MIT）</li>

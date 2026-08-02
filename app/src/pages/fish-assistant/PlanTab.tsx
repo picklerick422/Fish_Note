@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Sparkles, Check, Target, Clock, ChevronRight, Layers, Calendar } from 'lucide-react'
+import { useState, useCallback, useMemo } from 'react'
+import { motion } from 'framer-motion'
+import { Sparkles, Check, Clock, Calendar } from 'lucide-react'
 import type { PlanPriority, StudyPlanGroup } from '@/types'
 import { getAIProvider } from '@/ai'
 import { notify } from '@/lib/toast'
@@ -9,6 +9,25 @@ import { useIELTSStore } from '@/store/useIELTSStore'
 import { useNotesStore } from '@/store/useNotesStore'
 import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import { format } from 'date-fns'
+import EmptyState from '@/components/shared/EmptyState'
+import AISparkleButton from '@/components/shared/AISparkleButton'
+import {
+  ACCENT,
+  ActionButton,
+  CardHead,
+  ChipGroup,
+  CountPill,
+  EASE,
+  FeatureCard,
+  FieldLabel,
+  ProgressRing,
+  RowList,
+  Stat,
+  fieldClass,
+} from './ui'
+
+/** 本页强调色：计划围绕「目标」展开，用品牌雾蓝 */
+const A = 'brand' as const
 
 const PRIORITY_CONFIG: Record<PlanPriority, { label: string; color: string; bg: string; dot: string }> = {
   high: { label: '高优', color: 'var(--red)', bg: 'var(--red-soft)', dot: 'var(--red)' },
@@ -29,7 +48,6 @@ export default function PlanTab() {
   const targetScore = useIELTSStore((s) => s.targetScore)
   const examDate = useIELTSStore((s) => s.examDate)
   const weeklyHours = useIELTSStore((s) => s.weeklyHours)
-  const setProfile = useIELTSStore((s) => s.setProfile)
   const studyPlans = useIELTSStore((s) => s.studyPlans)
   const setStudyPlans = useIELTSStore((s) => s.setStudyPlans)
 
@@ -37,7 +55,9 @@ export default function PlanTab() {
   const { record } = useRecordInteraction()
 
   const [generating, setGenerating] = useState(false)
-  const [showProfile, setShowProfile] = useState(!studyPlans.length)
+  const [showProfile, setShowProfile] = useState(false)
+
+  const hasPlans = studyPlans.length > 0
 
   const handleGenerate = useCallback(async () => {
     setGenerating(true)
@@ -72,166 +92,141 @@ export default function PlanTab() {
     }
   }, [currentScore, targetScore, examDate, weeklyHours, setStudyPlans, addNote, record])
 
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 14 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-      className="flex flex-col gap-5 pb-6"
-    >
-      {/* ═══ 配置表单 ═══ */}
-      <AnimatePresence>
-        {showProfile && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden"
-          >
-            <div className="rounded-r-xl border border-line bg-surface p-5 shadow-card">
-              <div className="mb-4 flex items-center gap-3">
-                <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-brand-50 text-brand-600">
-                  <Target size={16} />
-                </span>
-                <div>
-                  <h3 className="text-[15px] font-semibold text-ink-900">学习计划配置</h3>
-                  <p className="text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">
-                    基于你的目标和时间，AI 将生成分阶段备考计划
-                  </p>
-                </div>
-              </div>
+  /* ═══ 概览统计 ═══ */
+  const stats = useMemo(() => {
+    const totalTasks = studyPlans.reduce((a, g) => a + g.items.length, 0)
+    const doneTasks = studyPlans.reduce((a, g) => a + g.items.filter((i) => i.done).length, 0)
+    const completion = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0
+    return { groups: studyPlans.length, totalTasks, doneTasks, completion }
+  }, [studyPlans])
 
-              {/* 表单字段 */}
-              <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-                {/* 当前分数 */}
-                <div className="rounded-r-md border border-line bg-surface px-3.5 py-3">
-                  <label className="mb-2 block text-[12px] font-medium text-ink-500">当前分数</label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {SCORE_OPTIONS.map((s) => (
-                      <button
-                        key={s}
-                        onClick={() => setProfile({ currentScore: s })}
-                        className={cn(
-                          'rounded-r-pill px-2.5 py-1 text-[12px] font-medium transition-colors',
-                          currentScore === s
-                            ? 'bg-brand-50 text-brand-700 border border-brand-200'
-                            : 'bg-subtle text-ink-500 hover:bg-line',
-                        )}
-                      >
-                        {s} 分
-                      </button>
-                    ))}
-                  </div>
-                </div>
+  /* ═══ 空状态（无计划且未展开配置）═══ */
+  if (!hasPlans && !showProfile) {
+    return (
+      <FeatureCard span="col-span-12" index={0}>
+        <EmptyState
+          title="还没有学习计划"
+          description="配置你的目标分数和可用时间，小鱼会用 AI 生成分阶段备考方案"
+          action={
+            <ActionButton accent={A} icon={<Sparkles size={15} />} onClick={() => setShowProfile(true)}>
+              配置并生成
+            </ActionButton>
+          }
+        />
+      </FeatureCard>
+    )
+  }
 
-                {/* 目标分数 */}
-                <div className="rounded-r-md border border-line bg-surface px-3.5 py-3">
-                  <label className="mb-2 block text-[12px] font-medium text-ink-500">目标分数</label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {TARGET_OPTIONS.map((s) => (
-                      <button
-                        key={s}
-                        onClick={() => setProfile({ targetScore: s })}
-                        className={cn(
-                          'rounded-r-pill px-2.5 py-1 text-[12px] font-medium transition-colors',
-                          targetScore === s
-                            ? 'bg-brand-50 text-brand-700 border border-brand-200'
-                            : 'bg-subtle text-ink-500 hover:bg-line',
-                        )}
-                      >
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* 考试日期 */}
-                <div className="rounded-r-md border border-line bg-surface px-3.5 py-3">
-                  <label className="mb-2 block text-[12px] font-medium text-ink-500">考试日期</label>
-                  <div className="relative">
-                    <Calendar size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
-                    <input
-                      type="date"
-                      value={examDate}
-                      onChange={(e) => setProfile({ examDate: e.target.value })}
-                      className="h-10 w-full rounded-r-md border border-line bg-surface pl-9 pr-3 text-[14px] text-ink-700 outline-none transition-colors focus:border-brand-400 focus:shadow-[0_0_0_3px_var(--brand-100)]"
-                    />
-                  </div>
-                </div>
-
-                {/* 每周时间 */}
-                <div className="rounded-r-md border border-line bg-surface px-3.5 py-3">
-                  <label className="mb-2 block text-[12px] font-medium text-ink-500">每周学习</label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {HOURS_OPTIONS.map((h) => (
-                      <button
-                        key={h}
-                        onClick={() => setProfile({ weeklyHours: h })}
-                        className={cn(
-                          'rounded-r-pill px-2.5 py-1 text-[12px] font-medium transition-colors',
-                          weeklyHours === h
-                            ? 'bg-brand-50 text-brand-700 border border-brand-200'
-                            : 'bg-subtle text-ink-500 hover:bg-line',
-                        )}
-                      >
-                        {h}h
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <button
-                onClick={handleGenerate}
-                disabled={generating}
-                className="flex items-center gap-2 rounded-r-lg bg-brand-500 px-5 py-2.5 text-[14px] font-semibold text-white shadow-card transition-all hover:bg-brand-600 hover:shadow-hover disabled:opacity-40"
-              >
-                <Sparkles size={15} />
-                {generating ? '生成中…' : '生成计划'}
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* ═══ 计划列表 ═══ */}
-      {studyPlans.length > 0 && (
-        <>
-          <button
-            onClick={() => setShowProfile(!showProfile)}
-            className="flex items-center gap-1.5 self-start text-[13px] font-medium text-brand-600 transition-colors hover:text-brand-700"
-          >
-            {showProfile ? '收起配置' : '调整配置 + 重新生成'}
-            <ChevronRight size={13} className={cn('transition-transform', showProfile && 'rotate-90')} />
-          </button>
-
-          <AnimatePresence>
-            {studyPlans.map((group, gi) => (
-              <PlanGroupCard key={group.id} group={group} index={gi} />
-            ))}
-          </AnimatePresence>
-        </>
-      )}
-
-      {/* ═══ 空状态 ═══ */}
-      {studyPlans.length === 0 && !showProfile && (
-        <div className="flex flex-col items-center py-12 text-center">
-          <span className="flex h-12 w-12 items-center justify-center rounded-full border border-dashed border-line-strong">
-            <Layers size={20} className="text-ink-300" />
-          </span>
-          <p className="mt-3 text-[14px] font-medium text-ink-500">还没有学习计划</p>
-          <p className="mt-1 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">
-            配置你的目标和时间，AI 将生成分阶段备考方案
-          </p>
-          <button
-            onClick={() => setShowProfile(true)}
-            className="mt-4 rounded-r-sm bg-brand-500 px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-brand-600"
-          >
-            配置并生成
-          </button>
+  /* ═══ 配置态（无计划但已展开配置）═══ */
+  if (!hasPlans && showProfile) {
+    return (
+      <FeatureCard span="col-span-12" index={0}>
+        <CardHead title="学习计划配置" desc="基于你的目标和时间，AI 将生成分阶段备考计划" />
+        <PlanConfigFields />
+        <div className="mt-5">
+          <AISparkleButton loading={generating} onClick={handleGenerate} size="md">
+            {generating ? '生成中…' : '生成计划'}
+          </AISparkleButton>
         </div>
-      )}
-    </motion.div>
+      </FeatureCard>
+    )
+  }
+
+  /* ═══ 已生成计划：概览 + 左配置 / 右计划 ═══ */
+  return (
+    <>
+      <FeatureCard span="col-span-6 sm:col-span-3" index={0}>
+        <Stat label="计划阶段" value={stats.groups} unit="组" />
+      </FeatureCard>
+      <FeatureCard span="col-span-6 sm:col-span-3" index={1}>
+        <Stat label="备考任务" value={stats.totalTasks} unit="项" />
+      </FeatureCard>
+      <FeatureCard span="col-span-6 sm:col-span-3" index={2}>
+        <Stat label="已完成" value={stats.doneTasks} unit="项" />
+      </FeatureCard>
+      <FeatureCard span="col-span-6 sm:col-span-3" index={3}>
+        <Stat label="完成进度" value={stats.completion} unit="%" />
+      </FeatureCard>
+
+      {/* 左：配置 */}
+      <FeatureCard span="col-span-12 xl:col-span-4" index={4}>
+        <CardHead title="学习计划配置" desc="调整目标后重新生成" />
+        <PlanConfigFields />
+        <div className="mt-5">
+          <AISparkleButton loading={generating} onClick={handleGenerate} size="md">
+            {generating ? '生成中…' : '重新生成计划'}
+          </AISparkleButton>
+        </div>
+      </FeatureCard>
+
+      {/* 右：计划组 */}
+      <FeatureCard span="col-span-12 xl:col-span-8" index={5}>
+        <CardHead
+          title="分阶段计划"
+          desc="已同步到首页便签，勾选项目可联动打卡"
+          aside={<CountPill tone={A}>{studyPlans.length} 阶段</CountPill>}
+        />
+        <div className="mt-4 space-y-4">
+          {studyPlans.map((group, gi) => (
+            <PlanGroupCard key={group.id} group={group} index={gi} />
+          ))}
+        </div>
+      </FeatureCard>
+    </>
+  )
+}
+
+/* ═══ 配置字段（表单）═══ */
+function PlanConfigFields() {
+  const currentScore = useIELTSStore((s) => s.currentScore)
+  const targetScore = useIELTSStore((s) => s.targetScore)
+  const examDate = useIELTSStore((s) => s.examDate)
+  const weeklyHours = useIELTSStore((s) => s.weeklyHours)
+  const setProfile = useIELTSStore((s) => s.setProfile)
+
+  return (
+    <div className="mt-5 space-y-4">
+      <div>
+        <FieldLabel>当前分数</FieldLabel>
+        <ChipGroup
+          accent="brand"
+          value={currentScore}
+          onChange={(v) => setProfile({ currentScore: v })}
+          options={SCORE_OPTIONS.map((s) => ({ value: s, label: `${s} 分` }))}
+        />
+      </div>
+      <div>
+        <FieldLabel>目标分数</FieldLabel>
+        <ChipGroup
+          accent="brand"
+          value={targetScore}
+          onChange={(v) => setProfile({ targetScore: v })}
+          options={TARGET_OPTIONS.map((s) => ({ value: s, label: `${s}` }))}
+        />
+      </div>
+      <div>
+        <FieldLabel htmlFor="plan-exam-date">考试日期</FieldLabel>
+        <div className="relative">
+          <Calendar size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
+          <input
+            id="plan-exam-date"
+            type="date"
+            value={examDate}
+            onChange={(e) => setProfile({ examDate: e.target.value })}
+            className={cn(fieldClass('brand', 'pl-9'), 'h-10')}
+          />
+        </div>
+      </div>
+      <div>
+        <FieldLabel>每周学习</FieldLabel>
+        <ChipGroup
+          accent="brand"
+          value={weeklyHours}
+          onChange={(v) => setProfile({ weeklyHours: v })}
+          options={HOURS_OPTIONS.map((h) => ({ value: h, label: `${h}h` }))}
+        />
+      </div>
+    </div>
   )
 }
 
@@ -247,53 +242,37 @@ function PlanGroupCard({ group, index }: { group: StudyPlanGroup; index: number 
   const doneCount = sorted.filter((i) => i.done).length
   const progress = sorted.length > 0 ? Math.round((doneCount / sorted.length) * 100) : 0
 
-  const ringR = 18
-  const ringCirc = 2 * Math.PI * ringR
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: index * 0.08, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-      className="rounded-r-xl border border-line bg-surface p-5 shadow-card"
+      transition={{ delay: index * 0.06, duration: 0.32, ease: EASE }}
+      className="rounded-lg bg-subtle p-4"
     >
       {/* Header */}
-      <div className="mb-3 flex items-start justify-between">
+      <div className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <h4 className="text-[16px] font-semibold leading-6 text-ink-900">{group.title}</h4>
-          <p className="mt-0.5 text-[13px] leading-5 text-ink-400">{group.description}</p>
+          <h4 className="text-lg font-semibold leading-6 text-ink-900">{group.title}</h4>
+          <p className="mt-0.5 text-sm leading-[18px] tracking-[0.02em] text-ink-400">{group.description}</p>
         </div>
-        {/* 迷你进度环 */}
-        <div className="relative ml-3 flex shrink-0 items-center justify-center">
-          <svg width="44" height="44" viewBox="0 0 44 44" className="-rotate-90">
-            <circle cx="22" cy="22" r={ringR} fill="none" stroke="var(--bg-subtle)" strokeWidth="3" />
-            <motion.circle
-              cx="22" cy="22" r={ringR} fill="none"
-              stroke="var(--brand-500)" strokeWidth="3" strokeLinecap="round"
-              strokeDasharray={ringCirc}
-              initial={{ strokeDashoffset: ringCirc }}
-              animate={{ strokeDashoffset: ringCirc * (1 - progress / 100) }}
-              transition={{ duration: 0.7, delay: index * 0.08 + 0.2, ease: 'easeOut' }}
-            />
-          </svg>
-          <span className="absolute text-[10px] font-bold text-ink-700 tabular-nums">
-            {progress}
-          </span>
-        </div>
+        <ProgressRing value={progress / 100} size={52} strokeWidth={5} color={ACCENT.brand.stroke} delay={0.1 + index * 0.06}>
+          <span className="text-md font-bold text-ink-900 tabular-nums">{progress}%</span>
+        </ProgressRing>
       </div>
 
       {/* 进度条 */}
-      <div className="mb-4 h-2 w-full overflow-hidden rounded-r-pill bg-subtle">
+      <div className="mb-3 h-2 w-full overflow-hidden rounded-full bg-line">
         <motion.div
-          className="h-full rounded-r-pill bg-brand-500"
+          className="h-full rounded-full"
+          style={{ background: ACCENT.brand.stroke }}
           initial={{ width: 0 }}
           animate={{ width: `${progress}%` }}
-          transition={{ duration: 0.6, delay: index * 0.08 + 0.2, ease: 'easeOut' }}
+          transition={{ duration: 0.6, delay: 0.1 + index * 0.06, ease: EASE }}
         />
       </div>
 
       {/* 任务列表 */}
-      <div className="space-y-1">
+      <RowList>
         {sorted.map((item) => {
           const p = PRIORITY_CONFIG[item.priority]
           const catLabel = item.category ? CATEGORY_LABELS[item.category] : null
@@ -302,14 +281,15 @@ function PlanGroupCard({ group, index }: { group: StudyPlanGroup; index: number 
               key={item.id}
               initial={{ opacity: 0, x: -6 }}
               animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: index * 0.08 + 0.1, duration: 0.24 }}
+              transition={{ delay: 0.1 + index * 0.06, duration: 0.24 }}
               className={cn(
-                'group flex items-center gap-2.5 rounded-r-sm px-2 py-2 transition-colors hover:bg-subtle',
+                'group flex items-center gap-2.5 px-2 py-2.5 transition-colors hover:bg-subtle',
                 item.done && 'opacity-50',
               )}
             >
               {/* 圆形 checkbox */}
               <button
+                aria-label={item.done ? `标记「${item.text}」为未完成` : `标记「${item.text}」为完成`}
                 onClick={() => {
                   const notes = useNotesStore.getState().notes
                   const togglePlanItem = useNotesStore.getState().togglePlanItem
@@ -330,21 +310,21 @@ function PlanGroupCard({ group, index }: { group: StudyPlanGroup; index: number 
                 {item.done && <Check size={11} strokeWidth={3} />}
               </button>
 
-              <span className={cn('flex-1 text-[14px] leading-6', item.done ? 'text-ink-400 line-through decoration-ink-300' : 'text-ink-900')}>
+              <span className={cn('flex-1 text-md leading-6', item.done ? 'text-ink-400 line-through decoration-ink-300' : 'text-ink-900')}>
                 {item.text}
               </span>
 
               <div className="flex shrink-0 items-center gap-1.5">
                 {catLabel && (
-                  <span className="rounded-r-pill bg-subtle px-1.5 py-0.5 text-[10px] text-ink-400">{catLabel}</span>
+                  <span className="rounded-full bg-surface px-1.5 py-0.5 text-2xs text-ink-400">{catLabel}</span>
                 )}
                 {item.durationMinutes && (
-                  <span className="flex items-center gap-1 text-[11px] text-ink-400">
+                  <span className="flex items-center gap-1 text-xs text-ink-400">
                     <Clock size={10} />{item.durationMinutes}min
                   </span>
                 )}
                 <span
-                  className="inline-flex items-center gap-1 rounded-r-pill px-2 py-0.5 text-[11px] font-medium"
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
                   style={{ backgroundColor: p.bg, color: p.color }}
                 >
                   <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: p.dot }} />
@@ -354,7 +334,7 @@ function PlanGroupCard({ group, index }: { group: StudyPlanGroup; index: number 
             </motion.div>
           )
         })}
-      </div>
+      </RowList>
     </motion.div>
   )
 }

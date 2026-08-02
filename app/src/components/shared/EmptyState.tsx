@@ -30,7 +30,7 @@ export default function EmptyState({ image, title, description, action, classNam
         initial={{ y: 8, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ delay: 0.08, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-        className="mt-5 text-[16px] font-semibold text-ink-500"
+        className="mt-5 text-xl font-semibold text-ink-700"
       >
         {title}
       </motion.h3>
@@ -39,7 +39,7 @@ export default function EmptyState({ image, title, description, action, classNam
           initial={{ y: 8, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ delay: 0.16, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-          className="mt-1.5 max-w-[320px] text-[12px] leading-[18px] tracking-[0.02em] text-ink-400"
+          className="mt-1.5 max-w-[320px] text-sm leading-[18px] tracking-[0.02em] text-ink-500"
         >
           {description}
         </motion.p>

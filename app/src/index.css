@@ -8,6 +8,22 @@
     --system-btn-width: 0px;   /* 系统三键宽度，ArkWeb 通过 runJavaScript 动态更新；浏览器默认 0 */
     --system-btn-height: 44px; /* 系统三键高度，ArkWeb 动态更新；浏览器默认 44px */
     --shell-drag-height: 0px;  /* 壳拖拽区高度，ArkWeb 动态更新 */
+    /* 左侧导轨宽度：SidebarRail 的 width 与内容区 padding-left 的唯一来源。
+       原先导轨用 clamp(56px,5vw,80px)、内容区用 pl-[5vw]，在 768–1120px
+       视口下 5vw < 56px，导轨会盖住内容。统一到同一变量后不可能再错位。 */
+    --rail-w: clamp(56px, 5vw, 80px);
+    /* 内容区水平/垂直内边距：供 Layout 与需要「反向出血」的页面共用 */
+    --gutter-x: 2vw;
+    --gutter-y: 2vh;
+  }
+
+  /* 浅色主题令牌。抽成 `:root, .theme-light` 双选择器后，
+     .theme-light 可以在任意子树内「就地还原浅色」——与 .dark 对称。
+     设置页的主题缩略图靠这一对作用域取真实令牌，不再自己抄一份 hex。
+     注意：布局类全局变量（--rail-w / --system-btn-* 等）留在上面的 :root，
+     不能进入 .theme-light，否则嵌套作用域会用静态默认值遮蔽 ArkWeb 动态注入的值。 */
+  :root,
+  .theme-light {
     --bg-base: #F5F6F8;
     --bg-subtle: #FAFBFC;
     --surface: #FFFFFF;
@@ -51,6 +67,11 @@
     --red-soft: #FEF2F2;
     --blue: #4A6FA5;
     --blue-soft: #F0F4FA;
+    /* ok（正向/成功）：此前雅思子页直接用 tailwind 裸色 emerald-*，
+       没有深色映射，暗色主题下 bg-emerald-50 会是一块近白色。补齐令牌后
+       与 amber/red 同级，深浅两套自动切换。 */
+    --ok: #12B76A;
+    --ok-soft: #ECFDF3;
 
     /* shadows */
     --shadow-card: 0 1px 2px rgba(16, 24, 40, .05);
@@ -66,6 +87,16 @@
     /* scrollbar */
     --scrollbar-thumb: #D0D5DD;
     --scrollbar-thumb-hover: #98A2B3;
+
+    /* toast 胶囊：浅色主题用深墨底 + 白字（对比度足够且与整体克制风格一致） */
+    --toast-bg: rgba(29, 41, 57, .94);
+    --toast-fg: #FFFFFF;
+    --toast-border: rgba(255, 255, 255, .08);
+
+    /* 浮层：模态遮罩 + 图表 tooltip（原先散落在各组件里硬编码） */
+    --overlay: rgba(23, 26, 23, .32);
+    --tooltip-bg: rgba(29, 41, 57, .94);
+    --tooltip-fg: #FFFFFF;
   }
 
   .dark {
@@ -78,14 +109,14 @@
     --ink-900: #E4E7EC;
     --ink-700: #C0C7D1;
     --ink-500: #98A2B3;
-    --ink-400: #667085;
-    --ink-300: #475467;
+    --ink-400: #8A95A8;
+    --ink-300: #6D7891;
 
     --brand-50: #1A2330;
     --brand-100: #223046;
     --brand-200: #2F4A73;
     --brand-300: #4A6FA5;
-    --brand-400: #7DA2D4;
+    --brand-400: #6E95C9;
     --brand-500: #7DA2D4;
     --brand-600: #9FBBE0;
     --brand-700: #C3D3E8;
@@ -108,6 +139,8 @@
     --red-soft: #3B1D1D;
     --blue: #7DA2D4;
     --blue-soft: #1A2330;
+    --ok: #4ADE80;
+    --ok-soft: #14301F;
 
     /* dark shadows: opacity ×1.6 */
     --shadow-card: 0 1px 2px rgba(0, 0, 0, .07);
@@ -118,6 +151,15 @@
     --code-bg: #161B21;
     --scrollbar-thumb: #344054;
     --scrollbar-thumb-hover: #475467;
+
+    /* 深色下改用抬升的 surface，避免纯黑胶囊糊在暗背景上 */
+    --toast-bg: rgba(37, 45, 56, .96);
+    --toast-fg: #E4E7EC;
+    --toast-border: rgba(255, 255, 255, .10);
+
+    --overlay: rgba(0, 0, 0, .55);
+    --tooltip-bg: rgba(37, 45, 56, .96);
+    --tooltip-fg: #E4E7EC;
   }
 
   html {

@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware'
 import type { Note, Notebook, NoteKind, PlanItem } from '@/types'
 import { uid } from '@/lib/utils'
 import { createThrottledStorage } from '@/lib/persistStorage'
+import { rebuildPlanMarkdown } from '@/lib/plan'
 import { seedNotebooks, seedNotes } from './seed'
 
 export interface NoteFilter {
@@ -41,6 +42,8 @@ interface NotesState {
   restoreNote: (id: string) => void
   /** 彻底删除 */
   destroyNote: (id: string) => void
+  /** 清理回收站中超过保留期（30 天）的便签，返回被清除的数量 */
+  purgeExpired: () => number
   togglePin: (id: string) => void
   addTag: (id: string, tag: string) => void
   removeTag: (id: string, tag: string) => void
@@ -53,12 +56,14 @@ interface NotesState {
   searchNotes: (filter?: NoteFilter) => Note[]
   /** 全部标签（去重，按出现频率降序） */
   allTags: () => string[]
-  /** 计划条目操作 */
+  /** 计划条目操作（均同步重建 contentMarkdown，保证正文与卡片一致） */
   togglePlanItem: (noteId: string, itemId: string) => void
   updatePlanItem: (noteId: string, itemId: string, patch: Partial<Omit<PlanItem, 'id'>>) => void
   addPlanItem: (noteId: string, item: PlanItem) => void
   deletePlanItem: (noteId: string, itemId: string) => void
   reorderPlanItems: (noteId: string, fromIndex: number, toIndex: number) => void
+  /** AI 完善：用 1~N 条新条目替换原条目 */
+  replacePlanItem: (noteId: string, itemId: string, newItems: PlanItem[]) => void
 }
 
 function withCounts(notebooks: Notebook[], notes: Note[]): Notebook[] {
@@ -146,6 +151,16 @@ export const useNotesStore = create<NotesState>()(
           return { notes, notebooks: withCounts(s.notebooks, notes) }
         }),
 
+      purgeExpired: () => {
+        const CUTOFF = Date.now() - 30 * 86400000
+        const prev = get().notes.length
+        set((s) => {
+          const notes = s.notes.filter((n) => !(n.deletedAt && new Date(n.deletedAt).getTime() < CUTOFF))
+          return { notes, notebooks: withCounts(s.notebooks, notes) }
+        })
+        return prev - get().notes.length
+      },
+
       togglePin: (id) =>
         set((s) => ({
           notes: s.notes.map((n) => (n.id === id ? { ...n, pinned: !n.pinned } : n)),
@@ -202,10 +217,12 @@ export const useNotesStore = create<NotesState>()(
         set((s) => ({
           notes: s.notes.map((n) => {
             if (n.id !== noteId || !n.planItems) return n
+            const planItems = n.planItems.map((pi) => (pi.id === itemId ? { ...pi, done: !pi.done } : pi))
             return {
               ...n,
               updatedAt: new Date().toISOString(),
-              planItems: n.planItems.map((pi) => (pi.id === itemId ? { ...pi, done: !pi.done } : pi)),
+              planItems,
+              contentMarkdown: rebuildPlanMarkdown(n.contentMarkdown, planItems),
             }
           }),
         })),
@@ -214,10 +231,12 @@ export const useNotesStore = create<NotesState>()(
         set((s) => ({
           notes: s.notes.map((n) => {
             if (n.id !== noteId || !n.planItems) return n
+            const planItems = n.planItems.map((pi) => (pi.id === itemId ? { ...pi, ...patch, id: pi.id } : pi))
             return {
               ...n,
               updatedAt: new Date().toISOString(),
-              planItems: n.planItems.map((pi) => (pi.id === itemId ? { ...pi, ...patch, id: pi.id } : pi)),
+              planItems,
+              contentMarkdown: rebuildPlanMarkdown(n.contentMarkdown, planItems),
             }
           }),
         })),
@@ -226,8 +245,13 @@ export const useNotesStore = create<NotesState>()(
         set((s) => ({
           notes: s.notes.map((n) => {
             if (n.id !== noteId) return n
-            const items = n.planItems ?? []
-            return { ...n, updatedAt: new Date().toISOString(), planItems: [...items, item] }
+            const planItems = [...(n.planItems ?? []), item]
+            return {
+              ...n,
+              updatedAt: new Date().toISOString(),
+              planItems,
+              contentMarkdown: rebuildPlanMarkdown(n.contentMarkdown, planItems),
+            }
           }),
         })),
 
@@ -235,10 +259,12 @@ export const useNotesStore = create<NotesState>()(
         set((s) => ({
           notes: s.notes.map((n) => {
             if (n.id !== noteId || !n.planItems) return n
+            const planItems = n.planItems.filter((pi) => pi.id !== itemId)
             return {
               ...n,
               updatedAt: new Date().toISOString(),
-              planItems: n.planItems.filter((pi) => pi.id !== itemId),
+              planItems,
+              contentMarkdown: rebuildPlanMarkdown(n.contentMarkdown, planItems),
             }
           }),
         })),
@@ -250,10 +276,32 @@ export const useNotesStore = create<NotesState>()(
             const items = [...n.planItems]
             const [moved] = items.splice(fromIndex, 1)
             items.splice(toIndex, 0, moved)
+            const planItems = items.map((pi, i) => ({ ...pi, order: i }))
             return {
               ...n,
               updatedAt: new Date().toISOString(),
-              planItems: items.map((pi, i) => ({ ...pi, order: i })),
+              planItems,
+              contentMarkdown: rebuildPlanMarkdown(n.contentMarkdown, planItems),
+            }
+          }),
+        })),
+
+      replacePlanItem: (noteId, itemId, newItems) =>
+        set((s) => ({
+          notes: s.notes.map((n) => {
+            if (n.id !== noteId || !n.planItems) return n
+            const idx = n.planItems.findIndex((pi) => pi.id === itemId)
+            if (idx === -1) return n
+            const planItems = [
+              ...n.planItems.slice(0, idx),
+              ...newItems.map((pi, i) => ({ ...pi, id: pi.id || uid('pi'), order: idx + i })),
+              ...n.planItems.slice(idx + 1),
+            ].map((pi, i) => ({ ...pi, order: i }))
+            return {
+              ...n,
+              updatedAt: new Date().toISOString(),
+              planItems,
+              contentMarkdown: rebuildPlanMarkdown(n.contentMarkdown, planItems),
             }
           }),
         })),

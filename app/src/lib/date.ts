@@ -22,6 +22,13 @@ export function wordCount(markdown: string): number {
   return markdown.replace(/[#>*`\-|[\]()~]/g, '').replace(/\s/g, '').length
 }
 
+/** 判断 ISO 字符串是否为本地时区的「今天」（与 slice(0,10) 的 UTC 口径区分） */
+export function isToday(iso: string): boolean {
+  const d = new Date(iso)
+  const now = new Date()
+  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
+}
+
 /** 按时段问候语 */
 export function greetingByHour(hour: number): string {
   if (hour < 6) return '夜深了'

@@ -85,7 +85,7 @@ function Heatmap({
         {monthLabels.map((m) => (
           <span
             key={`${m.col}-${m.label}`}
-            className="absolute top-0 text-[12px] leading-4 text-ink-400"
+            className="absolute top-0 text-sm leading-4 text-ink-400"
             style={{ left: m.col * step, letterSpacing: '0.02em' }}
           >
             {m.label}
@@ -132,12 +132,13 @@ function Heatmap({
       {/* hover tooltip */}
       {hover && hover.info.inYear && !empty && (
         <div
-          className="pointer-events-none fixed z-50 -translate-x-1/2 whitespace-nowrap rounded-r-sm px-2 py-1 text-[12px] leading-4 text-white"
+          className="pointer-events-none fixed z-50 -translate-x-1/2 whitespace-nowrap rounded-sm px-2 py-1 text-sm leading-4 shadow-pop"
           style={{
             left: hover.x,
             top: hover.y - 8,
             transform: 'translate(-50%, -100%)',
-            background: 'rgba(23,26,23,.92)',
+            background: 'var(--tooltip-bg)',
+            color: 'var(--tooltip-fg)',
           }}
         >
           {format(new Date(hover.info.date + 'T00:00:00'), 'M月d日')} · {hover.info.count} 条记录
@@ -146,7 +147,7 @@ function Heatmap({
 
       {empty && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <span className="rounded-r-pill bg-surface/85 px-4 py-1.5 text-[13px] text-ink-500 shadow-card">
+          <span className="rounded-full bg-surface/85 px-4 py-1.5 text-body text-ink-500 shadow-card">
             开始记录，点亮你的第一格
           </span>
         </div>

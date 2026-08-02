@@ -30,24 +30,40 @@ export default function StreamingText({
   const [count, setCount] = useState(0)
   const doneRef = useRef(false)
 
-  useEffect(() => {
-    if (reduced) return
-    let interval: ReturnType<typeof setInterval> | undefined
-    const timer = setTimeout(() => {
-      interval = setInterval(() => {
-        setCount((c) => {
-          if (c >= text.length) return c
-          return Math.min(c + Math.max(1, Math.round(speed / 20)), text.length)
-        })
-      }, 50)
-    }, startDelay)
-    return () => {
-      clearTimeout(timer)
-      if (interval) clearInterval(interval)
-    }
-  }, [reduced, speed, startDelay, text.length])
+  /* 目标长度放 ref：流式文本每来一个 token 都会改变 text.length，
+   * 若把它写进 effect 依赖，定时器会被反复 clear→重建；当 token 到达
+   * 间隔 < 50ms 时揭示定时器永远等不到触发，文字就「卡住不动」。 */
+  const targetRef = useRef(text.length)
+  targetRef.current = text.length
 
-  const done = reduced || count >= text.length
+  /* 已追平目标：停掉定时器，避免历史消息各自常驻一个 20Hz 心跳 */
+  const caughtUp = count >= text.length
+  const startedRef = useRef(false)
+
+  useEffect(() => {
+    if (reduced || caughtUp) return
+    const step = Math.max(1, Math.round(speed / 20))
+    // 仅首次揭示尊重 startDelay；后续因新 token 恢复时立即继续
+    const firstDelay = startedRef.current ? 0 : startDelay
+    let timer: ReturnType<typeof setTimeout>
+    const tick = () => {
+      startedRef.current = true
+      setCount((c) => (c >= targetRef.current ? c : Math.min(c + step, targetRef.current)))
+      timer = setTimeout(tick, 50)
+    }
+    timer = setTimeout(tick, firstDelay)
+    return () => clearTimeout(timer)
+  }, [reduced, caughtUp, speed, startDelay])
+
+  /* text 被整体替换成更短内容（换了一条消息）→ 重置揭示进度 */
+  useEffect(() => {
+    if (count > text.length) {
+      setCount(0)
+      startedRef.current = false
+    }
+  }, [text.length, count])
+
+  const done = reduced || caughtUp
   useEffect(() => {
     if (done && !doneRef.current) {
       doneRef.current = true

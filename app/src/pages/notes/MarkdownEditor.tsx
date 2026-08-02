@@ -231,7 +231,7 @@ export default function MarkdownEditor({
       <pre
         ref={preRef}
         aria-hidden
-        className="pointer-events-none absolute inset-0 overflow-hidden py-5 pl-14 pr-6 font-mono text-[13px] leading-[22px]"
+        className="pointer-events-none absolute inset-0 overflow-hidden py-5 pl-14 pr-6 font-mono text-body leading-[22px]"
         style={{ whiteSpace: 'pre-wrap', overflowWrap: 'break-word', tabSize: 4 }}
       >
         {lines.map((line, i) => {
@@ -271,7 +271,7 @@ export default function MarkdownEditor({
       <div
         ref={gutterRef}
         aria-hidden
-        className="absolute bottom-0 left-0 top-0 z-20 w-10 overflow-hidden border-r border-line bg-surface py-5 pr-2 text-right font-mono text-[12px] leading-[22px] text-ink-300"
+        className="absolute bottom-0 left-0 top-0 z-20 w-10 overflow-hidden border-r border-line bg-surface py-5 pr-2 text-right font-mono text-sm leading-[22px] text-ink-300"
       >
         {lines.map((_, i) => (
           <div key={i} className={cn(i === cursorLine && 'font-medium text-ink-500')}>
@@ -293,7 +293,7 @@ export default function MarkdownEditor({
         onCompositionEnd={() => (composingRef.current = false)}
         spellCheck={false}
         placeholder={placeholder}
-        className="absolute inset-0 z-10 h-full w-full resize-none overflow-auto bg-transparent py-5 pl-14 pr-6 font-mono text-[13px] leading-[22px] text-transparent caret-ink-900 outline-none placeholder:text-ink-400"
+        className="absolute inset-0 z-10 h-full w-full resize-none overflow-auto bg-transparent py-5 pl-14 pr-6 font-mono text-body leading-[22px] text-transparent caret-ink-900 outline-none placeholder:text-ink-400"
         style={{ whiteSpace: 'pre-wrap', overflowWrap: 'break-word', tabSize: 4 }}
       />
 
@@ -310,10 +310,10 @@ export default function MarkdownEditor({
             className="pointer-events-none absolute z-30"
             style={{ left: 64, top: 40 }}
           >
-            <span className="absolute top-[24px] flex items-center gap-1 whitespace-nowrap rounded-r-sm bg-ai-50 px-1.5 py-0.5 text-[12px] text-ai-500 shadow-card">
-              <kbd className="rounded border border-ai-400/40 bg-surface px-1 font-mono text-[10px]">Tab</kbd>
+            <span className="absolute top-[24px] flex items-center gap-1 whitespace-nowrap rounded-sm bg-ai-50 px-1.5 py-0.5 text-sm text-ai-500 shadow-card">
+              <kbd className="rounded border border-ai-400/40 bg-surface px-1 font-mono text-2xs">Tab</kbd>
               接受 ·
-              <kbd className="rounded border border-ai-400/40 bg-surface px-1 font-mono text-[10px]">Esc</kbd>
+              <kbd className="rounded border border-ai-400/40 bg-surface px-1 font-mono text-2xs">Esc</kbd>
               忽略
             </span>
           </motion.div>

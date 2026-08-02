@@ -78,7 +78,7 @@ export default function NoteListCard({ note, active, flash, isDark, onClick }: N
           transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
           onClick={onClick}
           className={cn(
-            'group relative cursor-pointer rounded-r-md border p-3 transition-shadow duration-150 hover:shadow-card',
+            'group relative cursor-pointer rounded-md border p-3 transition-shadow duration-150 hover:shadow-card',
             active ? 'border-brand-500 bg-brand-50' : 'border-line',
           )}
           style={{ background: active ? undefined : (bg ?? 'var(--surface)') }}
@@ -98,15 +98,15 @@ export default function NoteListCard({ note, active, flash, isDark, onClick }: N
               initial={{ opacity: 1 }}
               animate={{ opacity: 0 }}
               transition={{ duration: 0.6 }}
-              className="pointer-events-none absolute inset-0 rounded-r-md bg-brand-100"
+              className="pointer-events-none absolute inset-0 rounded-md bg-brand-100"
             />
           )}
 
           {/* 行 1：chip + pin + 色点 */}
           <div className="flex items-center gap-1.5">
-            <Tag type={note.kind} className="h-5 px-2 text-[11px]" />
+            <Tag type={note.kind} className="h-5 px-2 text-xs" />
             {note.aiGenerated && (
-              <span title="AI 生成" className="flex h-5 items-center rounded-r-pill bg-ai-50 px-1.5 text-[10px] text-ai-500">
+              <span title="AI 生成" className="flex h-5 items-center rounded-full bg-ai-50 px-1.5 text-2xs text-ai-500">
                 <Sparkles size={10} className="mr-0.5" />
                 AI
               </span>
@@ -115,7 +115,7 @@ export default function NoteListCard({ note, active, flash, isDark, onClick }: N
             <span className="flex-1" />
             {note.color && (
               <span
-                className="h-1.5 w-1.5 rounded-full border border-black/5"
+                className="h-1.5 w-1.5 rounded-full border border-line"
                 style={{ background: note.color === '#FFFFFF' ? 'var(--ink-300)' : note.color }}
                 title="便签颜色"
               />
@@ -127,29 +127,29 @@ export default function NoteListCard({ note, active, flash, isDark, onClick }: N
                   type="button"
                   aria-label="更多操作"
                   onClick={(e) => e.stopPropagation()}
-                  className="flex h-6 w-6 items-center justify-center rounded-r-sm text-ink-400 opacity-0 transition-opacity hover:bg-black/5 group-hover:opacity-100"
+                  className="flex h-6 w-6 items-center justify-center rounded-sm text-ink-400 opacity-0 transition-opacity hover:bg-subtle group-hover:opacity-100 focus-visible:opacity-100"
                 >
                   <MoreHorizontal size={14} />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44 rounded-r-md" onClick={(e) => e.stopPropagation()}>
-                <DropdownMenuItem onClick={() => togglePin(note.id)} className="gap-2 text-[13px]">
+              <DropdownMenuContent align="end" className="w-44 rounded-md" onClick={(e) => e.stopPropagation()}>
+                <DropdownMenuItem onClick={() => togglePin(note.id)} className="gap-2 text-body">
                   {note.pinned ? <PinOff size={14} /> : <Pin size={14} />}
                   {note.pinned ? '取消置顶' : '置顶'}
                 </DropdownMenuItem>
                 <DropdownMenuSub>
-                  <DropdownMenuSubTrigger className="gap-2 text-[13px]">
+                  <DropdownMenuSubTrigger className="gap-2 text-body">
                     <Palette size={14} />
                     改色
                   </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent className="w-40 rounded-r-md">
+                  <DropdownMenuSubContent className="w-40 rounded-md">
                     {NOTE_COLORS.map((c) => (
                       <DropdownMenuItem
                         key={c.key}
                         onClick={() => updateNote(note.id, { color: c.key === 'white' ? undefined : c.light })}
-                        className="flex items-center gap-2 text-[13px]"
+                        className="flex items-center gap-2 text-body"
                       >
-                        <span className="h-3.5 w-3.5 rounded-full border border-black/10" style={{ background: c.light }} />
+                        <span className="h-3.5 w-3.5 rounded-full border border-line-strong" style={{ background: c.light }} />
                         {c.label}
                         {(note.color ?? undefined) === (c.key === 'white' ? undefined : c.light) && (
                           <Check size={13} className="ml-auto text-brand-600" />
@@ -159,11 +159,11 @@ export default function NoteListCard({ note, active, flash, isDark, onClick }: N
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
                 <DropdownMenuSub>
-                  <DropdownMenuSubTrigger className="gap-2 text-[13px]">
+                  <DropdownMenuSubTrigger className="gap-2 text-body">
                     <FolderInput size={14} />
                     移动到
                   </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent className="w-40 rounded-r-md">
+                  <DropdownMenuSubContent className="w-40 rounded-md">
                     {notebooks.map((nb) => (
                       <DropdownMenuItem
                         key={nb.id}
@@ -171,7 +171,7 @@ export default function NoteListCard({ note, active, flash, isDark, onClick }: N
                           updateNote(note.id, { notebookId: nb.id })
                           notify.success(`已移动到「${nb.name}」`)
                         }}
-                        className="flex items-center justify-between text-[13px]"
+                        className="flex items-center justify-between text-body"
                       >
                         {nb.name}
                         {note.notebookId === nb.id && <Check size={13} className="text-brand-600" />}
@@ -179,7 +179,7 @@ export default function NoteListCard({ note, active, flash, isDark, onClick }: N
                     ))}
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
-                <DropdownMenuItem onClick={() => exportNoteMd(note)} className="gap-2 text-[13px]">
+                <DropdownMenuItem onClick={() => exportNoteMd(note)} className="gap-2 text-body">
                   <Download size={14} />
                   导出 .md
                 </DropdownMenuItem>
@@ -189,7 +189,7 @@ export default function NoteListCard({ note, active, flash, isDark, onClick }: N
                     deleteNote(note.id)
                     notify.success('已移入回收站')
                   }}
-                  className="gap-2 text-[13px] text-red focus:text-red"
+                  className="gap-2 text-body text-red focus:text-red"
                 >
                   <Trash2 size={14} />
                   删除
@@ -199,35 +199,35 @@ export default function NoteListCard({ note, active, flash, isDark, onClick }: N
           </div>
 
           {/* 行 2：标题 */}
-          <div className="mt-1.5 truncate text-[14px] font-semibold leading-5 text-ink-900">{note.title}</div>
+          <div className="mt-1.5 truncate text-md font-semibold leading-5 text-ink-900">{note.title}</div>
 
           {/* 行 3：摘要 */}
-          <div className="mt-1 line-clamp-2 text-[13px] leading-5 text-ink-500">
+          <div className="mt-1 line-clamp-2 text-body leading-5 text-ink-500">
             {plainExcerpt(note.contentMarkdown) || '（空白便签）'}
           </div>
 
           {/* 行 4：时间 · 字数 */}
-          <div className="mt-1.5 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">
+          <div className="mt-1.5 text-sm leading-[18px] tracking-[0.02em] text-ink-400">
             {relTime(note.updatedAt)} · {wordCount(note.contentMarkdown)} 字
           </div>
         </motion.div>
       </ContextMenuTrigger>
-      <ContextMenuContent className="w-44 rounded-r-md" onClick={(e) => e.stopPropagation()}>
-        <ContextMenuItem onClick={() => togglePin(note.id)} className="gap-2 text-[13px]">
+      <ContextMenuContent className="w-44 rounded-md" onClick={(e) => e.stopPropagation()}>
+        <ContextMenuItem onClick={() => togglePin(note.id)} className="gap-2 text-body">
           {note.pinned ? <PinOff size={14} /> : <Pin size={14} />}
           {note.pinned ? '取消置顶' : '置顶'}
         </ContextMenuItem>
         <ContextMenuSub>
-          <ContextMenuSubTrigger className="gap-2 text-[13px]">
+          <ContextMenuSubTrigger className="gap-2 text-body">
             <Palette size={14} />
             改色
           </ContextMenuSubTrigger>
-          <ContextMenuSubContent className="w-40 rounded-r-md">
+          <ContextMenuSubContent className="w-40 rounded-md">
             {NOTE_COLORS.map((c) => (
               <ContextMenuItem
                 key={c.key}
                 onClick={() => updateNote(note.id, { color: c.key === 'white' ? undefined : c.light })}
-                className="flex items-center gap-2 text-[13px]"
+                className="flex items-center gap-2 text-body"
               >
                 <span className="h-3.5 w-3.5 rounded-full border border-black/10" style={{ background: c.light }} />
                 {c.label}
@@ -239,11 +239,11 @@ export default function NoteListCard({ note, active, flash, isDark, onClick }: N
           </ContextMenuSubContent>
         </ContextMenuSub>
         <ContextMenuSub>
-          <ContextMenuSubTrigger className="gap-2 text-[13px]">
+          <ContextMenuSubTrigger className="gap-2 text-body">
             <FolderInput size={14} />
             移动到
           </ContextMenuSubTrigger>
-          <ContextMenuSubContent className="w-40 rounded-r-md">
+          <ContextMenuSubContent className="w-40 rounded-md">
             {notebooks.map((nb) => (
               <ContextMenuItem
                 key={nb.id}
@@ -251,7 +251,7 @@ export default function NoteListCard({ note, active, flash, isDark, onClick }: N
                   updateNote(note.id, { notebookId: nb.id })
                   notify.success(`已移动到「${nb.name}」`)
                 }}
-                className="flex items-center justify-between text-[13px]"
+                className="flex items-center justify-between text-body"
               >
                 {nb.name}
                 {note.notebookId === nb.id && <Check size={13} className="text-brand-600" />}
@@ -259,7 +259,7 @@ export default function NoteListCard({ note, active, flash, isDark, onClick }: N
             ))}
           </ContextMenuSubContent>
         </ContextMenuSub>
-        <ContextMenuItem onClick={() => exportNoteMd(note)} className="gap-2 text-[13px]">
+        <ContextMenuItem onClick={() => exportNoteMd(note)} className="gap-2 text-body">
           <Download size={14} />
           导出 .md
         </ContextMenuItem>
@@ -270,7 +270,7 @@ export default function NoteListCard({ note, active, flash, isDark, onClick }: N
             deleteNote(note.id)
             notify.success('已移入回收站')
           }}
-          className="gap-2 text-[13px]"
+          className="gap-2 text-body"
         >
           <Trash2 size={14} />
           删除

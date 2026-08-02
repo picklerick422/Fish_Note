@@ -1,18 +1,39 @@
-import { useState, useCallback } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Sparkles, Star, BookOpen, RefreshCw, X, Zap, Volume2 } from 'lucide-react'
+import { Star, X, Zap, Volume2 } from 'lucide-react'
 import type { VocabItem, VocabDifficulty } from '@/types'
 import { getAIProvider } from '@/ai'
 import { notify } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { useVocabStore } from '@/store/useVocabStore'
 import { useRecordInteraction } from '@/hooks/useRecordInteraction'
+import AISparkleButton from '@/components/shared/AISparkleButton'
+import {
+  ACCENT,
+  CardHead,
+  ChipGroup,
+  CountPill,
+  EASE,
+  FeatureCard,
+  FieldLabel,
+  RowList,
+  fieldClass,
+} from './ui'
+
+/** 本页强调色：从文章提取属「阅读/文本」场景，用蓝色 */
+const A = 'blue' as const
 
 const DIFF_OPTIONS: { value: VocabDifficulty; label: string }[] = [
-  { value: 'medium', label: '雅思 6-7 分' },
+  { value: 'medium', label: '雅思 6–7 分' },
   { value: 'hard', label: '雅思 7.5+' },
   { value: 'easy', label: '基础词汇' },
 ]
+
+const DIFF_LABELS: Record<VocabDifficulty, string> = {
+  easy: '基础',
+  medium: '中级',
+  hard: '高级',
+}
 
 export default function VocabTab() {
   const vocabList = useVocabStore((s) => s.vocabList)
@@ -92,110 +113,128 @@ export default function VocabTab() {
     [reviewQueue, reviewIdx, reviewItem, reviewResults],
   )
 
-  // ═══ 闪卡复习模式 ═══
+  /* ═══ 闪卡键盘快捷键 ═══ */
+  useEffect(() => {
+    if (!reviewMode) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setReviewMode(false); return }
+      const current = reviewQueue[reviewIdx]
+      if (!current) return
+      if (!flipped) {
+        if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setFlipped(true) }
+      } else {
+        if (e.key === 'ArrowRight' || e.key === '1') { e.preventDefault(); handleReviewResult(true) }
+        else if (e.key === 'ArrowLeft' || e.key === '2') { e.preventDefault(); handleReviewResult(false) }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [reviewMode, reviewIdx, flipped, reviewQueue, handleReviewResult])
+
+  // ═══ 闪卡复习模式（整页接管）═══
   if (reviewMode && reviewQueue.length > 0) {
     const current = reviewQueue[reviewIdx]
     const reviewProgress = (reviewIdx + 1) / reviewQueue.length
     return (
-      <motion.div
-        initial={{ opacity: 0, scale: 0.96 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-        className="flex min-h-[380px] flex-col items-center justify-center"
-      >
-        {/* 复习进度条 */}
-        <div className="mb-3 h-1.5 w-full max-w-[400px] overflow-hidden rounded-r-pill bg-subtle">
-          <motion.div
-            className="h-full rounded-r-pill bg-ai-500"
-            animate={{ width: `${reviewProgress * 100}%` }}
-            transition={{ duration: 0.3 }}
-          />
-        </div>
-        <div className="mb-4 flex items-center gap-3 text-[13px]">
-          <span className="rounded-r-pill bg-subtle px-3 py-1 font-medium text-ink-500">
-            {reviewIdx + 1} / {reviewQueue.length}
-          </span>
-          <span className="flex items-center gap-1 text-emerald-600 font-medium">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />认识 {reviewResults.correct}
-          </span>
-          <span className="flex items-center gap-1 text-red font-medium">
-            <span className="h-1.5 w-1.5 rounded-full bg-red" />不认识 {reviewResults.wrong}
-          </span>
-        </div>
-
-        {/* 闪卡 */}
-        <motion.div
-          key={current.id + (flipped ? '-back' : '-front')}
-          initial={{ rotateY: flipped ? 90 : -90, scale: 0.96 }}
-          animate={{ rotateY: 0, scale: 1 }}
-          transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-          onClick={() => setFlipped(!flipped)}
-          className={cn(
-            'flex h-60 w-full max-w-[420px] cursor-pointer flex-col items-center justify-center rounded-r-2xl border-2 p-6 shadow-card transition-shadow hover:shadow-hover',
-            flipped
-              ? 'border-ai-200 bg-surface'
-              : 'border-brand-200/30 bg-gradient-to-br from-brand-50/40 to-ai-50/40',
-          )}
-        >
-          {!flipped ? (
-            <>
-              <span className="text-[36px] font-bold tracking-tight text-ink-900">{current.word}</span>
-              {current.phonetic && (
-                <span className="mt-2 flex items-center gap-1.5 text-[14px] text-ink-400">
-                  <Volume2 size={13} />{current.phonetic}
-                </span>
-              )}
-              <span className="mt-6 text-[12px] leading-[18px] tracking-[0.02em] text-ink-300">
-                点击翻转查看释义
-              </span>
-            </>
-          ) : (
-            <div className="flex flex-col items-center text-center px-2">
-              <p className="text-[20px] font-semibold text-ink-900">{current.meaning}</p>
-              {current.exampleSentence && (
-                <p className="mt-3 max-w-sm text-[13px] leading-relaxed italic text-ink-500">
-                  "{current.exampleSentence}"
-                </p>
-              )}
-              {current.sourceText && (
-                <p className="mt-2 text-[11px] text-ink-300">原文语境：{current.sourceText}</p>
-              )}
-            </div>
-          )}
-        </motion.div>
-
-        <AnimatePresence>
-          {flipped && (
+      <FeatureCard span="col-span-12" index={0}>
+        <div className="flex min-h-[420px] flex-col items-center justify-center">
+          {/* 复习进度条 */}
+          <div className="mb-3 h-1.5 w-full max-w-[400px] overflow-hidden rounded-full bg-subtle">
             <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-              transition={{ duration: 0.2 }}
-              className="mt-5 flex gap-3"
-            >
-              <button
-                onClick={() => handleReviewResult(false)}
-                className="rounded-r-lg bg-red-soft px-6 py-2.5 text-[14px] font-medium text-red transition-colors hover:bg-red-soft/70"
-              >
-                不认识
-              </button>
-              <button
-                onClick={() => handleReviewResult(true)}
-                className="rounded-r-lg bg-emerald-50 px-6 py-2.5 text-[14px] font-medium text-emerald-600 transition-colors hover:bg-emerald-100"
-              >
-                认识
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
+              className="h-full rounded-full"
+              style={{ background: ACCENT.ai.stroke }}
+              animate={{ width: `${reviewProgress * 100}%` }}
+              transition={{ duration: 0.3 }}
+            />
+          </div>
+          <div className="mb-4 flex items-center gap-3 text-body">
+            <span className="rounded-full bg-subtle px-3 py-1 font-medium text-ink-500">
+              {reviewIdx + 1} / {reviewQueue.length}
+            </span>
+            <span className="flex items-center gap-1 font-medium text-ok">
+              <span className="h-1.5 w-1.5 rounded-full bg-ok" />认识 {reviewResults.correct}
+            </span>
+            <span className="flex items-center gap-1 font-medium text-red">
+              <span className="h-1.5 w-1.5 rounded-full bg-red" />不认识 {reviewResults.wrong}
+            </span>
+          </div>
 
-        <button
-          onClick={() => setReviewMode(false)}
-          className="mt-4 text-[12px] text-ink-400 transition-colors hover:text-ink-600 hover:underline"
-        >
-          退出复习
-        </button>
-      </motion.div>
+          {/* 闪卡 */}
+          <motion.div
+            key={current.id + (flipped ? '-back' : '-front')}
+            initial={{ rotateY: flipped ? 90 : -90, scale: 0.96 }}
+            animate={{ rotateY: 0, scale: 1 }}
+            transition={{ duration: 0.35, ease: EASE }}
+            onClick={() => setFlipped(!flipped)}
+            className={cn(
+              'flex h-60 w-full max-w-[420px] cursor-pointer flex-col items-center justify-center rounded-xl border-2 p-6 shadow-card transition-shadow hover:shadow-hover',
+              flipped
+                ? 'border-ai-400 bg-surface'
+                : 'border-brand-200/40 bg-gradient-to-br from-brand-50/50 to-ai-50/50',
+            )}
+          >
+            {!flipped ? (
+              <>
+                <span className="max-w-full break-words text-center text-[44px] font-bold leading-none tracking-tight text-ink-900">
+                  {current.word}
+                </span>
+                {current.phonetic && (
+                  <span className="mt-3 flex items-center gap-1.5 text-md text-ink-400">
+                    <Volume2 size={13} />{current.phonetic}
+                  </span>
+                )}
+                <span className="mt-6 text-sm leading-[18px] tracking-[0.02em] text-ink-300">
+                  点击翻转查看释义 · 空格键翻转
+                </span>
+              </>
+            ) : (
+              <div className="flex flex-col items-center text-center px-2">
+                <p className="text-[20px] font-semibold leading-relaxed text-ink-900">{current.meaning}</p>
+                {current.exampleSentence && (
+                  <p className="mt-3 max-w-sm text-body leading-relaxed italic text-ink-500">
+                    "{current.exampleSentence}"
+                  </p>
+                )}
+                {current.sourceText && (
+                  <p className="mt-2 text-xs text-ink-300">原文语境：{current.sourceText}</p>
+                )}
+              </div>
+            )}
+          </motion.div>
+
+          <AnimatePresence>
+            {flipped && (
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 8 }}
+                transition={{ duration: 0.2 }}
+                className="mt-5 flex gap-3"
+              >
+                <button
+                  onClick={() => handleReviewResult(false)}
+                  className="rounded-md bg-red-soft px-6 py-2.5 text-md font-medium text-red transition-opacity hover:opacity-90"
+                >
+                  不认识
+                </button>
+                <button
+                  onClick={() => handleReviewResult(true)}
+                  className="rounded-md bg-ok-soft px-6 py-2.5 text-md font-medium text-ok transition-opacity hover:opacity-90"
+                >
+                  认识
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <button
+            onClick={() => setReviewMode(false)}
+            className="mt-4 text-sm text-ink-400 transition-colors hover:text-ink-700 hover:underline"
+          >
+            退出复习 · Esc
+          </button>
+        </div>
+      </FeatureCard>
     )
   }
 
@@ -203,152 +242,166 @@ export default function VocabTab() {
   const dueCount = getItemsForReview().length
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 14 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-      className="flex flex-col gap-5 pb-6"
-    >
-      {/* ═══ 文章输入卡 ═══ */}
-      <div className="rounded-r-xl border border-line bg-surface p-5 shadow-card">
-        <div className="mb-4 flex items-center gap-3">
-          <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-blue-soft text-blue">
-            <BookOpen size={16} />
-          </span>
-          <div>
-            <h3 className="text-[15px] font-semibold text-ink-900">从文章中提取词汇</h3>
-            <p className="text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">
-              粘贴 IELTS 阅读文章，AI 识别并提取合适难度的词汇
-            </p>
-          </div>
+    <>
+      {/* ═══ 左：文章提取 ═══ */}
+      <FeatureCard span="col-span-12 xl:col-span-7" index={0}>
+        <CardHead title="从文章提取词汇" desc="粘贴 IELTS 阅读文章，AI 识别并提取合适难度的词汇" />
+        <div className="mt-5">
+          <FieldLabel htmlFor="vocab-text">文章内容</FieldLabel>
+          <textarea
+            id="vocab-text"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={4}
+            placeholder="粘贴一篇 IELTS 阅读文章…"
+            className={fieldClass(A, 'resize-y leading-relaxed')}
+          />
         </div>
 
-        <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          rows={4}
-          placeholder="粘贴一篇 IELTS 阅读文章…"
-          className="mb-3 w-full resize-y rounded-r-md border border-line bg-surface px-3.5 py-2.5 text-[14px] leading-relaxed text-ink-700 outline-none transition-colors placeholder:text-ink-300 focus:border-blue-400 focus:shadow-[0_0_0_3px_var(--blue-soft)]"
-        />
-
-        {/* 难度选择 + 排除词 */}
-        <div className="mb-4 flex flex-wrap items-center gap-2">
-          {DIFF_OPTIONS.map((o) => (
-            <button
-              key={o.value}
-              onClick={() => setDifficulty(o.value)}
-              className={cn(
-                'rounded-r-pill px-3 py-1 text-[12px] font-medium transition-colors',
-                difficulty === o.value
-                  ? 'bg-blue-soft text-blue border border-blue-200'
-                  : 'bg-subtle text-ink-500 hover:bg-line',
-              )}
-            >
-              {o.label}
-            </button>
-          ))}
+        <div className="mt-4 space-y-3">
+          <div>
+            <FieldLabel>词汇难度</FieldLabel>
+            <ChipGroup
+              accent="blue"
+              value={difficulty}
+              onChange={(v) => setDifficulty(v)}
+              options={DIFF_OPTIONS}
+            />
+          </div>
           {excludeWords.length > 0 && (
-            <span className="flex items-center gap-1.5 rounded-r-pill bg-subtle px-2.5 py-1 text-[11px] text-ink-500">
-              已排除 {excludeWords.length} 词
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">已排除：</span>
+              {excludeWords.map((w) => (
+                <span key={w} className="inline-flex items-center gap-1 rounded-full bg-subtle py-1 pl-2.5 pr-1 text-xs text-ink-500">
+                  {w}
+                  <button
+                    onClick={() => setExcludeWords((prev) => prev.filter((x) => x !== w))}
+                    aria-label={`取消排除 ${w}`}
+                    className="rounded-full p-0.5 text-ink-300 transition-colors hover:bg-line hover:text-ink-700"
+                  >
+                    <X size={10} />
+                  </button>
+                </span>
+              ))}
               <button
                 onClick={() => { setExcludeWords([]); notify.info('已清除排除列表') }}
-                className="rounded-r-pill px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50"
+                className="rounded-full px-1.5 py-0.5 text-2xs font-medium text-brand-600 hover:bg-brand-50"
               >
                 清除
               </button>
-            </span>
+            </div>
           )}
         </div>
 
-        <button
-          onClick={handleGenerate}
-          disabled={generating || !text.trim()}
-          className="flex items-center gap-2 rounded-r-lg bg-blue-500 px-5 py-2.5 text-[14px] font-semibold text-white shadow-card transition-all hover:bg-blue-600 hover:shadow-hover disabled:opacity-40"
-        >
-          <Sparkles size={14} />
-          {generating ? '提取中…' : '提取词汇'}
-        </button>
-      </div>
-
-      {/* ═══ 本次提取 ═══ */}
-      <AnimatePresence>
-        {generatedWords.length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.28 }}
-            className="rounded-r-xl border border-line bg-surface p-5 shadow-card"
+        <div className="mt-4">
+          <AISparkleButton
+            size="md"
+            loading={generating}
+            disabled={!text.trim()}
+            onClick={handleGenerate}
           >
-            <h4 className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-ink-700">
-              本次提取
-              <span className="rounded-r-pill bg-subtle px-2 py-0.5 text-[11px] font-medium text-ink-500">
-                {generatedWords.length} 词
-              </span>
-            </h4>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {generatedWords.map((w) => (
-                <motion.div
-                  key={w.id}
-                  initial={{ opacity: 0, scale: 0.95 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  className="flex items-center justify-between rounded-r-md bg-subtle px-3.5 py-2.5 transition-colors hover:bg-line"
-                >
-                  <div className="min-w-0 flex-1">
-                    <span className="text-[14px] font-semibold text-ink-900">{w.word}</span>
-                    {w.phonetic && <span className="ml-1.5 text-[12px] text-ink-400">{w.phonetic}</span>}
-                    <span className="ml-2 text-[13px] text-ink-500">{w.meaning}</span>
-                  </div>
-                  <button
-                    onClick={() => handleExcludeWord(w.word)}
-                    title="太简单了，排除此词"
-                    className="ml-2 shrink-0 rounded-r-sm p-1.5 text-ink-300 transition-colors hover:bg-amber-50 hover:text-amber"
+            {generating ? '提取中…' : '提取词汇'}
+          </AISparkleButton>
+        </div>
+
+        {/* 本次提取 */}
+        <AnimatePresence>
+          {generatedWords.length > 0 && (
+            <motion.div
+              key="generated"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.28 }}
+              className="mt-5"
+            >
+              <div className="mb-2.5 flex items-center gap-2">
+                <h4 className="text-body font-semibold text-ink-900">本次提取</h4>
+                <CountPill>{generatedWords.length} 词</CountPill>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {generatedWords.map((w) => (
+                  <motion.div
+                    key={w.id}
+                    initial={{ opacity: 0, scale: 0.95 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    className="flex items-center justify-between rounded-md bg-subtle px-3.5 py-2.5 transition-colors hover:bg-line"
                   >
-                    <X size={14} />
-                  </button>
-                </motion.div>
-              ))}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+                    <div className="min-w-0 flex-1">
+                      <span className="text-md font-semibold text-ink-900">{w.word}</span>
+                      {w.phonetic && <span className="ml-1.5 text-sm text-ink-400">{w.phonetic}</span>}
+                      <span className="ml-2 text-body text-ink-500">{w.meaning}</span>
+                    </div>
+                    <button
+                      onClick={() => handleExcludeWord(w.word)}
+                      title="太简单了，排除此词"
+                      className="ml-2 shrink-0 rounded-sm p-1.5 text-ink-300 transition-colors hover:bg-amber-soft hover:text-amber"
+                    >
+                      <X size={14} />
+                    </button>
+                  </motion.div>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </FeatureCard>
+
+      {/* ═══ 右：复习概览 ═══ */}
+      <FeatureCard span="col-span-12 xl:col-span-5" index={1}>
+        <CardHead
+          title="复习概览"
+          aside={<CountPill>{vocabList.length} 词</CountPill>}
+        />
+        <div className="mt-5 grid grid-cols-2 gap-4">
+          <div className="rounded-lg bg-subtle p-4">
+            <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">词汇总量</span>
+            <p className="mt-1 text-4xl font-bold leading-none text-ink-900 tabular-nums">{vocabList.length}</p>
+          </div>
+          <div className="rounded-lg bg-subtle p-4">
+            <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">待复习</span>
+            <p className="mt-1 flex items-baseline gap-1.5 text-4xl font-bold leading-none tabular-nums text-ai-600">
+              {dueCount}
+              {dueCount > 0 && <Zap size={18} className="text-ai-500" />}
+            </p>
+          </div>
+        </div>
+        <div className="mt-4">
+          <AISparkleButton
+            size="md"
+            disabled={dueCount === 0}
+            onClick={startReview}
+            className="w-full"
+          >
+            开始闪卡复习
+          </AISparkleButton>
+        </div>
+        <p className="mt-3 text-sm leading-[18px] tracking-[0.02em] text-ink-400">
+          复习时可用空格翻转、←/→ 或 1/2 标记是否认识、Esc 退出
+        </p>
+      </FeatureCard>
 
       {/* ═══ 词汇库 ═══ */}
       {vocabList.length > 0 && (
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, delay: 0.08 }}
-          className="rounded-r-xl border border-line bg-surface p-5 shadow-card"
-        >
-          <div className="mb-3 flex items-center justify-between">
-            <div>
-              <h4 className="flex items-center gap-2 text-[13px] font-semibold text-ink-700">
-                词汇库
-                <span className="rounded-r-pill bg-subtle px-2 py-0.5 text-[11px] font-medium text-ink-500">
-                  {vocabList.length} 词
-                </span>
+        <FeatureCard span="col-span-12" index={2}>
+          <CardHead
+            title="词汇库"
+            aside={
+              <div className="flex items-center gap-2">
+                <CountPill>{vocabList.length} 词</CountPill>
                 {dueCount > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-r-pill bg-ai-50 px-2 py-0.5 text-[11px] font-medium text-ai-600">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-ai-50 px-2 py-0.5 text-xs font-medium text-ai-600">
                     <Zap size={10} />{dueCount} 待复习
                   </span>
                 )}
-              </h4>
-            </div>
-            <button
-              onClick={startReview}
-              disabled={dueCount === 0}
-              className="flex items-center gap-1.5 rounded-r-lg bg-ai-500 px-4 py-2 text-[13px] font-medium text-white shadow-card transition-all hover:bg-ai-600 hover:shadow-hover disabled:opacity-40"
-            >
-              <RefreshCw size={12} />
-              开始复习
-            </button>
-          </div>
-          <div className="max-h-72 divide-y divide-line overflow-y-auto">
+              </div>
+            }
+          />
+          <RowList className="mt-3 max-h-80 overflow-y-auto">
             {vocabList.slice(0, 50).map((w) => (
               <div
                 key={w.id}
-                className="group flex items-center gap-3 rounded-r-md px-2.5 py-2.5 transition-colors hover:bg-subtle first:pt-0 last:pb-0"
+                className="group flex items-center gap-3 px-2 py-2.5 transition-colors hover:bg-subtle"
               >
                 <button
                   onClick={() => toggleStar(w.id)}
@@ -356,13 +409,13 @@ export default function VocabTab() {
                 >
                   <Star size={13} fill={w.starred ? 'currentColor' : 'none'} />
                 </button>
-                <span className="w-24 shrink-0 truncate text-[14px] font-medium text-ink-900">{w.word}</span>
-                <span className="flex-1 truncate text-[13px] text-ink-400">{w.meaning}</span>
+                <span className="w-24 shrink-0 truncate text-md font-medium text-ink-900">{w.word}</span>
+                <span className="flex-1 truncate text-body text-ink-400">{w.meaning}</span>
                 <div className="flex shrink-0 items-center gap-2">
-                  <span className="rounded-r-pill bg-subtle px-1.5 py-0.5 text-[10px] text-ink-400">
-                    {w.difficulty === 'easy' ? '基础' : w.difficulty === 'hard' ? '高级' : '中级'}
+                  <span className="rounded-full bg-subtle px-1.5 py-0.5 text-2xs text-ink-400">
+                    {DIFF_LABELS[w.difficulty]}
                   </span>
-                  <div className="flex gap-0.5">
+                  <div className="flex gap-0.5" title={`掌握度 ${w.mastery}/5`}>
                     {Array.from({ length: 5 }).map((_, i) => (
                       <span
                         key={i}
@@ -373,9 +426,9 @@ export default function VocabTab() {
                 </div>
               </div>
             ))}
-          </div>
-        </motion.div>
+          </RowList>
+        </FeatureCard>
       )}
-    </motion.div>
+    </>
   )
 }

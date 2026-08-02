@@ -33,10 +33,10 @@ export function ChartTooltip({
 }) {
   if (!active) return null
   return (
-    <div className="rounded-r-md border border-line bg-surface px-3 py-2 shadow-pop">
-      {label && <div className="mb-1 text-[12px] font-medium text-ink-900">{label}</div>}
+    <div className="rounded-md border border-line bg-surface px-3 py-2 shadow-pop">
+      {label && <div className="mb-1 text-sm font-medium text-ink-900">{label}</div>}
       {lines.map((l) => (
-        <div key={l.name} className="flex items-center gap-1.5 text-[12px] leading-[18px] text-ink-500">
+        <div key={l.name} className="flex items-center gap-1.5 text-sm leading-[18px] text-ink-500">
           {l.color && <span className="h-2 w-2 rounded-full" style={{ background: l.color }} />}
           <span>{l.name}</span>
           <span className="tnum ml-auto pl-3 font-medium text-ink-900">{l.value}</span>

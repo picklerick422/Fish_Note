@@ -20,9 +20,9 @@ const FILLS: Record<NonNullable<ProgressBarProps['variant']>, string> = {
 export default function ProgressBar({ value, max = 100, variant = 'brand', delay = 0, className }: ProgressBarProps) {
   const pct = Math.min(Math.max((value / max) * 100, 0), 100)
   return (
-    <div className={cn('h-2 w-full overflow-hidden rounded-r-pill bg-subtle dark:bg-line', className)}>
+    <div className={cn('h-2 w-full overflow-hidden rounded-full bg-subtle dark:bg-line', className)}>
       <motion.div
-        className="h-full rounded-r-pill"
+        className="h-full rounded-full"
         style={{ background: FILLS[variant] }}
         initial={{ width: 0 }}
         animate={{ width: `${pct}%` }}

@@ -23,7 +23,7 @@ export default function ThinkingAccordion({ steps, done = false, elapsed, defaul
   const elapsedText = elapsed ?? (totalMs > 0 ? `${(totalMs / 1000).toFixed(1)}s` : '')
 
   return (
-    <div className={cn('rounded-r-md border border-ai-500/15 bg-ai-50', className)}>
+    <div className={cn('rounded-md border border-ai-500/15 bg-ai-50', className)}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -36,7 +36,7 @@ export default function ThinkingAccordion({ steps, done = false, elapsed, defaul
         ) : (
           <Sparkles size={16} className="animate-spin text-ai-500 [animation-duration:1.2s]" />
         )}
-        <span className="text-[13px] font-medium text-ai-600">
+        <span className="text-body font-medium text-ai-600">
           深度思考{elapsedText && done ? `（耗时 ${elapsedText}）` : done ? '' : '中…'}
         </span>
         <ChevronDown
@@ -69,10 +69,10 @@ export default function ThinkingAccordion({ steps, done = false, elapsed, defaul
                       <Icon size={12} className="text-ai-500" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className="text-[13px] font-medium text-ink-700">{step.label}</div>
-                      {step.detail && <div className="mt-0.5 text-[12px] leading-[18px] text-ink-500">{step.detail}</div>}
+                      <div className="text-body font-medium text-ink-700">{step.label}</div>
+                      {step.detail && <div className="mt-0.5 text-sm leading-[18px] text-ink-500">{step.detail}</div>}
                     </div>
-                    <span className="shrink-0 rounded-r-pill bg-surface px-1.5 py-0.5 font-mono text-[11px] text-ink-400">
+                    <span className="shrink-0 rounded-full bg-surface px-1.5 py-0.5 font-mono text-xs text-ink-400">
                       {(step.durationMs / 1000).toFixed(1)}s
                     </span>
                   </motion.div>

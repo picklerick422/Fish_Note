@@ -8,6 +8,7 @@ import MarkdownRenderer from '@/components/shared/MarkdownRenderer'
 import Tag from '@/components/shared/Tag'
 import { Button } from '@/components/ui/button'
 import { useNoteById } from '@/store/useNotesStore'
+import { useFocusTrap } from '@/hooks/useFocusTrap'
 import { wordCount } from '@/lib/date'
 
 interface SourceDrawerProps {
@@ -20,6 +21,8 @@ interface SourceDrawerProps {
 export default function SourceDrawer({ noteId, onClose }: SourceDrawerProps) {
   const navigate = useNavigate()
   const note = useNoteById(noteId ?? undefined)
+  // 焦点陷阱：Tab 循环不逃逸，关闭后焦点还给触发元素
+  const drawerRef = useFocusTrap<HTMLElement>(noteId !== null)
 
   // Esc 关闭
   useEffect(() => {
@@ -30,6 +33,14 @@ export default function SourceDrawer({ noteId, onClose }: SourceDrawerProps) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [noteId, onClose])
+
+  // 打开时锁定背景滚动，避免遮罩下页面继续滚动
+  useEffect(() => {
+    if (!noteId) return
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.body.style.overflow = prev }
+  }, [noteId])
 
   return createPortal(
     <AnimatePresence>
@@ -42,16 +53,18 @@ export default function SourceDrawer({ noteId, onClose }: SourceDrawerProps) {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
             onClick={onClose}
-            className="fixed inset-0 z-[70] bg-[rgba(23,26,23,.32)]"
+            className="fixed inset-0 z-[70]" style={{ background: 'var(--overlay)' }}
           />
           <motion.aside
             key="panel"
+            ref={drawerRef}
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
             className="fixed inset-y-0 right-0 z-[80] flex w-[420px] max-w-[92vw] flex-col border-l border-line bg-surface shadow-pop"
             role="dialog"
+            aria-modal="true"
             aria-label="便签溯源"
           >
             {note ? (
@@ -60,21 +73,21 @@ export default function SourceDrawer({ noteId, onClose }: SourceDrawerProps) {
                 <div className="border-b border-line px-5 pb-4 pt-5">
                   <div className="flex items-center gap-2">
                     <Tag type={note.kind} />
-                    <span className="text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">
+                    <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">
                       {format(new Date(note.createdAt), 'yyyy年M月d日')} · {wordCount(note.contentMarkdown)} 字
                     </span>
                     <button
                       type="button"
                       onClick={onClose}
                       aria-label="关闭"
-                      className="ml-auto flex h-7 w-7 items-center justify-center rounded-r-sm text-ink-400 transition-colors duration-150 hover:bg-subtle hover:text-ink-900"
+                      className="ml-auto flex h-7 w-7 items-center justify-center rounded-sm text-ink-400 transition-colors duration-150 hover:bg-subtle hover:text-ink-900"
                     >
                       <X size={16} />
                     </button>
                   </div>
-                  <h2 className="mt-2.5 text-[18px] font-bold leading-[26px] text-ink-900">{note.title}</h2>
+                  <h2 className="mt-2.5 text-2xl font-bold leading-[26px] text-ink-900">{note.title}</h2>
                   <Button
-                    className="mt-3 h-9 rounded-r-sm"
+                    className="mt-3 h-9 rounded-sm"
                     onClick={() => {
                       onClose()
                       navigate(`/notes?open=${note.id}`)
@@ -92,7 +105,7 @@ export default function SourceDrawer({ noteId, onClose }: SourceDrawerProps) {
                       {note.tags.map((t) => (
                         <span
                           key={t}
-                          className="inline-flex h-6 items-center rounded-r-pill bg-subtle px-2.5 text-[12px] font-medium text-ink-500"
+                          className="inline-flex h-6 items-center rounded-full bg-subtle px-2.5 text-sm font-medium text-ink-500"
                         >
                           #{t}
                         </span>
@@ -103,8 +116,8 @@ export default function SourceDrawer({ noteId, onClose }: SourceDrawerProps) {
               </>
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-3 px-8 text-center">
-                <p className="text-[14px] font-medium text-ink-500">该便签已被删除或移动</p>
-                <Button variant="outline" className="rounded-r-sm" onClick={onClose}>
+                <p className="text-md font-medium text-ink-500">该便签已被删除或移动</p>
+                <Button variant="outline" className="rounded-sm" onClick={onClose}>
                   关闭
                 </Button>
               </div>

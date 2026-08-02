@@ -4,7 +4,7 @@
  * 所有方法返回完整文本的 Promise；流式输出通过 opts.onToken 回调逐段推送。
  */
 import type {
-  Note, NoteSource, PlanScenario, PlanTimeRange, ReportType, ThinkingStep,
+  Note, NoteSource, PlanItem, PlanScenario, PlanTimeRange, ReportType, ThinkingStep,
   CorrectWritingInput, CorrectWritingResult,
   GenerateVocabInput, VocabItem,
   GenerateStudyPlanInput, StudyPlanGroup,
@@ -51,6 +51,27 @@ export interface AskResult {
   thinkingSteps: ThinkingStep[]
 }
 
+/** 今日计划单条 AI 完善输入（多轮对话） */
+export interface RefinePlanItemInput {
+  /** 被选中的计划条目 */
+  item: PlanItem
+  /** 今日计划全量条目（供 AI 参考上下文） */
+  context: PlanItem[]
+  /** 本轮用户指令 */
+  instruction: string
+  /** 前序对话历史（不含本轮指令；首轮为空数组） */
+  history: AIChatMessage[]
+  /** 本轮是否启用联网搜索（鸿蒙壳内可用，浏览器 preview 会报错） */
+  search?: boolean
+}
+
+export interface RefinePlanItemResult {
+  /** AI 的文字说明（展示在对话气泡中） */
+  reply: string
+  /** 修改后的条目（1~N 条，替换原条目） */
+  planItems: PlanItem[]
+}
+
 export interface AIProvider {
   readonly name: 'mock' | 'openai'
 
@@ -83,6 +104,9 @@ export interface AIProvider {
 
   /** IELTS 学习计划生成：根据当前/目标分数和备考时间生成阶段性计划 */
   generateStudyPlan(input: GenerateStudyPlanInput, opts?: StreamOptions): Promise<StudyPlanGroup[]>
+
+  /** 今日计划单条 AI 完善：多轮对话修改/拆分单条计划 */
+  refinePlanItem(input: RefinePlanItemInput, opts?: StreamOptions): Promise<RefinePlanItemResult>
 }
 
 /** 判断错误是否为用户主动取消 */

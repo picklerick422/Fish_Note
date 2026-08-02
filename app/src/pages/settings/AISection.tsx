@@ -29,14 +29,14 @@ type TestState =
   | { status: 'fail'; message: string }
 
 const inputCls =
-  'h-[38px] w-full rounded-r-sm border border-line-strong bg-surface px-3 text-[13px] text-ink-700 outline-none transition-colors placeholder:text-ink-300 focus:border-ai-500 focus:ring-[3px] focus:ring-ai-100'
+  'h-[38px] w-full rounded-sm border border-line-strong bg-surface px-3 text-body text-ink-700 outline-none transition-colors placeholder:text-ink-300 focus:border-ai-500 focus:ring-[3px] focus:ring-ai-100'
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-[13px] font-medium text-ink-700">{label}</span>
+      <span className="mb-1.5 block text-body font-medium text-ink-700">{label}</span>
       {children}
-      {hint && <span className="mt-1.5 block text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">{hint}</span>}
+      {hint && <span className="mt-1.5 block text-sm leading-[18px] tracking-[0.02em] text-ink-400">{hint}</span>}
     </label>
   )
 }
@@ -215,12 +215,12 @@ export default function AISection() {
                 type="button"
                 onClick={() => patch({ provider: e.key })}
                 className={cn(
-                  'relative rounded-r-md border-2 p-4 text-left transition-all duration-200',
+                  'relative rounded-md border-2 p-4 text-left transition-all duration-200',
                   selected ? 'border-ai-500 bg-ai-50 shadow-ai' : 'border-line bg-surface hover:border-line-strong',
                 )}
               >
                 <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 text-[14px] font-semibold text-ink-900">
+                  <span className="flex items-center gap-1.5 text-md font-semibold text-ink-900">
                     <Sparkles size={15} className={selected ? 'text-ai-500' : 'text-ink-300'} />
                     {e.title}
                   </span>
@@ -235,9 +235,9 @@ export default function AISection() {
                     </motion.span>
                   )}
                 </div>
-                <p className="mt-1.5 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">{e.desc}</p>
+                <p className="mt-1.5 text-sm leading-[18px] tracking-[0.02em] text-ink-400">{e.desc}</p>
                 {enabled && (
-                  <span className="mt-2 inline-flex items-center gap-1 text-[12px] font-medium text-brand-600">
+                  <span className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-brand-600">
                     <span className="h-1.5 w-1.5 rounded-full bg-brand-500" />
                     已启用
                   </span>
@@ -283,7 +283,7 @@ export default function AISection() {
                       type="button"
                       aria-label={showKey ? '隐藏 API Key' : '显示 API Key'}
                       onClick={() => setShowKey((v) => !v)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-r-sm p-1.5 text-ink-400 transition-colors hover:bg-subtle hover:text-ink-700"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-sm p-1.5 text-ink-400 transition-colors hover:bg-subtle hover:text-ink-700"
                     >
                       {showKey ? <EyeOff size={15} /> : <Eye size={15} />}
                     </button>
@@ -300,10 +300,10 @@ export default function AISection() {
                         className="relative flex-1"
                       >
                         <Select value={draft.model} onValueChange={(v) => patch({ model: v })}>
-                          <SelectTrigger className="h-[38px] w-full rounded-r-sm border-line-strong bg-surface text-[13px] text-ink-700 font-mono">
+                          <SelectTrigger className="h-[38px] w-full rounded-sm border-line-strong bg-surface text-body text-ink-700 font-mono">
                             <SelectValue />
                           </SelectTrigger>
-                          <SelectContent className="z-50 max-h-[280px] min-w-[200px] rounded-r-md border-line bg-surface text-[13px] shadow-pop">
+                          <SelectContent className="z-50 max-h-[280px] min-w-[200px] rounded-md border-line bg-surface text-body shadow-pop">
                             {models.map((m) => (
                               <SelectItem key={m} value={m} className="font-mono cursor-pointer">
                                 {m}
@@ -329,11 +329,11 @@ export default function AISection() {
                 </Field>
 
                 {/* 高级（折叠面板） */}
-                <div className="rounded-r-md border border-line">
+                <div className="rounded-md border border-line">
                   <button
                     type="button"
                     onClick={() => setAdvancedOpen((v) => !v)}
-                    className="flex w-full items-center justify-between px-4 py-3 text-[13px] font-medium text-ink-700 transition-colors hover:bg-subtle"
+                    className="flex w-full items-center justify-between px-4 py-3 text-body font-medium text-ink-700 transition-colors hover:bg-subtle"
                   >
                     高级参数
                     <motion.span animate={{ rotate: advancedOpen ? 180 : 0 }} transition={{ duration: 0.2 }}>
@@ -351,11 +351,12 @@ export default function AISection() {
                       >
                         <div className="flex flex-col gap-5 border-t border-line px-4 py-5">
                           <div>
-                            <div className="mb-2 flex items-center justify-between text-[13px]">
+                            <div className="mb-2 flex items-center justify-between text-body">
                               <span className="font-medium text-ink-700">温度</span>
                               <span className="tnum font-mono text-ink-900">{draft.temperature.toFixed(1)}</span>
                             </div>
                             <Slider
+                              aria-label="温度"
                               value={[draft.temperature]}
                               min={0}
                               max={1}
@@ -405,7 +406,7 @@ export default function AISection() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.24 }}
               className={cn(
-                'mt-4 flex items-center gap-2 rounded-r-sm px-3.5 py-2.5 text-[13px] font-medium',
+                'mt-4 flex items-center gap-2 rounded-sm px-3.5 py-2.5 text-body font-medium',
                 test.status === 'ok' ? 'bg-brand-50 text-brand-700' : 'bg-red-soft text-red',
               )}
             >
@@ -421,7 +422,7 @@ export default function AISection() {
         <div className="mt-5 flex items-center gap-2 border-t border-line pt-4">
           <GhostButton onClick={resetDefaults}>恢复默认</GhostButton>
           <span className="flex-1" />
-          {dirty && <span className="mr-1 flex items-center gap-1.5 text-[12px] text-amber">● 未保存</span>}
+          {dirty && <span className="mr-1 flex items-center gap-1.5 text-sm text-amber">● 未保存</span>}
           <SecondaryButton onClick={runTest} disabled={test.status === 'loading'}>
             {test.status === 'loading' && <Loader2 size={14} className="animate-spin" />}
             测试连接
@@ -439,7 +440,7 @@ export default function AISection() {
       >
         <div className="flex flex-col gap-4">
           <div>
-            <label className="mb-1.5 block text-[13px] font-medium text-ink-700">
+            <label className="mb-1.5 block text-body font-medium text-ink-700">
               追加指令（拼接在默认 Prompt 末尾）
             </label>
             <textarea
@@ -452,18 +453,18 @@ export default function AISection() {
               }
               placeholder="例如：请用英文输出 / 使用更加幽默的语气 / 专注于技术细节"
               rows={3}
-              className="w-full resize-y rounded-r-sm border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-700 outline-none transition-colors placeholder:text-ink-300 focus:border-ai-500 focus:ring-[3px] focus:ring-ai-100"
+              className="w-full resize-y rounded-sm border border-line-strong bg-surface px-3 py-2 text-body text-ink-700 outline-none transition-colors placeholder:text-ink-300 focus:border-ai-500 focus:ring-[3px] focus:ring-ai-100"
             />
           </div>
 
-          <details className="group rounded-r-md border border-line">
-            <summary className="flex cursor-pointer items-center justify-between px-4 py-3 text-[13px] font-medium text-ink-700 transition-colors hover:bg-subtle">
+          <details className="group rounded-md border border-line">
+            <summary className="flex cursor-pointer items-center justify-between px-4 py-3 text-body font-medium text-ink-700 transition-colors hover:bg-subtle">
               完整覆盖默认 Prompt（高级）
               <ChevronDown size={15} className="text-ink-400 transition-transform group-open:rotate-180" />
             </summary>
             <div className="flex flex-col gap-4 border-t border-line px-4 py-4">
               <div>
-                <label className="mb-1.5 block text-[12px] font-medium text-ink-600">
+                <label className="mb-1.5 block text-sm font-medium text-ink-700">
                   简洁版 Prompt（留空则使用默认）
                 </label>
                 <textarea
@@ -476,11 +477,11 @@ export default function AISection() {
                   }
                   placeholder="自定义简洁版 System Prompt…"
                   rows={4}
-                  className="w-full resize-y rounded-r-sm border border-line-strong bg-surface px-3 py-2 text-[12px] font-mono text-ink-700 outline-none transition-colors placeholder:text-ink-300 focus:border-ai-500 focus:ring-[3px] focus:ring-ai-100"
+                  className="w-full resize-y rounded-sm border border-line-strong bg-surface px-3 py-2 text-sm font-mono text-ink-700 outline-none transition-colors placeholder:text-ink-300 focus:border-ai-500 focus:ring-[3px] focus:ring-ai-100"
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-[12px] font-medium text-ink-600">
+                <label className="mb-1.5 block text-sm font-medium text-ink-700">
                   详细版 Prompt（留空则使用默认）
                 </label>
                 <textarea
@@ -493,7 +494,7 @@ export default function AISection() {
                   }
                   placeholder="自定义详细版 System Prompt…"
                   rows={4}
-                  className="w-full resize-y rounded-r-sm border border-line-strong bg-surface px-3 py-2 text-[12px] font-mono text-ink-700 outline-none transition-colors placeholder:text-ink-300 focus:border-ai-500 focus:ring-[3px] focus:ring-ai-100"
+                  className="w-full resize-y rounded-sm border border-line-strong bg-surface px-3 py-2 text-sm font-mono text-ink-700 outline-none transition-colors placeholder:text-ink-300 focus:border-ai-500 focus:ring-[3px] focus:ring-ai-100"
                 />
               </div>
             </div>
@@ -504,12 +505,12 @@ export default function AISection() {
       {/* 卡片 E · 用量说明 */}
       <SettingCard>
         <div className="flex items-center justify-between gap-3">
-          <p className="text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">
+          <p className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">
             Token 用量与成本估算显示在「统计」页面，切换时间范围可查看分时段用量。
           </p>
           <Link
             to="/stats"
-            className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-ai-600 transition-colors hover:text-ai-500"
+            className="inline-flex shrink-0 items-center gap-1 text-body font-medium text-ai-600 transition-colors hover:text-ai-500"
           >
             去查看 <ArrowRight size={13} />
           </Link>

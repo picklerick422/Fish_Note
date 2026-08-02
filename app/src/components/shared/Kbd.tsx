@@ -7,7 +7,7 @@ export default function Kbd({ children, className }: { children: ReactNode; clas
     <kbd
       className={cn(
         'inline-flex h-[22px] items-center rounded-md border border-line-strong border-b-2 bg-subtle px-1.5',
-        'font-mono text-[12px] leading-none text-ink-500',
+        'font-mono text-sm leading-none text-ink-500',
         className,
       )}
     >

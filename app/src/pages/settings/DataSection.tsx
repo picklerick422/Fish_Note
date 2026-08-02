@@ -175,12 +175,20 @@ export default function DataSection() {
   const confirmImport = () => {
     if (!importData) return
     const d = importData.data
-    localStorage.setItem(LS_KEYS.notes, JSON.stringify({ state: { notes: d.notes, notebooks: d.notebooks ?? [] }, version: 1 }))
-    localStorage.setItem(LS_KEYS.reports, JSON.stringify({ state: { reports: d.reports ?? [] }, version: 1 }))
-    localStorage.setItem(LS_KEYS.chat, JSON.stringify({ state: { messages: d.messages ?? [] }, version: 1 }))
-    if (d.stats) localStorage.setItem(LS_KEYS.stats, JSON.stringify({ state: d.stats, version: 1 }))
-    if (d.settings) localStorage.setItem(LS_KEYS.settings, JSON.stringify({ state: d.settings, version: 1 }))
-    if (d.localPrefs) localStorage.setItem('sg-local-prefs', JSON.stringify(d.localPrefs))
+    try {
+      localStorage.setItem(LS_KEYS.notes, JSON.stringify({ state: { notes: d.notes, notebooks: d.notebooks ?? [] }, version: 1 }))
+      localStorage.setItem(LS_KEYS.reports, JSON.stringify({ state: { reports: d.reports ?? [] }, version: 1 }))
+      localStorage.setItem(LS_KEYS.chat, JSON.stringify({ state: { messages: d.messages ?? [] }, version: 1 }))
+      if (d.stats) localStorage.setItem(LS_KEYS.stats, JSON.stringify({ state: d.stats, version: 1 }))
+      if (d.settings) localStorage.setItem(LS_KEYS.settings, JSON.stringify({ state: d.settings, version: 1 }))
+      if (d.localPrefs) localStorage.setItem('sg-local-prefs', JSON.stringify(d.localPrefs))
+    } catch (err) {
+      // 备份过大 / 存储配额满：中止导入并提示，避免静默丢数据
+      const isQuota = err instanceof DOMException && (err.name === 'QuotaExceededError' || err.code === 22)
+      setImportError(isQuota ? '存储空间不足，无法导入全部数据。请先清理回收站或导出更小范围的备份。' : '导入写入失败，请重试')
+      notify.error('导入失败，未写入任何数据')
+      return
+    }
     setImportOpen(false)
     notify.success(`已导入 ${d.notes.length} 条便签`)
     setTimeout(() => location.reload(), 800)
@@ -202,7 +210,7 @@ export default function DataSection() {
   }
 
   const inputCls =
-    'h-[38px] w-full rounded-r-sm border border-line-strong bg-surface px-3 text-[13px] text-ink-700 outline-none transition-colors focus:border-red focus:ring-[3px] focus:ring-red-soft'
+    'h-[38px] w-full rounded-sm border border-line-strong bg-surface px-3 text-body text-ink-700 outline-none transition-colors focus:border-red focus:ring-[3px] focus:ring-red-soft'
 
   return (
     <div className="flex flex-col gap-5">
@@ -216,7 +224,7 @@ export default function DataSection() {
           </>
         }
       >
-        <div className="flex h-3 w-full overflow-hidden rounded-r-pill bg-subtle">
+        <div className="flex h-3 w-full overflow-hidden rounded-full bg-subtle">
           {storage.parts.map((p) => (
             <motion.span
               key={p.key}
@@ -231,33 +239,33 @@ export default function DataSection() {
         </div>
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5">
           {storage.parts.map((p) => (
-            <span key={p.key} className="flex items-center gap-1.5 text-[12px] leading-[18px] tracking-[0.02em] text-ink-500">
+            <span key={p.key} className="flex items-center gap-1.5 text-sm leading-[18px] tracking-[0.02em] text-ink-500">
               <span className="h-2 w-2 rounded-full" style={{ background: over80 ? 'var(--amber)' : p.color }} />
               {p.label} <span className="tnum text-ink-400">{formatBytes(p.bytes)}</span>
             </span>
           ))}
-          <span className="tnum ml-auto text-[12px] text-ink-400">{storage.pct.toFixed(1)}%</span>
+          <span className="tnum ml-auto text-sm text-ink-400">{storage.pct.toFixed(1)}%</span>
         </div>
       </SettingCard>
 
       {/* 卡片 B · 备份与迁移 */}
       <SettingCard title="备份与迁移" caption="数据完全属于你自己：导出、迁移、恢复都在本地完成">
         <div className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-r-md border border-line p-4">
+          <div className="rounded-md border border-line p-4">
             <SecondaryButton onClick={exportJSON} className="w-full">
               <Download size={15} /> 导出 JSON
             </SecondaryButton>
-            <p className="mt-2 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">完整数据（便签 / 报告 / 对话 / 统计 / 设置）</p>
+            <p className="mt-2 text-sm leading-[18px] tracking-[0.02em] text-ink-400">完整数据（便签 / 报告 / 对话 / 统计 / 设置）</p>
           </div>
-          <div className="rounded-r-md border border-line p-4">
+          <div className="rounded-md border border-line p-4">
             <SecondaryButton onClick={() => void exportMarkdown()} className="w-full">
               <FileDown size={15} /> 导出 Markdown
             </SecondaryButton>
-            <p className="mt-2 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">全部便签打包 .zip，按分类分文件夹</p>
+            <p className="mt-2 text-sm leading-[18px] tracking-[0.02em] text-ink-400">全部便签打包 .zip，按分类分文件夹</p>
           </div>
           <div
             className={cn(
-              'rounded-r-md border border-dashed p-4 transition-colors',
+              'rounded-md border border-dashed p-4 transition-colors',
               dragOver ? 'border-brand-500 bg-brand-50' : 'border-line-strong',
             )}
             onDragOver={(e) => {
@@ -270,7 +278,7 @@ export default function DataSection() {
             <SecondaryButton onClick={() => fileRef.current?.click()} className="w-full">
               <Upload size={15} /> 导入数据
             </SecondaryButton>
-            <p className="mt-2 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">拖拽备份 JSON 到此处，或点击选择文件</p>
+            <p className="mt-2 text-sm leading-[18px] tracking-[0.02em] text-ink-400">拖拽备份 JSON 到此处，或点击选择文件</p>
             <input
               ref={fileRef}
               type="file"
@@ -291,7 +299,7 @@ export default function DataSection() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.24 }}
-              className="mt-3 flex items-center gap-2 rounded-r-sm bg-red-soft px-3.5 py-2.5 text-[13px] font-medium text-red"
+              className="mt-3 flex items-center gap-2 rounded-sm bg-red-soft px-3.5 py-2.5 text-body font-medium text-red"
             >
               <AlertTriangle size={15} /> {importError}
             </motion.div>
@@ -325,9 +333,9 @@ export default function DataSection() {
       {/* 卡片 D · 危险区 */}
       <SettingCard danger title="危险区" caption="此操作不可撤销，建议先导出备份">
         <div className="flex items-center justify-between gap-4">
-          <div className="text-[14px] font-medium text-ink-900">
+          <div className="text-md font-medium text-ink-900">
             清空全部数据
-            <p className="mt-0.5 text-[12px] font-normal leading-[18px] tracking-[0.02em] text-ink-400">
+            <p className="mt-0.5 text-sm font-normal leading-[18px] tracking-[0.02em] text-ink-400">
               删除所有便签、报告、对话与统计数据（保留外观与 AI 设置）
             </p>
           </div>
@@ -339,17 +347,19 @@ export default function DataSection() {
 
       {/* 导入二次确认 */}
       <SgModal open={importOpen} onClose={() => setImportOpen(false)}>
-        <h3 className="text-[16px] font-semibold text-ink-900">导入备份</h3>
-        <p className="mt-2 text-[13px] leading-5 text-ink-500">
+        <h3 className="text-xl font-semibold text-ink-900">导入备份</h3>
+        <p className="mt-2 text-body leading-5 text-ink-500">
           将覆盖当前全部本地数据，确认导入吗？
         </p>
         {importData && (
-          <div className="mt-3 rounded-r-md bg-subtle px-4 py-3 text-[13px] text-ink-700">
+          <div className="mt-3 rounded-md bg-subtle px-4 py-3 text-body text-ink-700">
             便签 <span className="tnum font-semibold">{importData.data.notes.length}</span> · 报告{' '}
             <span className="tnum font-semibold">{importData.data.reports?.length ?? 0}</span> · 对话{' '}
             <span className="tnum font-semibold">{importData.data.messages?.length ?? 0}</span>
-            <span className="mt-1 block text-[12px] text-ink-400">
-              导出于 {format(new Date(importData.exportedAt), 'yyyy-MM-dd HH:mm')}
+            <span className="mt-1 block text-sm text-ink-400">
+              {importData.exportedAt && !Number.isNaN(new Date(importData.exportedAt).getTime())
+                ? `导出于 ${format(new Date(importData.exportedAt), 'yyyy-MM-dd HH:mm')}`
+                : '导出时间未知'}
             </span>
           </div>
         )}
@@ -363,8 +373,8 @@ export default function DataSection() {
 
       {/* 清空回收站二次确认 */}
       <SgModal open={trashConfirm} onClose={() => setTrashConfirm(false)} width={400}>
-        <h3 className="text-[16px] font-semibold text-ink-900">清空回收站</h3>
-        <p className="mt-2 text-[13px] leading-5 text-ink-500">
+        <h3 className="text-xl font-semibold text-ink-900">清空回收站</h3>
+        <p className="mt-2 text-body leading-5 text-ink-500">
           将彻底删除回收站内的 {deletedCount} 条便签，无法恢复。
         </p>
         <div className="mt-5 flex justify-end gap-2">
@@ -377,12 +387,12 @@ export default function DataSection() {
 
       {/* 危险区确认 Modal */}
       <SgModal open={resetOpen} onClose={() => !resetting && setResetOpen(false)}>
-        <h3 className="flex items-center gap-2 text-[16px] font-semibold text-red">
+        <h3 className="flex items-center gap-2 text-xl font-semibold text-red">
           <AlertTriangle size={17} /> 清空全部数据
         </h3>
-        <p className="mt-2 text-[13px] leading-5 text-ink-500">
+        <p className="mt-2 text-body leading-5 text-ink-500">
           所有便签、报告、对话与统计数据将被删除，此操作不可撤销。请输入
-          <span className="mx-1 rounded-sm bg-red-soft px-1.5 py-0.5 font-mono text-[12px] font-semibold text-red">确认清空</span>
+          <span className="mx-1 rounded-sm bg-red-soft px-1.5 py-0.5 font-mono text-sm font-semibold text-red">确认清空</span>
           以解锁操作。
         </p>
         <input
@@ -393,9 +403,9 @@ export default function DataSection() {
           className={cn(inputCls, 'mt-4')}
         />
         {resetting && (
-          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-r-pill bg-subtle">
+          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-subtle">
             <motion.div
-              className="h-full rounded-r-pill bg-red"
+              className="h-full rounded-full bg-red"
               initial={{ width: 0 }}
               animate={{ width: '100%' }}
               transition={{ duration: 0.6, ease: 'easeInOut' }}
@@ -412,7 +422,7 @@ export default function DataSection() {
             disabled={resetText !== '确认清空' || resetting}
             onClick={doReset}
             className={cn(
-              'inline-flex h-9 items-center rounded-r-sm px-4 text-[14px] font-medium transition-colors duration-150',
+              'inline-flex h-9 items-center rounded-sm px-4 text-md font-medium transition-colors duration-150',
               resetText === '确认清空' ? 'bg-red text-white hover:bg-red/90' : 'cursor-not-allowed bg-subtle text-ink-300',
             )}
           >

@@ -25,10 +25,6 @@ interface IELTSState {
   studyPlans: StudyPlanGroup[]
   setStudyPlans: (plans: StudyPlanGroup[]) => void
 
-  /** 当前 Tab（向后兼容） */
-  activeTab: string
-  setActiveTab: (tab: string) => void
-
   /** 导航视图：hub（功能卡片）/ feature（子页面） */
   ieltsView: 'hub' | 'feature'
   setIELTSView: (view: 'hub' | 'feature') => void
@@ -59,9 +55,6 @@ export const useIELTSStore = create<IELTSState>()(
 
       studyPlans: [],
       setStudyPlans: (plans) => set({ studyPlans: plans }),
-
-      activeTab: 'chat',
-      setActiveTab: (tab) => set({ activeTab: tab }),
 
       ieltsView: 'hub',
       setIELTSView: (view) => set({ ieltsView: view }),

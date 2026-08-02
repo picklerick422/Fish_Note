@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
 import { format, isToday, parseISO } from 'date-fns'
-import { Plus, Search, Sparkles } from 'lucide-react'
+import { List, Plus, Search, Sparkles, X } from 'lucide-react'
 import { usePageHeader } from '@/components/Layout'
 import Kbd from '@/components/shared/Kbd'
 import { Button } from '@/components/ui/button'
@@ -47,6 +47,7 @@ export default function Notes() {
   const [view, setView] = useState<ListView>('list')
   const [selectedId, setSelectedId] = useState<string | undefined>()
   const [focusMode, setFocusMode] = useState(false)
+  const [listOpen, setListOpen] = useState(false) // 移动端（<lg）列表抽屉
   const [listWidth, setListWidth] = useState(300)
   const [flashId, setFlashId] = useState<string | undefined>()
   const [dateFilter, setDateFilter] = useState<string | null>(null)
@@ -113,24 +114,33 @@ export default function Notes() {
       subtitle: '随手记录，AI 整理',
       actions: (
         <>
+          {/* 移动端（<lg）：从抽屉打开便签列表；宽屏下隐藏 */}
+          <button
+            type="button"
+            onClick={() => setListOpen(true)}
+            className="flex h-7 items-center gap-1.5 rounded-sm px-3 text-sm font-medium text-ink-500 transition-colors hover:bg-subtle lg:hidden"
+          >
+            <List size={15} />
+            列表
+          </button>
           <button
             type="button"
             onClick={togglePalette}
-            className="flex h-7 w-[200px] items-center gap-2 rounded-r-sm border border-line bg-surface px-3 text-[12px] text-ink-400 shadow-card transition-colors hover:border-line-strong"
+            className="hidden h-7 w-[200px] items-center gap-2 rounded-sm border border-line bg-surface px-3 text-sm text-ink-400 shadow-card transition-colors hover:border-line-strong sm:flex"
           >
             <Search size={14} />
             <span className="flex-1 text-left">搜索便签…</span>
-            <Kbd className="h-5 text-[11px]">⌘K</Kbd>
+            <Kbd className="h-5 text-xs">⌘K</Kbd>
           </button>
           <button
             type="button"
             onClick={() => navigate('/settings#ai')}
-            className="flex h-7 items-center gap-1.5 rounded-r-sm px-3 text-[12px] font-medium text-ai-500 transition-colors hover:bg-ai-50"
+            className="flex h-7 items-center gap-1.5 rounded-sm px-3 text-sm font-medium text-ai-500 transition-colors hover:bg-ai-50"
           >
             <Sparkles size={14} />
             AI 设置
           </button>
-          <Button onClick={() => createNote()} size="sm" className="h-7 rounded-r-sm">
+          <Button onClick={() => createNote()} size="sm" className="h-7 rounded-sm">
             <Plus size={15} />
             新建便签
           </Button>
@@ -203,21 +213,32 @@ export default function Notes() {
     setSel(k === 'all' ? { t: 'quick', k: 'all' } : { t: 'kind', k })
 
   /* ---------------- 渲染 ---------------- */
+  // 三栏全高：反向抵消 Layout <main> 的 --gutter-x / --gutter-y。
+  // 原先硬编码 -mx-8 / w-+64px / 100dvh-72px，与实际的 2vw / 2vh /
+  // var(--system-btn-height) 不匹配，宽窗口留白、窄窗口溢出。
   return (
-    <div className="-mx-8 -mb-8 flex h-[calc(100dvh-72px)] w-[calc(100%+64px)] bg-surface">
-      {/* 一、笔记本导航 */}
+    <div
+      className="flex bg-surface"
+      style={{
+        marginInline: 'calc(var(--gutter-x) * -1)',
+        marginBottom: 'calc(var(--gutter-y) * -1)',
+        width: 'calc(100% + var(--gutter-x) * 2)',
+        height: 'calc(100dvh - var(--system-btn-height, 44px) - var(--gutter-y))',
+      }}
+    >
+      {/* 一、笔记本导航（<lg 隐藏，改由移动端抽屉承载） */}
       <AnimatePresence>
         {!focusMode && (
-          <motion.div {...colIn(0)} exit={{ x: -16, opacity: 0, transition: { duration: 0.2 } }} className="h-full shrink-0">
+          <motion.div {...colIn(0)} exit={{ x: -16, opacity: 0, transition: { duration: 0.2 } }} className="hidden h-full shrink-0 lg:block">
             <NotebookNav sel={sel} onSelect={setSel} notebooks={notebooks} counts={counts} />
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* 二、便签列表 */}
+      {/* 二、便签列表（<lg 隐藏，改由移动端抽屉承载） */}
       <AnimatePresence>
         {!focusMode && (
-          <motion.div {...colIn(1)} exit={{ x: -16, opacity: 0, transition: { duration: 0.2 } }} className="h-full shrink-0">
+          <motion.div {...colIn(1)} exit={{ x: -16, opacity: 0, transition: { duration: 0.2 } }} className="hidden h-full shrink-0 lg:block">
             <NoteListPanel
               width={listWidth}
               onResize={setListWidth}
@@ -259,6 +280,69 @@ export default function Notes() {
           )}
         </div>
       </motion.div>
+
+      {/* 移动端（<lg）列表抽屉：导航 + 列表折叠为左侧滑入浮层 */}
+      <AnimatePresence>
+        {listOpen && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16 }}
+              className="fixed inset-0 z-[70] lg:hidden"
+              style={{ background: 'var(--overlay)' }}
+              onClick={() => setListOpen(false)}
+            />
+            <motion.div
+              initial={{ x: -340 }}
+              animate={{ x: 0 }}
+              exit={{ x: -340 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 34 }}
+              className="fixed inset-y-0 left-0 z-[80] flex w-[min(88vw,420px)] flex-col bg-surface shadow-pop lg:hidden"
+            >
+              <div className="flex h-12 shrink-0 items-center justify-between border-b border-line px-4">
+                <span className="text-body font-medium text-ink-900">便签</span>
+                <button
+                  type="button"
+                  aria-label="关闭列表"
+                  onClick={() => setListOpen(false)}
+                  className="flex h-8 w-8 items-center justify-center rounded-sm text-ink-400 transition-colors hover:bg-subtle hover:text-ink-700"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="max-h-[38vh] shrink-0 overflow-y-auto border-b border-line">
+                <NotebookNav sel={sel} onSelect={(s) => { setSel(s); setListOpen(false) }} notebooks={notebooks} counts={counts} />
+              </div>
+              <div className="min-h-0 flex-1 overflow-hidden">
+                <NoteListPanel
+                  width={420}
+                  onResize={() => {}}
+                  kind={kindValue}
+                  onKindChange={onKindChange}
+                  query={query}
+                  onQueryChange={setQuery}
+                  sortBy={sortBy}
+                  onSortByChange={setSortBy}
+                  view={view}
+                  onViewChange={onViewChange}
+                  notes={filtered}
+                  isTrash={sel.t === 'trash'}
+                  trashNotes={trashNotes}
+                  selectedId={selectedId}
+                  onSelect={(id) => { setSelectedId(id); setListOpen(false) }}
+                  onNew={() => { createNote(); setListOpen(false) }}
+                  flashId={flashId}
+                  isDark={isDark}
+                  dateFilter={dateFilter}
+                  onClearDateFilter={() => setDateFilter(null)}
+                />
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

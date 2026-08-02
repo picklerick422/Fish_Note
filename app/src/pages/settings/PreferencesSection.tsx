@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -9,53 +9,47 @@ import { triggerThemeRipple } from '@/components/ThemeRipple'
 
 type ThemeMode = LocalPrefs['themeMode']
 
-/** 96×64 微缩界面预览（CSS 绘制的迷你 UI：侧边条 + 卡片示意） */
+/**
+ * 96×64 微缩界面预览（CSS 绘制的迷你 UI：侧边条 + 卡片示意）。
+ * 配色不再硬编码 hex：外层套 `.theme-light` / `.dark` 作用域，
+ * 内部一律读 var(--bg-base) 等真实设计令牌 —— 改主题色时预览图自动跟随。
+ */
 function ThemePreview({ mode }: { mode: ThemeMode }) {
-  const light = {
-    bg: '#F5F6F8',
-    rail: '#FFFFFF',
-    card: '#FFFFFF',
-    line: '#E4E7EC',
-    ink: '#D0D5DD',
-    brand: '#4A6FA5',
-  }
-  const dark = {
-    bg: '#101418',
-    rail: '#1B212A',
-    card: '#1B212A',
-    line: '#232A34',
-    ink: '#344054',
-    brand: '#7DA2D4',
-  }
-  const renderHalf = (c: typeof light, clip?: string) => (
-    <div className="absolute inset-0 flex" style={{ background: c.bg, clipPath: clip }}>
-      <div className="h-full w-[18px] border-r" style={{ background: c.rail, borderColor: c.line }}>
-        <div className="mx-auto mt-1.5 h-2 w-2 rounded-[3px]" style={{ background: c.brand }} />
-        <div className="mx-auto mt-2 h-1.5 w-1.5 rounded-full" style={{ background: c.ink }} />
-        <div className="mx-auto mt-1 h-1.5 w-1.5 rounded-full" style={{ background: c.ink }} />
+  const renderHalf = (scope: 'theme-light' | 'dark', clip?: string) => (
+    <div
+      className={cn('absolute inset-0 flex', scope)}
+      style={{ background: 'var(--bg-base)', clipPath: clip }}
+    >
+      <div
+        className="h-full w-[18px] border-r"
+        style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}
+      >
+        <div className="mx-auto mt-1.5 h-2 w-2 rounded-[3px]" style={{ background: 'var(--brand-500)' }} />
+        <div className="mx-auto mt-2 h-1.5 w-1.5 rounded-full" style={{ background: 'var(--ink-300)' }} />
+        <div className="mx-auto mt-1 h-1.5 w-1.5 rounded-full" style={{ background: 'var(--ink-300)' }} />
       </div>
       <div className="flex-1 p-1.5">
-        <div className="h-1.5 w-8 rounded-full" style={{ background: c.ink }} />
+        <div className="h-1.5 w-8 rounded-full" style={{ background: 'var(--ink-300)' }} />
         <div className="mt-1.5 flex gap-1">
-          <div className="h-4 flex-1 rounded-[3px] border" style={{ background: c.card, borderColor: c.line }} />
-          <div className="h-4 flex-1 rounded-[3px] border" style={{ background: c.card, borderColor: c.line }} />
+          <div className="h-4 flex-1 rounded-[3px] border" style={{ background: 'var(--surface)', borderColor: 'var(--border)' }} />
+          <div className="h-4 flex-1 rounded-[3px] border" style={{ background: 'var(--surface)', borderColor: 'var(--border)' }} />
         </div>
-        <div className="mt-1 h-5 rounded-[3px] border" style={{ background: c.card, borderColor: c.line }}>
-          <div className="ml-1 mt-1 h-1 w-10 rounded-full" style={{ background: c.brand, opacity: 0.6 }} />
-          <div className="ml-1 mt-1 h-1 w-6 rounded-full" style={{ background: c.ink }} />
+        <div className="mt-1 h-5 rounded-[3px] border" style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}>
+          <div className="ml-1 mt-1 h-1 w-10 rounded-full" style={{ background: 'var(--brand-500)', opacity: 0.6 }} />
+          <div className="ml-1 mt-1 h-1 w-6 rounded-full" style={{ background: 'var(--ink-300)' }} />
         </div>
       </div>
     </div>
   )
   return (
-    <div className="relative h-16 w-24 overflow-hidden rounded-r-sm border border-line-strong">
+    <div className="relative h-16 w-24 overflow-hidden rounded-sm border border-line-strong">
       {mode === 'system' ? (
         <>
-          {renderHalf(light, 'inset(0 50% 0 0)')}
-          {renderHalf(dark, 'inset(0 0 0 50%)')}
+          {renderHalf('theme-light', 'inset(0 50% 0 0)')}
+          {renderHalf('dark', 'inset(0 0 0 50%)')}
         </>
       ) : (
-        renderHalf(mode === 'dark' ? dark : light)
+        renderHalf(mode === 'dark' ? 'dark' : 'theme-light')
       )}
     </div>
   )
@@ -63,8 +57,6 @@ function ThemePreview({ mode }: { mode: ThemeMode }) {
 
 /** 组 1 · 偏好（settings.md）：外观 / 编辑器 / 通用 */
 export default function PreferencesSection() {
-  const theme = useSettingsStore((s) => s.theme)
-  const setTheme = useSettingsStore((s) => s.setTheme)
   const userName = useSettingsStore((s) => s.userName)
   const setUserName = useSettingsStore((s) => s.setUserName)
   const [prefs, updatePrefs] = useLocalPrefs()
@@ -77,17 +69,11 @@ export default function PreferencesSection() {
     setNameDraft(userName)
   }
 
-  // 跟随系统：监听系统深浅色并同步到全局主题
-  useEffect(() => {
-    if (prefs.themeMode !== 'system') return
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => setTheme(mq.matches ? 'dark' : 'light')
-    apply()
-    mq.addEventListener('change', apply)
-    return () => mq.removeEventListener('change', apply)
-  }, [prefs.themeMode, setTheme])
+  // 注：system 模式的监听统一收敛到 App.tsx（全局唯一），此处不再重复注册，
+  // 避免两处 setTheme 相互覆盖导致的闪烁。
 
   const pickTheme = (mode: ThemeMode, e: React.MouseEvent) => {
+    if (mode === prefs.themeMode) return // 已是当前模式：不重复触发涟漪
     updatePrefs((p) => ({ ...p, themeMode: mode }))
     if (mode !== 'system') {
       triggerThemeRipple(e.clientX, e.clientY, mode)
@@ -98,7 +84,9 @@ export default function PreferencesSection() {
     setSavedTick((t) => t + 1)
   }
 
-  const selectedTheme: ThemeMode = prefs.themeMode === 'system' ? 'system' : theme
+  // 选中态直接反映用户「意图」（themeMode），而不是解析后的实际主题：
+  // 否则 themeMode=light 但涟漪过渡中 theme 仍为 dark 时会高亮错卡片
+  const selectedTheme: ThemeMode = prefs.themeMode
   const saveName = () => {
     const next = nameDraft.trim()
     if (next && next !== userName) {
@@ -136,7 +124,7 @@ export default function PreferencesSection() {
                 >
                   <span
                     className={cn(
-                      'relative rounded-r-sm p-[2px] transition-shadow duration-200',
+                      'relative rounded-sm p-[2px] transition-shadow duration-200',
                       active ? 'shadow-[0_0_0_2px_var(--brand-500)]' : 'group-hover:shadow-[0_0_0_2px_var(--border-strong)]',
                     )}
                   >
@@ -152,7 +140,7 @@ export default function PreferencesSection() {
                       </motion.span>
                     )}
                   </span>
-                  <span className={cn('text-[13px]', active ? 'font-medium text-ink-900' : 'text-ink-500')}>
+                  <span className={cn('text-body', active ? 'font-medium text-ink-900' : 'text-ink-500')}>
                     {item.label}
                   </span>
                 </button>
@@ -253,7 +241,7 @@ export default function PreferencesSection() {
               onBlur={saveName}
               onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
               maxLength={12}
-              className="h-[38px] w-40 rounded-r-sm border border-line-strong bg-surface px-3 text-[13px] text-ink-700 outline-none transition-colors focus:border-brand-500 focus:ring-[3px] focus:ring-brand-100"
+              className="h-[38px] w-40 rounded-sm border border-line-strong bg-surface px-3 text-body text-ink-700 outline-none transition-colors focus:border-brand-500 focus:ring-[3px] focus:ring-brand-100"
             />
           </SettingRow>
           <SettingRow label="启动时打开">

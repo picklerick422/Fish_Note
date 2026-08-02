@@ -87,7 +87,7 @@ function Delta({ pct }: { pct: number | null }) {
   if (pct === null || !Number.isFinite(pct)) return null
   const up = pct >= 0
   return (
-    <span className={cn('text-[12px] font-medium', up ? 'text-brand-600' : 'text-red')}>
+    <span className={cn('text-sm font-medium', up ? 'text-brand-600' : 'text-red')}>
       {up ? '▲' : '▼'} {up ? '+' : ''}
       {Math.abs(pct) < 0.05 ? '0' : pct.toFixed(0)}%<span className="ml-1 font-normal text-ink-400">较上周期</span>
     </span>
@@ -162,7 +162,7 @@ export default function BigNumberCards({ rangeKey, range, baseDelay = 0 }: BigNu
       value: notesValue,
       aside: <Sparkline series={noteSeries} color="var(--brand-500)" id="spark-notes" />,
       foot: isAll ? (
-        <span className="text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">
+        <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">
           日报 <span className="tnum text-ink-500">{counts.daily}</span> · 周报{' '}
           <span className="tnum text-ink-500">{counts.weekly}</span> · 月报{' '}
           <span className="tnum text-ink-500">{counts.monthly}</span>
@@ -178,7 +178,7 @@ export default function BigNumberCards({ rangeKey, range, baseDelay = 0 }: BigNu
       value: aiCalls,
       aside: <Sparkline series={inspirationSeries} color="var(--ai-500)" id="spark-ai" />,
       foot: isAll ? (
-        <span className="text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">按 Token 用量估算</span>
+        <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">按 Token 用量估算</span>
       ) : (
         <Delta pct={deltaPct} />
       ),
@@ -190,7 +190,7 @@ export default function BigNumberCards({ rangeKey, range, baseDelay = 0 }: BigNu
       value: reportsValue.total,
       aside: null,
       foot: (
-        <span className="text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">
+        <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">
           周报 <span className="tnum text-ink-500">{reportsValue.weekly}</span> · 月报{' '}
           <span className="tnum text-ink-500">{reportsValue.monthly}</span>
         </span>
@@ -203,7 +203,7 @@ export default function BigNumberCards({ rangeKey, range, baseDelay = 0 }: BigNu
       value: tokenValue,
       aside: <TokenRing prompt={Math.round(tokenUsage.prompt * ratio)} completion={Math.round(tokenUsage.completion * ratio)} />,
       foot: (
-        <span className="text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">
+        <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">
           约 <span className="tnum text-ink-500">¥{cost.toFixed(2)}</span>（按设置中的模型单价估算）
         </span>
       ),
@@ -218,14 +218,14 @@ export default function BigNumberCards({ rangeKey, range, baseDelay = 0 }: BigNu
           initial={{ y: 14, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ delay: baseDelay + i * 0.06, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-          className="col-span-12 flex h-[120px] flex-col justify-between rounded-r-lg border border-line bg-surface p-5 shadow-card sm:col-span-6 xl:col-span-3"
+          className="col-span-12 flex h-[120px] flex-col justify-between rounded-lg border border-line bg-surface p-5 shadow-card sm:col-span-6 xl:col-span-3"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 flex-col gap-1">
-              <span className="text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">{card.label}</span>
-              <span className="text-[32px] font-bold leading-9 text-ink-900">
+              <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">{card.label}</span>
+              <span className="text-6xl font-bold leading-none text-ink-900">
                 <CompactCountUp value={card.value} duration={1000} delay={baseDelay + i * 0.12} />
-                {card.unit && <span className="ml-1 font-sans text-[13px] font-normal text-ink-400">{card.unit}</span>}
+                {card.unit && <span className="ml-1 font-sans text-body font-normal text-ink-400">{card.unit}</span>}
               </span>
             </div>
             {card.aside}

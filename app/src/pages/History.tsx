@@ -26,6 +26,7 @@ import { useDailyHistoryStore } from '@/store/useDailyHistoryStore'
 import { useInteractionHistoryStore } from '@/store/useInteractionHistoryStore'
 import { useNotesStore } from '@/store/useNotesStore'
 import { cn } from '@/lib/utils'
+import { COPY_FAIL_HINT, copyText } from '@/lib/clipboard'
 import { notify } from '@/lib/toast'
 import type { DailyStyle, InteractionCategory } from '@/types'
 
@@ -76,10 +77,15 @@ export default function History() {
   const [query, setQuery] = useState('')
   const [activeFilter, setActiveFilter] = useState<InteractionCategory | 'all'>('all')
 
-  /* ── 合并数据 ── */
+  /* ── 合并数据 ──
+   * 每条记录显式带上 source，标明它来自哪个 store。
+   * 原先删除/标记已存靠「id 是否存在于 interactions 里」反推来源，
+   * 一旦两个 store 出现同 id（迁移期完全可能）就会删错 store 的数据。 */
   const allRecords = useMemo(() => {
     const interactionRecords = interactions.map((r) => ({
-      id: r.id, category: r.category,
+      id: r.id,
+      source: 'interaction' as const,
+      category: r.category,
       input: r.input, output: r.output, saved: r.saved, createdAt: r.createdAt,
       metadata: r.metadata,
     }))
@@ -89,6 +95,7 @@ export default function History() {
       .filter((r) => !existingIds.has(r.id))
       .map((r) => ({
         id: r.id,
+        source: 'daily' as const,
         category: 'daily_report' as InteractionCategory,
         input: r.input,
         output: r.output,
@@ -116,21 +123,34 @@ export default function History() {
 
   const toggleExpand = (id: string) => setExpandedId((prev) => (prev === id ? null : id))
 
-  const handleCopyOutput = (record: typeof allRecords[number]) => {
-    navigator.clipboard.writeText(record.output).then(
-      () => notify.success('已复制输出内容'),
-      () => notify.error('复制失败'),
-    )
+  const handleCopyOutput = async (record: typeof allRecords[number]) => {
+    const ok = await copyText(record.output)
+    if (ok) notify.success('已复制输出内容')
+    else notify.error(COPY_FAIL_HINT)
   }
 
   const handleDelete = (record: typeof allRecords[number]) => {
-    if (record.category === 'daily_report' && !interactions.some((r) => r.id === record.id)) {
+    if (record.source === 'daily') {
       deleteDailyRecord(record.id)
+      notify.undo('已删除记录', () => {
+        useDailyHistoryStore.getState().addRecord({
+          input: record.input,
+          output: record.output,
+          style: (record.metadata?.style as DailyStyle) ?? 'concise',
+        })
+      })
     } else {
       deleteInteraction(record.id)
+      notify.undo('已删除记录', () => {
+        useInteractionHistoryStore.getState().addRecord({
+          category: record.category,
+          input: record.input,
+          output: record.output,
+          metadata: record.metadata,
+        })
+      })
     }
     if (expandedId === record.id) setExpandedId(null)
-    notify.success('已删除记录')
   }
 
   const handleReEdit = (record: typeof allRecords[number]) => {
@@ -141,11 +161,8 @@ export default function History() {
       tags: [catLabel(record.category)],
       aiGenerated: true,
     })
-    if (interactions.some((r) => r.id === record.id)) {
-      markInteractionSaved(record.id)
-    } else {
-      markDailySaved(record.id)
-    }
+    if (record.source === 'daily') markDailySaved(record.id)
+    else markInteractionSaved(record.id)
     navigate(`/notes?open=${note.id}`)
   }
 
@@ -165,10 +182,11 @@ export default function History() {
               <button
                 key={cat.value}
                 onClick={() => setActiveFilter(cat.value)}
+                aria-pressed={activeFilter === cat.value}
                 className={cn(
-                  'flex items-center gap-1 rounded-r-pill px-2.5 py-1 text-[12px] font-medium transition-colors',
+                  'flex items-center gap-1 rounded-full px-2.5 py-1 text-sm font-medium transition-colors',
                   activeFilter === cat.value
-                    ? 'bg-ai-100 text-ai-700'
+                    ? 'bg-ai-100 text-ai-600'
                     : 'bg-subtle text-ink-500 hover:bg-line hover:text-ink-700',
                 )}
               >
@@ -185,7 +203,7 @@ export default function History() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="搜索输入或输出内容…"
-            className="h-[38px] w-full rounded-r-sm border border-line-strong bg-surface pl-9 pr-3 text-[13px] text-ink-700 outline-none transition-colors placeholder:text-ink-300 focus:border-brand-500"
+            className="h-[38px] w-full rounded-sm border border-line-strong bg-surface pl-9 pr-3 text-body text-ink-700 outline-none transition-colors placeholder:text-ink-300 focus:border-brand-500"
           />
         </div>
       </SettingCard>
@@ -196,8 +214,18 @@ export default function History() {
           {allRecords.length === 0 ? (
             <EmptyState image="./empty-notes.svg" imageWidth={180} title="还没有交互记录" description="使用 AI 功能后，所有交互记录会出现在这里" className="py-16" />
           ) : (
-            <EmptyState image="./empty-search.svg" imageWidth={180} title="未找到匹配记录" description={`没有匹配「${query}」的记录，换个关键词试试`}
-              action={query ? <Button className="h-9 rounded-r-sm" onClick={() => setQuery('')}>清除筛选</Button> : undefined} className="py-16" />
+            <EmptyState
+              image="./empty-search.svg"
+              imageWidth={180}
+              title="未找到匹配记录"
+              description={query.trim() ? `没有匹配「${query.trim()}」的记录，换个关键词试试` : '没有符合当前分类的记录，换个分类看看'}
+              action={
+                activeFilter !== 'all' || query.trim()
+                  ? <Button className="h-9 rounded-sm" onClick={() => { setQuery(''); setActiveFilter('all') }}>清除筛选</Button>
+                  : undefined
+              }
+              className="py-16"
+            />
           )}
         </motion.div>
       ) : (
@@ -212,37 +240,37 @@ export default function History() {
                   <SettingCard className="overflow-hidden">
                     <button type="button" onClick={() => toggleExpand(record.id)} className="w-full text-left">
                       <div className="flex items-center gap-2">
-                        <span className="inline-flex items-center gap-1 rounded-r-pill bg-ai-50 px-2 py-0.5 text-[11px] font-medium text-ai-600">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-ai-50 px-2 py-0.5 text-xs font-medium text-ai-600">
                           {catLabel(record.category)}
                         </span>
-                        <span className="flex items-center gap-1.5 text-[12px] text-ink-400">
+                        <span className="flex items-center gap-1.5 text-sm text-ink-400">
                           <FileClock size={13} />
                           {fmtTime(record.createdAt)}
                         </span>
                         {(record.metadata?.style as string) && (
-                          <span className={cn('inline-flex h-5 items-center rounded-r-pill px-2 text-[11px] font-medium',
+                          <span className={cn('inline-flex h-5 items-center rounded-full px-2 text-xs font-medium',
                             (record.metadata?.style as string) === 'detailed' ? 'bg-brand-50 text-brand-600' : 'bg-subtle text-ink-500')}>
                             {STYLE_LABEL[(record.metadata?.style as DailyStyle)]}
                           </span>
                         )}
                         {record.saved && (
-                          <span className="inline-flex items-center gap-1 text-[12px] text-brand-600">
+                          <span className="inline-flex items-center gap-1 text-sm text-brand-600">
                             <CheckCircle size={12} />已保存
                           </span>
                         )}
                         <span className="flex-1" />
                         <motion.span animate={{ rotate: expanded ? 180 : 0 }} transition={{ duration: 0.2 }}
-                          className="flex h-6 w-6 items-center justify-center rounded-r-sm text-ink-400">
+                          className="flex h-6 w-6 items-center justify-center rounded-sm text-ink-400">
                           <ChevronDown size={15} />
                         </motion.span>
                       </div>
                       <div className="mt-1.5">
-                        <span className="text-[11px] font-medium tracking-[0.04em] text-ink-400 uppercase">输入</span>
-                        <p className="mt-0.5 text-[13px] leading-5 text-ink-700 line-clamp-1">{summarize(record.input, 50) || '（无输入）'}</p>
+                        <span className="text-xs font-medium tracking-[0.04em] text-ink-400 uppercase">输入</span>
+                        <p className="mt-0.5 text-body leading-5 text-ink-700 line-clamp-1">{summarize(record.input, 50) || '（无输入）'}</p>
                       </div>
                       <div className="mt-2">
-                        <span className="text-[11px] font-medium tracking-[0.04em] text-ink-400 uppercase">输出</span>
-                        <p className="mt-0.5 text-[13px] leading-5 text-ink-600 line-clamp-1">{summarize(record.output, 80) || '（无输出）'}</p>
+                        <span className="text-xs font-medium tracking-[0.04em] text-ink-400 uppercase">输出</span>
+                        <p className="mt-0.5 text-body leading-5 text-ink-700 line-clamp-1">{summarize(record.output, 80) || '（无输出）'}</p>
                       </div>
                     </button>
 
@@ -252,26 +280,26 @@ export default function History() {
                           exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }} className="overflow-hidden">
                           <div className="mt-3 space-y-3 border-t border-line pt-4">
                             <div>
-                              <span className="text-[11px] font-medium tracking-[0.04em] text-ink-400 uppercase">完整输入</span>
-                              <div className="mt-1 rounded-r-md border border-line bg-subtle px-3 py-2.5 text-[13px] leading-relaxed text-ink-700 whitespace-pre-wrap">
+                              <span className="text-xs font-medium tracking-[0.04em] text-ink-400 uppercase">完整输入</span>
+                              <div className="mt-1 rounded-md border border-line bg-subtle px-3 py-2.5 text-body leading-relaxed text-ink-700 whitespace-pre-wrap">
                                 {record.input || '（无输入）'}
                               </div>
                             </div>
                             <div>
-                              <span className="text-[11px] font-medium tracking-[0.04em] text-ink-400 uppercase">完整输出</span>
-                              <div className="mt-1 rounded-r-md border border-line bg-subtle px-3 py-2.5">
-                                <MarkdownRenderer className="text-[13px]">{record.output || '（无输出）'}</MarkdownRenderer>
+                              <span className="text-xs font-medium tracking-[0.04em] text-ink-400 uppercase">完整输出</span>
+                              <div className="mt-1 rounded-md border border-line bg-subtle px-3 py-2.5">
+                                <MarkdownRenderer className="text-body">{record.output || '（无输出）'}</MarkdownRenderer>
                               </div>
                             </div>
                             <div className="flex items-center gap-2 pt-1">
-                              <Button variant="outline" size="sm" className="h-8 gap-1.5 rounded-r-sm text-[12px]" onClick={() => handleReEdit(record)}>
+                              <Button variant="outline" size="sm" className="h-8 gap-1.5 rounded-sm text-sm" onClick={() => handleReEdit(record)}>
                                 <Edit3 size={13} />重新编辑
                               </Button>
-                              <Button variant="outline" size="sm" className="h-8 gap-1.5 rounded-r-sm text-[12px]" onClick={() => handleCopyOutput(record)}>
+                              <Button variant="outline" size="sm" className="h-8 gap-1.5 rounded-sm text-sm" onClick={() => void handleCopyOutput(record)}>
                                 <Copy size={13} />复制输出
                               </Button>
                               <span className="flex-1" />
-                              <Button variant="ghost" size="sm" className="h-8 gap-1.5 rounded-r-sm text-[12px] text-red hover:bg-red-soft hover:text-red"
+                              <Button variant="ghost" size="sm" className="h-8 gap-1.5 rounded-sm text-sm text-red hover:bg-red-soft hover:text-red"
                                 onClick={() => handleDelete(record)}>
                                 <Trash2 size={13} />删除
                               </Button>
@@ -290,7 +318,7 @@ export default function History() {
 
       {filtered.length > 0 && (
         <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3, duration: 0.3 }}
-          className="text-center text-[12px] text-ink-400">
+          className="text-center text-sm text-ink-400">
           共 {filtered.length} 条记录{allRecords.length !== filtered.length && ` / 总计 ${allRecords.length} 条`}
         </motion.p>
       )}

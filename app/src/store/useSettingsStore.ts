@@ -13,7 +13,7 @@ import { useInteractionHistoryStore } from './useInteractionHistoryStore'
 
 interface SettingsState {
   theme: Theme
-  toggleTheme: () => void
+  /** 注：主题「意图」由 localPrefs.themeMode 决定，此处只存解析后的实际主题 */
   setTheme: (theme: Theme) => void
 
   /** 当前用户昵称（问候语、头像） */
@@ -44,7 +44,6 @@ export const useSettingsStore = create<SettingsState>()(
   persist(
     (set) => ({
       theme: 'light',
-      toggleTheme: () => set((s) => ({ theme: s.theme === 'light' ? 'dark' : 'light' })),
       setTheme: (theme) => set({ theme }),
 
       userName: '',
@@ -57,14 +56,15 @@ export const useSettingsStore = create<SettingsState>()(
       setWelcomed: (welcomed) => set({ welcomed }),
 
       resetAllData: () => {
-        // 先经各 store 的 persist API 清存储：节流 storage 的 removeItem 会
-        // flush 并清掉 pending/timer，避免 reload 时 beforeunload 把旧状态写回
-        for (const store of [useNotesStore, useReportsStore, useChatStore, useStatsStore, useSettingsStore, usePomodoroStore, useVocabStore, useIELTSStore, useInteractionHistoryStore]) {
+        // 兑现文案承诺「保留外观与 AI 设置」：清空全部业务数据，
+        // 但保留 sg-settings（主题/用户名/AI 配置）与 sg-local-prefs（主题偏好）
+        for (const store of [useNotesStore, useReportsStore, useChatStore, useStatsStore, usePomodoroStore, useVocabStore, useIELTSStore, useInteractionHistoryStore]) {
           store.persist.clearStorage()
         }
-        // 再清理非 store 的杂项 key（sg-local-prefs / sg-ai-completion / sg-stats-badge-seen / sg-data-version 等）
+        const KEEP = new Set(['sg-settings', 'sg-local-prefs'])
+        // 清理非 store 的杂项 key（sg-ai-completion / sg-stats-badge-seen / sg-data-version 等）
         for (const key of Object.keys(localStorage)) {
-          if (key.startsWith('sg-')) localStorage.removeItem(key)
+          if (key.startsWith('sg-') && !KEEP.has(key)) localStorage.removeItem(key)
         }
         location.reload()
       },

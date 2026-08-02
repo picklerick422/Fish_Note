@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, animate, motion } from 'framer-motion'
-import { CalendarCheck, CalendarDays, CalendarRange, Check, Sparkles, X } from 'lucide-react'
+import { AlertCircle, CalendarCheck, CalendarDays, CalendarRange, Check, Sparkles, X } from 'lucide-react'
 import AISparkleButton from '@/components/shared/AISparkleButton'
 import MarkdownRenderer from '@/components/shared/MarkdownRenderer'
 import Tag from '@/components/shared/Tag'
 import { getAIProvider, isAbortError } from '@/ai'
+import { useFocusTrap } from '@/hooks/useFocusTrap'
 import type { Note, Report, ReportType } from '@/types'
 import { useNotesStore } from '@/store/useNotesStore'
 import { useReportsStore } from '@/store/useReportsStore'
@@ -25,6 +26,29 @@ const TYPE_ICONS: Record<ReportType, typeof CalendarCheck> = {
 /** 生成仪式 4 步（task：收集素材 → 梳理脉络 → 撰写初稿 → 润色定稿） */
 const RING_R = 28
 const RING_C = 2 * Math.PI * RING_R
+
+/**
+ * 节流：流式预览用。原先每个 token 都会触发一次完整的 Markdown 解析 +
+ * 代码高亮，长报告在生成后半段会明显掉帧。这里限制为最多 ~8fps 重解析。
+ */
+function useThrottled<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value)
+  const lastRef = useRef(0)
+  useEffect(() => {
+    const since = Date.now() - lastRef.current
+    if (since >= ms) {
+      lastRef.current = Date.now()
+      setV(value)
+      return
+    }
+    const t = setTimeout(() => {
+      lastRef.current = Date.now()
+      setV(value)
+    }, ms - since)
+    return () => clearTimeout(t)
+  }, [value, ms])
+  return v
+}
 
 interface GenerateModalProps {
   open: boolean
@@ -54,6 +78,10 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
   const [streamed, setStreamed] = useState('')
   const [elapsed, setElapsed] = useState('')
   const [minimized, setMinimized] = useState(false)
+  /** 生成失败原因；非空时在配置页顶部给出可重试的错误条 */
+  const [error, setError] = useState<string | null>(null)
+  /** 焦点陷阱：Tab 不再穿透到背景页面（手写浮层没有 Radix 的焦点管理） */
+  const dialogRef = useFocusTrap<HTMLDivElement>(open && !minimized)
 
   const abortRef = useRef<AbortController | null>(null)
   const animRef = useRef<{ stop: () => void } | null>(null)
@@ -115,21 +143,26 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
     [selected.length, meta.sourceNoun],
   )
 
+  /* 预览用节流后的文本：done 阶段直接用完整内容，保证最终稿不缺字 */
+  const throttledStreamed = useThrottled(streamed, 120)
+  const previewMarkdown = stage === 'done' ? streamed : throttledStreamed
+
   /* 流式时预览滚动到底部 */
   useEffect(() => {
     const el = previewRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [streamed])
+  }, [previewMarkdown])
 
-  /* 生成中 Esc 取消 */
+  /* Esc：生成中 = 中止生成；配置/完成阶段 = 关闭弹窗 */
   useEffect(() => {
-    if (stage !== 'generating' || minimized) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') abortRef.current?.abort()
+      if (e.key !== 'Escape') return
+      if (stage === 'generating') abortRef.current?.abort()
+      else onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [stage, minimized])
+  }, [stage, onClose])
 
   const setProgressBoth = useCallback((v: number) => {
     progressRef.current = v
@@ -203,6 +236,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
     const controller = new AbortController()
     abortRef.current = controller
     setStage('generating')
+    setError(null)
     setStreamed('')
     setActiveStep(0)
     setStepMs([])
@@ -238,9 +272,15 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
       if (isAbortError(err)) {
         setStage('config')
       } else {
-        notify.error('AI 生成失败，请稍后重试')
+        // 失败时保留已流出的片段与失败原因，让用户能看清发生了什么并原地重试，
+        // 而不是只弹一个转瞬即逝的 toast 就退回配置页
+        const reason = err instanceof Error && err.message ? err.message : '未知错误'
+        setError(reason)
+        notify.error('AI 生成失败，可在弹窗内重试')
         setStage('config')
       }
+      // 失败/中止时若处于最小化：弹回完整弹窗展示原因，避免胶囊永远显示「正在生成…」
+      setMinimized(false)
     } finally {
       abortRef.current = null
     }
@@ -298,11 +338,15 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
         animate={{ y: 0, opacity: 1, scale: 1 }}
         transition={{ type: 'spring', stiffness: 400, damping: 28 }}
         onClick={() => setMinimized(false)}
-        className="fixed bottom-6 right-6 z-[60] flex items-center gap-2.5 rounded-r-pill border border-ai-500/30 bg-surface px-4 py-2.5 shadow-ai"
+        className="fixed bottom-6 right-6 z-[60] flex items-center gap-2.5 rounded-full border border-ai-500/30 bg-surface px-4 py-2.5 shadow-ai"
       >
-        <Sparkles size={15} className="animate-spin text-ai-500 [animation-duration:1.2s]" />
-        <span className="text-[13px] font-medium text-ink-900">正在生成报告…</span>
-        <span className="font-display text-[12px] font-semibold text-ai-500">{Math.round(progress)}%</span>
+        {stage === 'done' ? (
+          <Check size={15} className="text-ok" />
+        ) : (
+          <Sparkles size={15} className="animate-spin text-ai-500 [animation-duration:1.2s]" />
+        )}
+        <span className="text-body font-medium text-ink-900">{stage === 'done' ? '报告已生成' : '正在生成报告…'}</span>
+        <span className="font-display text-sm font-semibold text-ai-500">{Math.round(progress)}%</span>
       </motion.button>
     )
   }
@@ -314,13 +358,14 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
       exit={{ opacity: 0 }}
       transition={{ duration: 0.16 }}
       className="fixed inset-0 z-[60] flex items-center justify-center p-6"
-      style={{ background: 'rgba(23,26,23,.32)' }}
+      style={{ background: 'var(--overlay)' }}
       onClick={() => {
         if (stage === 'generating') setMinimized(true)
         else onClose()
       }}
     >
       <motion.div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="生成报告"
@@ -328,17 +373,17 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
         animate={{ scale: 1, y: 0, opacity: 1 }}
         exit={{ scale: 0.96, y: 8, opacity: 0, transition: { duration: 0.14 } }}
         transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-        className="flex max-h-[86vh] w-full max-w-[560px] flex-col overflow-hidden rounded-r-xl border border-line bg-surface shadow-pop"
+        className="flex max-h-[86vh] w-full max-w-[560px] flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-pop"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 头部 */}
         <div className="flex items-center justify-between border-b border-line px-6 py-4">
           <div className="flex items-center gap-2">
             <Sparkles size={18} className="text-ai-500" />
-            <h2 className="text-[18px] font-semibold leading-7 text-ink-900">
+            <h2 className="text-2xl font-semibold leading-7 text-ink-900">
               {isRegen ? '重新生成报告' : '生成报告'}
             </h2>
-            <Tag type="ai" className="h-5 px-2 text-[11px]">
+            <Tag type="ai" className="h-5 px-2 text-xs">
               AI
             </Tag>
           </div>
@@ -346,7 +391,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
             type="button"
             aria-label="关闭"
             onClick={() => (stage === 'generating' ? setMinimized(true) : onClose())}
-            className="flex h-8 w-8 items-center justify-center rounded-r-sm text-ink-400 transition-colors duration-150 hover:bg-subtle hover:text-ink-700"
+            className="flex h-8 w-8 items-center justify-center rounded-sm text-ink-400 transition-colors duration-150 hover:bg-subtle hover:text-ink-700"
           >
             <X size={16} />
           </button>
@@ -365,11 +410,11 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
               >
                 {isRegen && regenerateTarget ? (
                   /* 重新生成：锁定配置摘要 */
-                  <div className="flex items-center gap-3 rounded-r-md border-[1.5px] border-ai-500/50 bg-ai-50 p-4">
+                  <div className="flex items-center gap-3 rounded-md border-[1.5px] border-ai-500/50 bg-ai-50 p-4">
                     <Tag type={meta.tag} />
                     <div className="min-w-0">
-                      <div className="truncate text-[14px] font-semibold text-ink-900">{regenerateTarget.title}</div>
-                      <div className="mt-0.5 text-[12px] tracking-[0.02em] text-ink-500">
+                      <div className="truncate text-md font-semibold text-ink-900">{regenerateTarget.title}</div>
+                      <div className="mt-0.5 text-sm tracking-[0.02em] text-ink-500">
                         {formatRange(range)} · 将覆盖当前报告内容
                       </div>
                     </div>
@@ -393,22 +438,22 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                               setExcluded(new Set())
                             }}
                             className={cn(
-                              'relative flex items-start gap-3 rounded-r-md border-[1.5px] p-4 text-left transition-colors duration-150',
+                              'relative flex items-start gap-3 rounded-md border-[1.5px] p-4 text-left transition-colors duration-150',
                               active ? 'border-ai-500 bg-ai-50' : 'border-line bg-surface hover:border-line-strong',
                             )}
                           >
                             <span
                               className={cn(
-                                'flex h-9 w-9 shrink-0 items-center justify-center rounded-r-sm',
+                                'flex h-9 w-9 shrink-0 items-center justify-center rounded-sm',
                                 active ? 'bg-ai-500/15 text-ai-600' : 'bg-subtle text-ink-400',
                               )}
                             >
                               <Icon size={18} />
                             </span>
                             <span className="min-w-0 flex-1">
-                              <span className="flex items-center gap-2 text-[15px] font-semibold text-ink-900">{m.label}</span>
-                              <span className="mt-0.5 block text-[12px] leading-[18px] text-ink-500">{m.desc}</span>
-                              <span className="mt-1.5 inline-flex items-center gap-1.5 rounded-r-pill bg-surface px-2 py-0.5 text-[11px] text-ink-500">
+                              <span className="flex items-center gap-2 text-lg font-semibold text-ink-900">{m.label}</span>
+                              <span className="mt-0.5 block text-sm leading-[18px] text-ink-500">{m.desc}</span>
+                              <span className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-surface px-2 py-0.5 text-xs text-ink-500">
                                 <CalendarDays size={11} />
                                 {preset ? formatRange(preset.getRange()) : ''}
                               </span>
@@ -437,7 +482,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                             type="button"
                             onClick={() => setPresetKey(p.key)}
                             className={cn(
-                              'h-7 rounded-r-pill px-3 text-[12px] font-medium transition-colors duration-150',
+                              'h-7 rounded-full px-3 text-sm font-medium transition-colors duration-150',
                               p.key === presetKey ? 'bg-ink-900 text-surface' : 'bg-subtle text-ink-500 hover:text-ink-700',
                             )}
                           >
@@ -445,7 +490,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                           </button>
                         ))}
                       </div>
-                      <span className="text-[12px] tracking-[0.02em] text-ink-400">{formatRange(range)}</span>
+                      <span className="text-sm tracking-[0.02em] text-ink-400">{formatRange(range)}</span>
                     </div>
                   </>
                 )}
@@ -453,17 +498,17 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                 {/* 数据源预览 checklist */}
                 <div className="mt-4">
                   <div className="mb-2 flex items-center justify-between">
-                    <span className="text-[13px] font-medium text-ink-700">
+                    <span className="text-body font-medium text-ink-700">
                       数据源预览 <span className="text-ink-400">（{selected.length}/{sources.length}）</span>
                     </span>
-                    <span className="text-[11px] text-ink-400">点击可剔除不参与生成的便签</span>
+                    <span className="text-xs text-ink-400">点击可剔除不参与生成的便签</span>
                   </div>
                   {sources.length === 0 ? (
-                    <div className="rounded-r-sm border border-dashed border-line-strong px-3 py-4 text-center text-[12px] text-ink-400">
+                    <div className="rounded-sm border border-dashed border-line-strong px-3 py-4 text-center text-sm text-ink-400">
                       该范围内没有符合条件的{meta.sourceNoun.replace('篇', '')}，换个范围试试
                     </div>
                   ) : (
-                    <div className="max-h-[168px] overflow-y-auto rounded-r-sm border border-line">
+                    <div className="max-h-[168px] overflow-y-auto rounded-sm border border-line">
                       {sources.map((note: Note) => {
                         const included = !excluded.has(note.id)
                         return (
@@ -484,9 +529,9 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                             >
                               {included && <Check size={12} strokeWidth={3} className="text-white" />}
                             </span>
-                            <Tag type={note.kind} className="h-5 px-2 text-[11px]" />
-                            <span className="min-w-0 flex-1 truncate text-[13px] text-ink-700">{note.title}</span>
-                            <span className="shrink-0 text-[11px] text-ink-400">
+                            <Tag type={note.kind} className="h-5 px-2 text-xs" />
+                            <span className="min-w-0 flex-1 truncate text-body text-ink-700">{note.title}</span>
+                            <span className="shrink-0 text-xs text-ink-400">
                               {new Date(note.createdAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}
                             </span>
                           </button>
@@ -497,7 +542,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                 </div>
 
                 {/* 数据源提示条 */}
-                <div className="mt-3 rounded-r-sm bg-subtle px-3 py-2.5 text-[12px] leading-[18px] text-ink-500">
+                <div className="mt-3 rounded-sm bg-subtle px-3 py-2.5 text-sm leading-[18px] text-ink-500">
                   {selected.length > 0
                     ? `将分析该范围内 ${selected.length} ${meta.sourceNoun} · 共 ${fmtNum(totalWords)} 字`
                     : '请选择至少一篇便签参与生成'}
@@ -548,11 +593,11 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                           <Check size={16} strokeWidth={3} className="text-white" />
                         </motion.span>
                       ) : (
-                        <span className="font-display text-[14px] font-bold text-ink-900">{Math.round(progress)}%</span>
+                        <span className="font-display text-md font-bold text-ink-900">{Math.round(progress)}%</span>
                       )}
                     </div>
                   </div>
-                  <p className="mt-2 text-[12px] tracking-[0.02em] text-ink-400">
+                  <p className="mt-2 text-sm tracking-[0.02em] text-ink-400">
                     {stage === 'done' ? `「${title}」生成完毕${elapsed ? ` · 耗时 ${elapsed}s` : ''}` : `正在生成「${title}」`}
                   </p>
                 </div>
@@ -565,7 +610,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                     return (
                       <div
                         key={label}
-                        className={cn('flex items-center gap-2.5 rounded-r-sm px-2.5 py-2', active && 'bg-ai-50')}
+                        className={cn('flex items-center gap-2.5 rounded-sm px-2.5 py-2', active && 'bg-ai-50')}
                       >
                         {done ? (
                           <motion.span
@@ -583,19 +628,19 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                         )}
                         <span
                           className={cn(
-                            'text-[13px]',
+                            'text-body',
                             done ? 'text-ink-500' : active ? 'font-medium text-ink-900' : 'text-ink-400',
                           )}
                         >
                           {label}
                         </span>
                         {done && stepMs[i] !== undefined && (
-                          <span className="ml-auto rounded-r-pill bg-subtle px-1.5 py-0.5 font-mono text-[11px] text-ink-400">
+                          <span className="ml-auto rounded-full bg-subtle px-1.5 py-0.5 font-mono text-xs text-ink-400">
                             {(stepMs[i] / 1000).toFixed(1)}s
                           </span>
                         )}
                         {active && i === 2 && streamed && (
-                          <span className="ml-auto max-w-[160px] truncate font-mono text-[11px] text-ink-400">
+                          <span className="ml-auto max-w-[160px] truncate font-mono text-xs text-ink-400">
                             {streamed.slice(-24).replace(/\n+/g, ' ⏎ ')}
                           </span>
                         )}
@@ -618,14 +663,14 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                           : {}
                       }
                       transition={{ duration: 0.8 }}
-                      className="mt-4 rounded-r-md border border-line bg-surface"
+                      className="mt-4 rounded-md border border-line bg-surface"
                     >
-                      <div className="flex items-center gap-1.5 border-b border-line px-4 py-2 text-[11px] tracking-[0.02em] text-ai-500">
+                      <div className="flex items-center gap-1.5 border-b border-line px-4 py-2 text-xs tracking-[0.02em] text-ai-500">
                         <Sparkles size={11} />
                         AI 撰写预览
                       </div>
                       <div ref={previewRef} className="max-h-[220px] overflow-y-auto px-4 py-3">
-                        <MarkdownRenderer>{streamed}</MarkdownRenderer>
+                        <MarkdownRenderer>{previewMarkdown}</MarkdownRenderer>
                         {stage === 'generating' && (
                           <span className="ml-0.5 inline-block h-[1em] w-[2px] animate-caret-blink bg-ai-500 align-middle" />
                         )}
@@ -642,20 +687,27 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
         <div className="flex items-center justify-between gap-3 border-t border-line px-6 py-4">
           {stage === 'config' && (
             <>
-              <span className="text-[12px] leading-[18px] text-amber">
-                {!enough && `该范围只有 ${selected.length} ${meta.sourceNoun}，至少需要 ${meta.minSources} 篇`}
-              </span>
-              <div className="flex items-center gap-2.5">
+              {error ? (
+                <span role="alert" className="flex min-w-0 items-center gap-1.5 text-sm leading-[18px] text-red">
+                  <AlertCircle size={13} className="shrink-0" />
+                  <span className="truncate" title={error}>生成失败：{error}</span>
+                </span>
+              ) : (
+                <span className="text-sm leading-[18px] text-amber">
+                  {!enough && `该范围只有 ${selected.length} ${meta.sourceNoun}，至少需要 ${meta.minSources} 篇`}
+                </span>
+              )}
+              <div className="flex shrink-0 items-center gap-2.5">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="h-9 rounded-r-sm px-4 text-[14px] font-medium text-ink-500 transition-colors duration-150 hover:bg-subtle"
+                  className="h-9 rounded-sm px-4 text-md font-medium text-ink-500 transition-colors duration-150 hover:bg-subtle"
                 >
                   取消
                 </button>
                 <span title={!enough ? `满 ${meta.minSources} 篇即可生成` : undefined}>
                   <AISparkleButton disabled={!enough} onClick={() => void runGeneration()}>
-                    开始生成
+                    {error ? '重试生成' : '开始生成'}
                   </AISparkleButton>
                 </span>
               </div>
@@ -663,24 +715,33 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
           )}
           {stage === 'generating' && (
             <>
-              <span className="text-[12px] leading-[18px] text-ink-400">通常需要 5–10 秒，可随时最小化</span>
-              <button
-                type="button"
-                onClick={() => setMinimized(true)}
-                className="h-9 rounded-r-sm px-4 text-[14px] font-medium text-ink-500 transition-colors duration-150 hover:bg-subtle"
-              >
-                后台运行
-              </button>
+              <span className="text-sm leading-[18px] text-ink-400">通常需要 5–10 秒，可随时最小化</span>
+              <div className="flex shrink-0 items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => abortRef.current?.abort()}
+                  className="h-9 rounded-sm px-4 text-md font-medium text-red transition-colors duration-150 hover:bg-red-soft"
+                >
+                  中止生成
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMinimized(true)}
+                  className="h-9 rounded-sm px-4 text-md font-medium text-ink-500 transition-colors duration-150 hover:bg-subtle"
+                >
+                  后台运行
+                </button>
+              </div>
             </>
           )}
           {stage === 'done' && (
             <>
-              <span className="text-[12px] leading-[18px] text-ink-400">基于 {selected.length} {meta.sourceNoun} · 已按你的勾选生成</span>
+              <span className="text-sm leading-[18px] text-ink-400">基于 {selected.length} {meta.sourceNoun} · 已按你的勾选生成</span>
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
                   onClick={handleSaveAsNote}
-                  className="h-9 rounded-r-sm px-4 text-[14px] font-medium text-ink-500 transition-colors duration-150 hover:bg-subtle"
+                  className="h-9 rounded-sm px-4 text-md font-medium text-ink-500 transition-colors duration-150 hover:bg-subtle"
                 >
                   存为便签
                 </button>

@@ -9,6 +9,7 @@ import MarkdownRenderer from '@/components/shared/MarkdownRenderer'
 import SegmentedControl from '@/components/shared/SegmentedControl'
 import { Button } from '@/components/ui/button'
 import { getAIProvider, isAbortError, parsePlanOutput } from '@/ai'
+import { stripPlanJsonFromStream } from '@/lib/plan'
 import { cn } from '@/lib/utils'
 import { notify } from '@/lib/toast'
 import { useAIReady, useSettingsStore } from '@/store/useSettingsStore'
@@ -94,7 +95,8 @@ export default function QuickCapture() {
         planTimeRange: target === 'plan' ? planTimeRange : undefined,
         planScenario: target === 'plan' ? planScenario : undefined,
         signal: controller.signal,
-        onToken: (_, full) => setPreview(full),
+        // 计划模式：流式过程中隐藏 JSON 数据块，只展示正文
+        onToken: (_, full) => setPreview(target === 'plan' ? stripPlanJsonFromStream(full) : full),
       })
       setPreview(md)
       setElapsed(((Date.now() - t0) / 1000).toFixed(1))
@@ -211,14 +213,14 @@ export default function QuickCapture() {
       animate={{ y: 0, opacity: 1 }}
       transition={{ delay: 0.32, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
       className={cn(
-        'col-span-12 flex flex-col rounded-r-xl border bg-surface p-6 transition-shadow duration-200',
+        'col-span-12 flex flex-col rounded-xl border bg-surface p-6 transition-shadow duration-200',
         focused ? 'border-ai-500/60 shadow-ai' : 'border-line shadow-card',
       )}
     >
       {/* 标题行 */}
       <div className="flex items-center justify-between">
-        <h3 className="text-[16px] font-semibold leading-6 text-ink-900">快速记录</h3>
-        <span className="flex items-center gap-1 text-[12px] tracking-[0.02em] text-ai-500">
+        <h3 className="text-xl font-semibold leading-6 text-ink-900">快速记录</h3>
+        <span className="flex items-center gap-1 text-sm tracking-[0.02em] text-ai-500">
           <Sparkles size={12} />
           AI 会自动帮你整理成结构化内容 ✦
         </span>
@@ -230,13 +232,20 @@ export default function QuickCapture() {
           ref={textareaRef}
           id="quick-capture-input"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value)
+            // 编辑已生成的内容后，旧预览失效——避免「保存」静默丢弃新输入
+            if (done || preview) {
+              setPreview(null)
+              setDone(false)
+            }
+          }}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           disabled={generating}
           rows={4}
           aria-label="快速记录输入框"
-          className="w-full resize-none bg-transparent text-[15px] leading-[26px] text-ink-900 outline-none placeholder:text-transparent disabled:opacity-50"
+          className="w-full resize-none bg-transparent text-lg leading-[26px] text-ink-900 outline-none placeholder:text-transparent disabled:opacity-50"
           onKeyDown={(e) => {
             if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
               e.preventDefault()
@@ -255,7 +264,7 @@ export default function QuickCapture() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.4 }}
-                className="text-[15px] leading-[26px] text-ink-400"
+                className="text-lg leading-[26px] text-ink-400"
               >
                 {PLACEHOLDERS[phIndex]}
               </motion.p>
@@ -331,7 +340,7 @@ export default function QuickCapture() {
           </AnimatePresence>
           <motion.span
             layout
-            className="text-[12px] tracking-[0.02em] text-ink-400"
+            className="text-sm tracking-[0.02em] text-ink-400"
           >
             {charCount > 0 ? `${charCount} 字` : `${userName}，写点什么吧`}
           </motion.span>
@@ -358,7 +367,7 @@ export default function QuickCapture() {
                 </AISparkleButton>
               </span>
               {target !== 'plan' && (
-                <Button variant="outline" className="h-[38px] rounded-r-sm" disabled={charCount < 2} onClick={saveDirect}>
+                <Button variant="outline" className="h-[38px] rounded-sm" disabled={charCount < 2} onClick={saveDirect}>
                   直接保存
                 </Button>
               )}
@@ -381,13 +390,13 @@ export default function QuickCapture() {
               key={`done-${done}-${retryCount}`}
               animate={done ? { boxShadow: ['0 0 0 0 rgba(139,92,246,.45)', '0 0 0 6px rgba(139,92,246,0)'] } : {}}
               transition={{ duration: 0.8 }}
-              className="mt-4 rounded-r-md bg-ai-50 p-4"
+              className="mt-4 rounded-md bg-ai-50 p-4"
             >
               <div className="flex items-center gap-2">
                 <Sparkles size={14} className="text-ai-500" />
-                <span className="text-[13px] font-medium text-ai-600">AI 整理结果</span>
+                <span className="text-body font-medium text-ai-600">AI 整理结果</span>
                 {done && elapsed && (
-                  <span className="rounded-r-pill bg-surface px-2 py-0.5 font-mono text-[11px] text-ink-400">
+                  <span className="rounded-full bg-surface px-2 py-0.5 font-mono text-xs text-ink-400">
                     {elapsed}s
                   </span>
                 )}
@@ -405,12 +414,12 @@ export default function QuickCapture() {
                   transition={{ duration: 0.24 }}
                   className="mt-3 flex items-center gap-2 border-t border-ai-500/10 pt-3"
                 >
-                  <Button ref={saveBtnRef} className="h-9 rounded-r-sm" onClick={handleSave}>
+                  <Button ref={saveBtnRef} className="h-9 rounded-sm" onClick={handleSave}>
                     {target === 'plan' ? '查看今日计划' : target === 'daily' ? '保存为日报' : '保存为随手记'}
                   </Button>
                   <Button
                     variant="ghost"
-                    className="h-9 rounded-r-sm text-ink-500"
+                    className="h-9 rounded-sm text-ink-500"
                     onClick={() => {
                       setRetryCount((c) => c + 1)
                       void handleGenerate()
@@ -427,7 +436,7 @@ export default function QuickCapture() {
                     </motion.span>
                     重新整理
                   </Button>
-                  <Button variant="ghost" className="h-9 rounded-r-sm text-ink-500" onClick={openInEditor}>
+                  <Button variant="ghost" className="h-9 rounded-sm text-ink-500" onClick={openInEditor}>
                     <ExternalLink size={14} className="mr-1" />
                     在编辑器中打开
                   </Button>

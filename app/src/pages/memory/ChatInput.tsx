@@ -64,7 +64,7 @@ export default function ChatInput({
 
       {/* AI 未配置提示条（琥珀底） */}
       {!aiReady && (
-        <div className="mb-2 flex items-center gap-2 rounded-r-md border border-amber/30 bg-amber-soft px-3 py-2 text-[12px] leading-[18px] text-ink-700">
+        <div className="mb-2 flex items-center gap-2 rounded-md border border-amber/30 bg-amber-soft px-3 py-2 text-sm leading-[18px] text-ink-700">
           <TriangleAlert size={14} className="shrink-0 text-amber" />
           <span>
             AI 服务未配置，当前使用内置演示引擎 ·{' '}
@@ -78,7 +78,7 @@ export default function ChatInput({
       {/* 输入框容器：focus 紫环 + 微浮 */}
       <div
         className={cn(
-          'rounded-r-xl border-[1.5px] bg-surface px-4 pb-2.5 pt-3 shadow-card transition-all duration-200',
+          'rounded-xl border-[1.5px] bg-surface px-4 pb-2.5 pt-3 shadow-card transition-all duration-200',
           focused ? '-translate-y-0.5 border-ai-500 shadow-ai' : 'border-line-strong',
         )}
       >
@@ -91,11 +91,13 @@ export default function ChatInput({
           rows={1}
           aria-label="向回忆书提问"
           placeholder="问问你的回忆…（Enter 发送，Shift+Enter 换行）"
-          className="block w-full resize-none bg-transparent text-[14px] leading-[22px] text-ink-900 outline-none placeholder:text-ink-400"
+          className="block w-full resize-none bg-transparent text-md leading-[22px] text-ink-900 outline-none placeholder:text-ink-400"
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              // 生成中：不吞掉回车，放行默认插入换行，避免「既没发送也没反馈」
+              if (!canSend) return
               e.preventDefault()
-              if (canSend) onSend()
+              onSend()
             }
           }}
         />
@@ -108,17 +110,17 @@ export default function ChatInput({
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="flex h-6 items-center gap-1 rounded-r-pill bg-subtle px-2.5 text-[12px] font-medium text-ink-500 transition-colors duration-150 hover:bg-brand-50 hover:text-brand-700"
+                  className="flex h-6 items-center gap-1 rounded-full bg-subtle px-2.5 text-sm font-medium text-ink-500 transition-colors duration-150 hover:bg-brand-50 hover:text-brand-700"
                 >
                   <Database size={11} />
                   {scopeLabel(scope)} · {scopedCount} 条
                   <ChevronDown size={11} />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-40 rounded-r-lg border-line bg-surface shadow-pop">
+              <DropdownMenuContent align="start" className="w-40 rounded-lg border-line bg-surface shadow-pop">
                 <DropdownMenuRadioGroup value={scope} onValueChange={(v) => onScopeChange(v as MemoryScope)}>
                   {SCOPE_OPTIONS.map((o) => (
-                    <DropdownMenuRadioItem key={o.value} value={o.value} className="text-[13px]">
+                    <DropdownMenuRadioItem key={o.value} value={o.value} className="text-body">
                       {o.label}
                     </DropdownMenuRadioItem>
                   ))}
@@ -127,7 +129,7 @@ export default function ChatInput({
             </DropdownMenu>
 
             {/* 深度思考 Switch（紫） */}
-            <label className="flex cursor-pointer items-center gap-1.5 text-[12px] font-medium text-ink-500">
+            <label className="flex cursor-pointer items-center gap-1.5 text-sm font-medium text-ink-500">
               <Sparkles size={12} className="text-ai-500" />
               深度思考
               <Switch
@@ -141,7 +143,7 @@ export default function ChatInput({
 
           <div className="flex items-center gap-3">
             {charCount > 0 && (
-              <span className="text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">{charCount} 字</span>
+              <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">{charCount} 字</span>
             )}
             {generating ? (
               <motion.button

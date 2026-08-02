@@ -41,9 +41,9 @@ export default function CategoryDonutCard({ baseDelay = 0.26 }: CategoryDonutCar
       initial={{ y: 14, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ delay: baseDelay, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-      className="col-span-12 rounded-r-xl border border-line bg-surface p-6 shadow-card xl:col-span-4"
+      className="col-span-12 rounded-xl border border-line bg-surface p-6 shadow-card xl:col-span-4"
     >
-      <h3 className="text-[16px] font-semibold leading-6 text-ink-900">分类分布</h3>
+      <h3 className="text-xl font-semibold leading-6 text-ink-900">分类分布</h3>
 
       <div className="mt-2 flex items-center">
         <div className="relative h-[190px] w-[55%] shrink-0 [&_svg]:!overflow-visible">
@@ -94,7 +94,7 @@ export default function CategoryDonutCard({ baseDelay = 0.26 }: CategoryDonutCar
               delay={baseDelay + 0.3}
               className="text-[26px] font-bold leading-8 text-ink-900"
             />
-            <span className="mt-0.5 text-[12px] tracking-[0.02em] text-ink-400">总便签</span>
+            <span className="mt-0.5 text-sm tracking-[0.02em] text-ink-400">总便签</span>
           </div>
         </div>
 
@@ -109,14 +109,14 @@ export default function CategoryDonutCard({ baseDelay = 0.26 }: CategoryDonutCar
                 onMouseEnter={() => setActiveIdx(i)}
                 onMouseLeave={() => setActiveIdx(null)}
                 className={cn(
-                  'flex items-center gap-2 rounded-r-sm px-2 py-1.5 text-left transition-colors duration-150',
+                  'flex items-center gap-2 rounded-sm px-2 py-1.5 text-left transition-colors duration-150',
                   activeIdx === i ? 'bg-subtle' : 'hover:bg-subtle',
                 )}
               >
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.color }} />
-                <span className="text-[13px] leading-5 text-ink-700">{s.name}</span>
-                <span className="tnum ml-auto text-[13px] font-medium leading-5 text-ink-900">{s.value}</span>
-                <span className="tnum w-9 text-right text-[12px] leading-5 text-ink-400">{pct}%</span>
+                <span className="text-body leading-5 text-ink-700">{s.name}</span>
+                <span className="tnum ml-auto text-body font-medium leading-5 text-ink-900">{s.value}</span>
+                <span className="tnum w-9 text-right text-sm leading-5 text-ink-400">{pct}%</span>
               </button>
             )
           })}

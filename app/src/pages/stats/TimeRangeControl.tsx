@@ -64,25 +64,27 @@ export default function TimeRangeControl({ rangeKey, custom, onChange }: TimeRan
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: -4 }}
             transition={{ duration: 0.14 }}
-            className="absolute right-0 top-[calc(100%+8px)] z-50 w-[300px] rounded-r-md border border-line bg-surface p-4 shadow-pop"
+            className="absolute right-0 top-[calc(100%+8px)] z-50 w-[300px] rounded-md border border-line bg-surface p-4 shadow-pop"
           >
-            <div className="mb-3 flex items-center gap-2 text-[13px] font-medium text-ink-900">
+            <div className="mb-3 flex items-center gap-2 text-body font-medium text-ink-900">
               <CalendarDays size={14} className="text-ink-400" />
               自定义时间范围
             </div>
             <div className="flex items-center gap-2">
               <input
                 type="date"
+                aria-label="开始日期"
                 value={draft.start ?? ''}
                 onChange={(e) => setDraft((d) => ({ ...d, start: e.target.value }))}
-                className="h-[34px] w-full rounded-r-sm border border-line-strong bg-surface px-2 text-[12px] text-ink-700 outline-none transition-colors focus:border-brand-500"
+                className="h-[34px] w-full rounded-sm border border-line-strong bg-surface px-2 text-sm text-ink-700 outline-none transition-colors focus:border-brand-500"
               />
-              <span className="shrink-0 text-[12px] text-ink-400">至</span>
+              <span className="shrink-0 text-sm text-ink-400">至</span>
               <input
                 type="date"
+                aria-label="结束日期"
                 value={draft.end ?? ''}
                 onChange={(e) => setDraft((d) => ({ ...d, end: e.target.value }))}
-                className="h-[34px] w-full rounded-r-sm border border-line-strong bg-surface px-2 text-[12px] text-ink-700 outline-none transition-colors focus:border-brand-500"
+                className="h-[34px] w-full rounded-sm border border-line-strong bg-surface px-2 text-sm text-ink-700 outline-none transition-colors focus:border-brand-500"
               />
             </div>
             <div className="mt-3 flex gap-2">
@@ -92,7 +94,7 @@ export default function TimeRangeControl({ rangeKey, custom, onChange }: TimeRan
                   type="button"
                   onClick={() => apply(quickCustom(q.kind))}
                   className={cn(
-                    'h-7 rounded-r-pill border border-line px-3 text-[12px] text-ink-500',
+                    'h-7 rounded-full border border-line px-3 text-sm text-ink-500',
                     'transition-colors duration-150 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700',
                   )}
                 >
@@ -104,7 +106,7 @@ export default function TimeRangeControl({ rangeKey, custom, onChange }: TimeRan
               type="button"
               disabled={!draft.start || !draft.end}
               onClick={() => apply(draft)}
-              className="mt-3 h-8 w-full rounded-r-sm bg-brand-500 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-40"
+              className="mt-3 h-8 w-full rounded-sm bg-brand-500 text-body font-medium text-white transition-colors duration-150 hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-40"
             >
               应用
             </button>

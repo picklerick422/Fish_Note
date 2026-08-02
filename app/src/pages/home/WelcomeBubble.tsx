@@ -45,7 +45,7 @@ export default function WelcomeBubble() {
           style={{ transformOrigin: 'bottom right' }}
         >
           <img src="./mascot-fish.svg" alt="小鱼" className="h-16 w-16 shrink-0 animate-float-breathe" />
-          <div className="relative max-w-[300px] rounded-r-lg border border-line bg-surface p-4 shadow-pop">
+          <div className="relative max-w-[300px] rounded-lg border border-line bg-surface p-4 shadow-pop">
             <button
               type="button"
               aria-label="关闭欢迎提示"
@@ -54,7 +54,7 @@ export default function WelcomeBubble() {
             >
               <X size={12} />
             </button>
-            <p className="pr-4 text-[13px] leading-[21px] text-ink-700">
+            <p className="pr-4 text-body leading-[21px] text-ink-700">
               <StreamingText text={WELCOME_TEXT} speed={18} />
             </p>
           </div>

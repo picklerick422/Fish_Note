@@ -117,16 +117,22 @@ Layer 3  组件消费                             ← className 直接使用
 
 ## 九、圆角体系
 
-| Token | 值 | 用途 |
+单一标尺，全部使用 Tailwind 标准类名。
+
+| 类名 | 值 | 用途 |
 |---|---|---|
-| `--radius` | `12px` | 基础半径 |
-| `xs` | `6px` | 极小元素 |
-| `sm` | `8px` | 小元素 |
-| `md` | `10px` | 中等元素 |
-| `lg` | `12px` | 卡片、按钮 |
-| `xl` | `16px` | 大卡片 |
-| `r-xl` | `20px` | 弹窗 |
-| `r-pill` | `999px` | 胶囊 / 头像 |
+| `rounded-xs` | `6px` | 极小元素 |
+| `rounded-sm` | `8px` | 小元素、输入框、图标按钮 |
+| `rounded-md` | `12px` | 中等元素、按钮 |
+| `rounded-lg` | `16px` | 卡片 |
+| `rounded-xl` | `20px` | 弹窗、大卡片 |
+| `rounded-2xl` | `24px` | 超大容器 |
+| `rounded-full` | `9999px` | 胶囊 / 头像 |
+
+> ⚠️ 历史坑：早期并存 `r-sm/r-md/r-lg/r-xl` 一套平行键。`rounded-r-md` 会同时命中
+> 自定义键 `r-md` 与 Tailwind 内置的 `rounded-r-{size}`（仅右侧圆角），内置规则在产出
+> CSS 中排在后面从而覆盖右侧，造成左右不对称（`rounded-r-lg` 实为左 16px / 右 12px）。
+> 该套键名已移除，**不要再新增以侧向前缀（t/r/b/l/s/e/tl/tr/br/bl…）开头的圆角键**。
 
 ---
 
@@ -149,6 +155,29 @@ Layer 3  组件消费                             ← className 直接使用
 4. **暗色背景深至 `#101418`**：比纯黑更舒适，品牌色在暗色下整体提亮一档以保持对比度
 5. **`::selection`**：选中文本背景 `var(--brand-100)`，文字 `var(--ink-900)`
 6. **字号基准**：正文 `14px / 22px`，标题 `h1: 22px → h4: 15px`
+
+### 字号标尺（tailwind.config.js `fontSize`）
+
+界面文本一律走标尺类名，不再写 `text-[13px]` 这类任意值。标尺只定义 font-size，
+行高交给 `leading-*`，避免覆盖既有排版。
+
+| 类名 | 值 | 用途 |
+|---|---|---|
+| `text-2xs` | `10px` | 角标、超小说明 |
+| `text-xs` | `11px` | 快捷键、次级标签 |
+| `text-sm` | `12px` | 辅助文案、表单标签 |
+| `text-body` | `13px` | 界面正文（最常用） |
+| `text-md` | `14px` | 长文正文 |
+| `text-lg` | `15px` | 强调正文 / h4 |
+| `text-xl` | `16px` | 小标题 |
+| `text-2xl` | `18px` | 区块标题 |
+| `text-3xl` | `20px` | 页面标题 |
+| `text-4xl` | `24px` | 大标题 |
+| `text-5xl` / `6xl` / `7xl` | `28 / 32 / 36px` | 展示标题、指标数字 |
+
+> 正文键叫 `body` 而非 `base`：色板里已有 `base`（`var(--bg-base)`），
+> 若字号也叫 `base`，`text-base` 会同时产出 font-size 与 color 两条规则。
+> 展示型一次性字号（17 / 22 / 26 / 56px，共 7 处）保留任意值写法，不入标尺。
 
 ---
 

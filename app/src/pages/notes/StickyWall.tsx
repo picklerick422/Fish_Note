@@ -33,7 +33,7 @@ function StickyCard({ note, index, active, isDark, onClick }: StickyCardProps) {
       whileTap={{ scale: 0.98 }}
       onClick={onClick}
       className={cn(
-        'relative mb-4 cursor-pointer break-inside-avoid rounded-r-md p-4 pt-5 shadow-card',
+        'relative mb-4 cursor-pointer break-inside-avoid rounded-md p-4 pt-5 shadow-card',
         active && 'ring-2 ring-brand-500',
       )}
       style={{ background: bg ?? 'var(--surface)' }}
@@ -53,7 +53,7 @@ function StickyCard({ note, index, active, isDark, onClick }: StickyCardProps) {
         )}
         {note.aiGenerated && (
           <span
-            className="flex h-5 items-center gap-0.5 rounded-r-pill px-1.5 text-[10px] font-medium text-white"
+            className="flex h-5 items-center gap-0.5 rounded-full px-1.5 text-2xs font-medium text-white"
             style={{ backgroundImage: 'var(--ai-gradient)' }}
             title="AI 生成"
           >
@@ -65,15 +65,15 @@ function StickyCard({ note, index, active, isDark, onClick }: StickyCardProps) {
 
       {note.kind === 'daily' && (
         <div className="mb-1.5">
-          <Tag type="daily" className="h-5 px-2 text-[11px]" />
+          <Tag type="daily" className="h-5 px-2 text-xs" />
         </div>
       )}
 
-      <div className="text-[15px] font-semibold leading-6 text-ink-900">{note.title}</div>
-      <div className="mt-1.5 line-clamp-6 whitespace-pre-line text-[13px] leading-[22px] text-ink-700/80">
+      <div className="text-lg font-semibold leading-6 text-ink-900">{note.title}</div>
+      <div className="mt-1.5 line-clamp-6 whitespace-pre-line text-body leading-[22px] text-ink-700/80">
         {plainExcerpt(note.contentMarkdown, 160) || '（空白便签）'}
       </div>
-      <div className="mt-2.5 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">
+      <div className="mt-2.5 text-sm leading-[18px] tracking-[0.02em] text-ink-400">
         {format(new Date(note.createdAt), 'M月d日')}
         {note.tags.length > 0 && <span className="ml-2 text-ai-400">#{note.tags[0]}</span>}
       </div>

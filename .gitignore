@@ -3,3 +3,9 @@ harmony/entry/src/main/resources/resfile/webapp/
 
 # 可视化头脑风暴预览文件
 .superpowers/
+
+# 工具目录（workbuddy 记忆/归档）
+.workbuddy/
+
+# UI/UX 审查报告临时产物
+前端UI_UX审查报告.html

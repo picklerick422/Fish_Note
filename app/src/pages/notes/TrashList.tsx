@@ -62,16 +62,16 @@ export default function TrashList({ notes }: TrashListProps) {
               animate={{ y: 0, opacity: 1 }}
               exit={{ height: 0, opacity: 0, overflow: 'hidden' }}
               transition={{ delay: i * 0.04, duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
-              className="rounded-r-md border border-line bg-surface p-3"
+              className="rounded-md border border-line bg-surface p-3"
             >
               <div className="flex items-center gap-1.5">
-                <Tag type={note.kind} className="h-5 px-2 text-[11px]" />
-                <span className="text-[11px] text-ink-300">删除于 {note.deletedAt ? relTime(note.deletedAt) : '—'}</span>
+                <Tag type={note.kind} className="h-5 px-2 text-xs" />
+                <span className="text-xs text-ink-300">删除于 {note.deletedAt ? relTime(note.deletedAt) : '—'}</span>
               </div>
-              <div className="mt-1.5 truncate text-[14px] font-semibold leading-5 text-ink-500 line-through decoration-ink-300/60">
+              <div className="mt-1.5 truncate text-md font-semibold leading-5 text-ink-500 line-through decoration-ink-300/60">
                 {note.title}
               </div>
-              <div className="mt-1 line-clamp-1 text-[12px] leading-[18px] text-ink-400">
+              <div className="mt-1 line-clamp-1 text-sm leading-[18px] text-ink-400">
                 {plainExcerpt(note.contentMarkdown, 60)}
               </div>
               <div className="mt-2 flex items-center gap-2">
@@ -81,7 +81,7 @@ export default function TrashList({ notes }: TrashListProps) {
                     restoreNote(note.id)
                     notify.success(`已恢复「${note.title}」`)
                   }}
-                  className="flex h-7 items-center gap-1 rounded-r-sm px-2 text-[12px] font-medium text-brand-600 transition-colors hover:bg-brand-50"
+                  className="flex h-7 items-center gap-1 rounded-sm px-2 text-sm font-medium text-brand-600 transition-colors hover:bg-brand-50"
                 >
                   <RotateCcw size={12} />
                   恢复
@@ -89,7 +89,7 @@ export default function TrashList({ notes }: TrashListProps) {
                 <button
                   type="button"
                   onClick={() => setPendingDestroy(note)}
-                  className="flex h-7 items-center gap-1 rounded-r-sm px-2 text-[12px] text-red transition-colors hover:bg-red-soft"
+                  className="flex h-7 items-center gap-1 rounded-sm px-2 text-sm text-red transition-colors hover:bg-red-soft"
                 >
                   <Trash2 size={12} />
                   彻底删除
@@ -97,13 +97,13 @@ export default function TrashList({ notes }: TrashListProps) {
               </div>
             </motion.div>
           </ContextMenuTrigger>
-          <ContextMenuContent className="w-36 rounded-r-md">
+          <ContextMenuContent className="w-36 rounded-md">
             <ContextMenuItem
               onClick={() => {
                 restoreNote(note.id)
                 notify.success(`已恢复「${note.title}」`)
               }}
-              className="gap-2 text-[13px]"
+              className="gap-2 text-body"
             >
               <RotateCcw size={14} />
               恢复
@@ -112,7 +112,7 @@ export default function TrashList({ notes }: TrashListProps) {
             <ContextMenuItem
               variant="destructive"
               onClick={() => setPendingDestroy(note)}
-              className="gap-2 text-[13px]"
+              className="gap-2 text-body"
             >
               <Trash2 size={14} />
               彻底删除
@@ -123,7 +123,7 @@ export default function TrashList({ notes }: TrashListProps) {
 
       {/* 彻底删除二次确认 */}
       <AlertDialog open={pendingDestroy !== null} onOpenChange={(open) => !open && setPendingDestroy(null)}>
-        <AlertDialogContent className="rounded-r-xl">
+        <AlertDialogContent className="rounded-xl">
           <AlertDialogHeader>
             <AlertDialogTitle>彻底删除这条便签？</AlertDialogTitle>
             <AlertDialogDescription>
@@ -131,9 +131,9 @@ export default function TrashList({ notes }: TrashListProps) {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-r-sm">取消</AlertDialogCancel>
+            <AlertDialogCancel className="rounded-sm">取消</AlertDialogCancel>
             <AlertDialogAction
-              className="rounded-r-sm bg-red text-white hover:bg-red/90"
+              className="rounded-sm bg-red text-white hover:bg-red/90"
               onClick={() => {
                 if (pendingDestroy) {
                   destroyNote(pendingDestroy.id)

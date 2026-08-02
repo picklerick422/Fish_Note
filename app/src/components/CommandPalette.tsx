@@ -14,6 +14,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useFocusTrap } from '@/hooks/useFocusTrap'
 import { useNotesStore } from '@/store/useNotesStore'
 import { useUIStore } from '@/store/useUIStore'
 
@@ -58,6 +59,8 @@ function PalettePanel() {
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
+  // 焦点陷阱：Tab 不逃逸到背景，关闭后焦点还给 ⌘K 前的元素
+  const panelRef = useFocusTrap<HTMLDivElement>(true)
 
   const items = useMemo<PaletteItem[]>(() => {
     const go = (to: string) => () => {
@@ -121,13 +124,16 @@ function PalettePanel() {
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.16 }}
-      style={{ background: 'rgba(23,26,23,.32)' }}
+      style={{ background: 'var(--overlay)' }}
       onClick={() => setOpen(false)}
     >
       <motion.div
+        ref={panelRef}
         role="dialog"
+        aria-modal="true"
         aria-label="命令面板"
-        className="w-[560px] max-w-[92vw] overflow-hidden rounded-r-lg border border-line bg-surface shadow-pop"
+        onKeyDown={onKeyDown}
+        className="w-[560px] max-w-[92vw] overflow-hidden rounded-lg border border-line bg-surface shadow-pop"
         initial={{ scale: 0.96, y: 8, opacity: 0 }}
         animate={{ scale: 1, y: 0, opacity: 1 }}
         exit={{ scale: 0.97, y: 6, opacity: 0 }}
@@ -138,51 +144,57 @@ function PalettePanel() {
           <Search size={16} className="shrink-0 text-ink-400" />
           <input
             autoFocus
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="palette-list"
+            aria-activedescendant={index >= 0 ? `palette-opt-${index}` : undefined}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value)
               setIndex(0)
             }}
-            onKeyDown={onKeyDown}
             placeholder="搜索页面、便签、AI 操作…"
-            className="h-12 w-full bg-transparent text-[14px] text-ink-900 outline-none placeholder:text-ink-400"
+            className="h-12 w-full bg-transparent text-md text-ink-900 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-brand-500 placeholder:text-ink-400"
           />
-          <kbd className="rounded border border-line bg-subtle px-1.5 py-0.5 font-mono text-[11px] text-ink-400">ESC</kbd>
+          <kbd className="rounded border border-line bg-subtle px-1.5 py-0.5 font-mono text-xs text-ink-400">ESC</kbd>
         </div>
 
-        <div ref={listRef} className="max-h-[320px] overflow-y-auto p-2">
+        <div id="palette-list" ref={listRef} role="listbox" className="max-h-[320px] overflow-y-auto p-2">
           {groups.length === 0 && (
             <div className="flex flex-col items-center py-8">
               <img src="./empty-search.svg" alt="" width={120} />
-              <p className="mt-2 text-[13px] text-ink-400">没有找到「{query}」相关的内容</p>
+              <p className="mt-2 text-body text-ink-400">没有找到「{query}」相关的内容</p>
             </div>
           )}
           {groups.map(({ item, flatIndex, showGroup }) => (
             <div key={item.id}>
               {showGroup && (
-                <div className="px-2.5 pb-1 pt-2.5 text-[12px] tracking-[0.02em] text-ink-400">{item.group}</div>
+                <div className="px-2.5 pb-1 pt-2.5 text-sm tracking-[0.02em] text-ink-400">{item.group}</div>
               )}
               <button
                 type="button"
+                id={`palette-opt-${flatIndex}`}
+                role="option"
+                aria-selected={flatIndex === index}
                 data-index={flatIndex}
                 onClick={item.run}
                 onMouseEnter={() => setIndex(flatIndex)}
                 className={cn(
-                  'relative flex w-full items-center gap-2.5 rounded-r-sm px-2.5 py-2 text-left text-[14px]',
+                  'relative flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-md',
                   flatIndex === index ? 'bg-subtle text-ink-900' : 'text-ink-700',
                 )}
               >
                 {flatIndex === index && (
                   <motion.span
                     layoutId="palette-active"
-                    className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-pill bg-brand-500"
+                    className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-brand-500"
                     transition={{ type: 'spring', stiffness: 500, damping: 35 }}
                   />
                 )}
                 <item.icon size={16} className={item.ai ? 'text-ai-500' : 'text-ink-400'} />
                 <span className="flex-1 truncate">{item.label}</span>
                 {item.hint && (
-                  <span className="font-mono text-[11px] text-ink-300">{item.hint}</span>
+                  <span className="font-mono text-xs text-ink-300">{item.hint}</span>
                 )}
               </button>
             </div>

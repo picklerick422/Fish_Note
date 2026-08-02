@@ -40,13 +40,13 @@ export default function YearHeatmapCard({ baseDelay = 0.1 }: YearHeatmapCardProp
       initial={{ y: 14, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ delay: baseDelay, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-      className="col-span-12 scroll-mt-24 rounded-r-xl border border-line bg-surface p-6 shadow-card"
+      className="col-span-12 scroll-mt-24 rounded-xl border border-line bg-surface p-6 shadow-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-3">
-          <h3 className="text-[16px] font-semibold leading-6 text-ink-900">活跃热力图</h3>
-          <span className="text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">
-            {year} 年共 <span className="tnum font-medium text-ink-700">{yearTotal}</span> 条记录 · 覆盖{' '}
+          <h3 className="text-xl font-semibold leading-6 text-ink-900">活跃热力图</h3>
+          <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">
+            {year} 年共 <span className="tnum font-medium text-ink-700">{yearTotal.toLocaleString()}</span> 条记录 · 覆盖{' '}
             <span className="tnum font-medium text-ink-700">{yearDays}</span> 天
           </span>
         </div>
@@ -61,11 +61,11 @@ export default function YearHeatmapCard({ baseDelay = 0.1 }: YearHeatmapCardProp
           >
             <SelectTrigger
               aria-label="选择年份"
-              className="h-7 w-[90px] gap-1 rounded-r-sm border-line-strong bg-surface text-[12px] text-ink-700 focus:border-brand-500"
+              className="h-7 w-[90px] gap-1 rounded-sm border-line-strong bg-surface text-sm text-ink-700 focus:border-brand-500"
             >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent className="z-50 min-w-[90px] rounded-r-md border-line bg-surface text-[13px] shadow-pop">
+            <SelectContent className="z-50 min-w-[90px] rounded-md border-line bg-surface text-body shadow-pop">
               {[thisYear, thisYear - 1].map((y) => (
                 <SelectItem key={y} value={String(y)} className="cursor-pointer">
                   {y}
@@ -74,11 +74,11 @@ export default function YearHeatmapCard({ baseDelay = 0.1 }: YearHeatmapCardProp
             </SelectContent>
           </Select>
           <div className="flex items-center gap-1.5">
-            <span className="text-[12px] tracking-[0.02em] text-ink-400">少</span>
+            <span className="text-sm tracking-[0.02em] text-ink-400">少</span>
             {HEAT_LEVELS.map((c, i) => (
               <span key={i} className="h-3 w-3 rounded-[3px]" style={{ background: c }} />
             ))}
-            <span className="text-[12px] tracking-[0.02em] text-ink-400">多</span>
+            <span className="text-sm tracking-[0.02em] text-ink-400">多</span>
           </div>
         </div>
       </div>
@@ -90,7 +90,7 @@ export default function YearHeatmapCard({ baseDelay = 0.1 }: YearHeatmapCardProp
             {[0, 2, 4].map((row) => (
               <span
                 key={row}
-                className="absolute left-0 text-[11px] leading-[14px] text-ink-400"
+                className="absolute left-0 text-xs leading-[14px] text-ink-400"
                 style={{ top: row * (CELL + GAP), height: CELL }}
               >
                 {['一', '三', '五'][row / 2]}
@@ -122,7 +122,7 @@ export default function YearHeatmapCard({ baseDelay = 0.1 }: YearHeatmapCardProp
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: baseDelay + 0.7, duration: 0.3 }}
-        className="mt-3 flex items-center gap-1 text-[12px] tracking-[0.02em] text-ink-400"
+        className="mt-3 flex items-center gap-1 text-sm tracking-[0.02em] text-ink-400"
       >
         当前连续 <span className="tnum font-medium text-ink-700">{streak}</span> 天
         <Flame size={12} className="text-amber" fill="var(--amber)" fillOpacity={0.3} />

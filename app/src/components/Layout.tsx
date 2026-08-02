@@ -1,7 +1,16 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
 import { MonitorX } from 'lucide-react'
+import RouteFallback from './shared/RouteFallback'
 import SidebarRail from './SidebarRail'
 import CommandPalette from './CommandPalette'
 
@@ -12,6 +21,7 @@ export interface PageHeaderConfig {
 }
 
 type SetHeader = (cfg: PageHeaderConfig | null) => void
+type FishNoteShell = { startMoving?: () => void }
 
 const PageHeaderContext = createContext<SetHeader>(() => {})
 
@@ -20,6 +30,7 @@ const PageHeaderContext = createContext<SetHeader>(() => {})
  * 注意：config.actions 在 title/subtitle 或 deps 变化时重新捕获；
  * 若 actions 依赖页面内变化的状态，请把相关值放进 deps。
  */
+// eslint-disable-next-line react-refresh/only-export-components
 export function usePageHeader(config: PageHeaderConfig | null, deps: unknown[] = []) {
   const setHeader = useContext(PageHeaderContext)
   useEffect(() => {
@@ -29,7 +40,16 @@ export function usePageHeader(config: PageHeaderConfig | null, deps: unknown[] =
   }, [config?.title, config?.subtitle, setHeader, ...deps])
 }
 
-const G_SHORTCUTS: Record<string, string> = { h: '/', n: '/notes', m: '/fish-assistant', r: '/reports', s: '/stats' }
+/** G then X 跳转表。补齐设置(,)与历史(y)：原先这两页只能靠鼠标进入 */
+const G_SHORTCUTS: Record<string, string> = {
+  h: '/',
+  n: '/notes',
+  m: '/fish-assistant',
+  r: '/reports',
+  s: '/stats',
+  ',': '/settings',
+  y: '/history',
+}
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -88,7 +108,7 @@ export default function Layout() {
       <div className="min-h-[100dvh] bg-base">
         <SidebarRail />
 
-        <div className="pl-[5vw] lg:pl-[5vw]" style={{ minWidth: 0 }}>
+        <div style={{ minWidth: 0, paddingLeft: 'var(--rail-w)' }}>
           {/* PageHeader：sticky 吸顶，滚动时出现 shadow-card。整个 header 可拖拽（actions 区除外） */}
           <header
             className={`sticky top-0 z-30 flex items-center justify-between gap-[1vw] border-b border-line bg-base/90 px-[2vw] backdrop-blur transition-shadow duration-200 ${
@@ -96,7 +116,7 @@ export default function Layout() {
             }`}
             style={{ height: 'var(--system-btn-height, 44px)', paddingRight: 'var(--system-btn-width, 0px)' }}
             onPointerDown={() => {
-              const shell = (window as any).fishNoteShell
+              const shell = (window as unknown as { fishNoteShell?: FishNoteShell }).fishNoteShell
               if (shell?.startMoving) shell.startMoving()
             }}
           >
@@ -111,7 +131,7 @@ export default function Layout() {
               >
                 <h1 className="text-[26px] font-bold leading-7 text-ink-900">{header?.title ?? ''}</h1>
                 {header?.subtitle && (
-                  <span className="truncate text-[13px] leading-none tracking-[0.02em] text-ink-400">
+                  <span className="truncate text-body leading-none tracking-[0.02em] text-ink-400">
                     {header.subtitle}
                   </span>
                 )}
@@ -129,9 +149,19 @@ export default function Layout() {
             </motion.div>
           </header>
 
-          {/* 内容区 max-width 92vw 居中 */}
-          <main className="mx-auto w-full px-[2vw] py-[2vh]" style={{ maxWidth: '92vw' }}>
-            <Outlet />
+          {/* 内容区 max-width 92vw 居中；min(…,100%) 防止导轨占位后横向溢出 */}
+          <main
+            className="mx-auto w-full"
+            style={{
+              maxWidth: 'min(92vw, 100%)',
+              paddingInline: 'var(--gutter-x)',
+              paddingBlock: 'var(--gutter-y)',
+            }}
+          >
+            {/* 内层边界：切换路由时导轨与 PageHeader 保持可见，只有内容区显示加载态 */}
+            <Suspense fallback={<RouteFallback />}>
+              <Outlet />
+            </Suspense>
           </main>
         </div>
 
@@ -141,8 +171,8 @@ export default function Layout() {
         <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-4 bg-base px-8 text-center md:hidden">
           <MonitorX size={40} className="text-ink-300" />
           <div>
-            <p className="text-[16px] font-semibold text-ink-900">请使用桌面端访问</p>
-            <p className="mt-1 text-[13px] text-ink-500">FishNote 为平板/桌面体验设计，请在宽度 ≥ 768px 的窗口中使用</p>
+            <p className="text-xl font-semibold text-ink-900">请使用桌面端访问</p>
+            <p className="mt-1 text-body text-ink-500">FishNote 为平板/桌面体验设计，请在宽度 ≥ 768px 的窗口中使用</p>
           </div>
         </div>
       </div>

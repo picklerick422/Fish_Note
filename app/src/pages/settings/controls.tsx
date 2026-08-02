@@ -33,15 +33,15 @@ export function SettingCard({
     <section
       id={id}
       className={cn(
-        'rounded-r-lg border bg-surface p-6 shadow-card',
+        'rounded-lg border bg-surface p-6 shadow-card',
         danger ? 'border-red bg-red-soft/50' : 'border-line',
         className,
       )}
     >
       {(title || caption) && (
         <header className="mb-4">
-          {title && <h3 className="text-[16px] font-semibold leading-6 text-ink-900">{title}</h3>}
-          {caption && <p className="mt-1 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">{caption}</p>}
+          {title && <h3 className="text-xl font-semibold leading-6 text-ink-900">{title}</h3>}
+          {caption && <p className="mt-1 text-sm leading-[18px] tracking-[0.02em] text-ink-400">{caption}</p>}
         </header>
       )}
       {children}
@@ -64,8 +64,8 @@ export function SettingRow({
   return (
     <div className={cn('flex items-center justify-between gap-6 py-3', className)}>
       <div className="min-w-0">
-        <div className="text-[14px] font-medium leading-[22px] text-ink-900">{label}</div>
-        {hint && <div className="mt-0.5 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">{hint}</div>}
+        <div className="text-md font-medium leading-[22px] text-ink-900">{label}</div>
+        {hint && <div className="mt-0.5 text-sm leading-[18px] tracking-[0.02em] text-ink-400">{hint}</div>}
       </div>
       <div className="flex shrink-0 items-center gap-2">{children}</div>
     </div>
@@ -95,7 +95,7 @@ export function SgSwitch({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        'relative h-[22px] w-10 shrink-0 rounded-r-pill transition-colors duration-200',
+        'relative h-[22px] w-10 shrink-0 rounded-full transition-colors duration-200',
         checked ? (variant === 'ai' ? 'bg-ai-500' : 'bg-brand-500') : 'bg-line-strong',
         disabled && 'cursor-not-allowed opacity-50',
       )}
@@ -133,14 +133,14 @@ export function SgSelect<T extends string>({
       <SelectTrigger
         aria-label={ariaLabel}
         className={cn(
-          'h-[38px] min-w-[120px] gap-2 rounded-r-sm border-line-strong bg-surface text-[13px] text-ink-700',
+          'h-[38px] min-w-[120px] gap-2 rounded-sm border-line-strong bg-surface text-body text-ink-700',
           'hover:border-ink-300 focus:border-brand-500 data-[placeholder]:text-ink-300',
           className,
         )}
       >
         <SelectValue />
       </SelectTrigger>
-      <SelectContent className="z-50 min-w-[120px] rounded-r-md border-line bg-surface text-[13px] shadow-pop">
+      <SelectContent className="z-50 min-w-[120px] rounded-md border-line bg-surface text-body shadow-pop">
         {options.map((o) => (
           <SelectItem key={o.value} value={o.value} className="cursor-pointer">
             {o.label}
@@ -157,10 +157,11 @@ export function SavedFlash({ tick }: { tick: number }) {
   return (
     <motion.span
       key={tick}
+      role="status"
       initial={{ opacity: 0, scale: 0.6 }}
       animate={{ opacity: [0, 1, 1, 0], scale: [0.6, 1, 1, 1] }}
       transition={{ duration: 1, times: [0, 0.2, 0.75, 1], ease: 'easeOut' }}
-      className="inline-flex items-center gap-1 text-[12px] font-medium text-brand-600"
+      className="inline-flex items-center gap-1 text-sm font-medium text-brand-600"
     >
       ✓ 已保存
     </motion.span>
@@ -198,7 +199,7 @@ export function SgModal({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
             className="absolute inset-0"
-            style={{ background: 'rgba(23,26,23,.32)' }}
+            style={{ background: 'var(--overlay)' }}
             onClick={onClose}
           />
           <motion.div
@@ -208,7 +209,7 @@ export function SgModal({
             animate={{ scale: 1, y: 0, opacity: 1 }}
             exit={{ scale: 0.97, y: 4, opacity: 0, transition: { duration: 0.14 } }}
             transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-            className="relative w-full rounded-r-xl border border-line bg-surface p-6 shadow-pop"
+            className="relative w-full rounded-xl border border-line bg-surface p-6 shadow-pop"
             style={{ maxWidth: width }}
           >
             {children}
@@ -240,7 +241,7 @@ export function PrimaryButton({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        'inline-flex h-9 items-center justify-center gap-1.5 rounded-r-sm bg-brand-500 px-4 text-[14px] font-medium text-white',
+        'inline-flex h-9 items-center justify-center gap-1.5 rounded-sm bg-brand-500 px-4 text-md font-medium text-white',
         'transition-colors duration-150 hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
@@ -268,7 +269,7 @@ export function SecondaryButton({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        'inline-flex h-9 items-center justify-center gap-1.5 rounded-r-sm border border-line-strong bg-surface px-4 text-[14px] font-medium text-ink-700',
+        'inline-flex h-9 items-center justify-center gap-1.5 rounded-sm border border-line-strong bg-surface px-4 text-md font-medium text-ink-700',
         'transition-colors duration-150 hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
@@ -296,7 +297,7 @@ export function GhostButton({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        'inline-flex h-9 items-center justify-center gap-1.5 rounded-r-sm px-3 text-[14px] font-medium text-ink-500',
+        'inline-flex h-9 items-center justify-center gap-1.5 rounded-sm px-3 text-md font-medium text-ink-500',
         'transition-colors duration-150 hover:bg-subtle hover:text-ink-900 disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
@@ -324,7 +325,7 @@ export function DangerButton({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        'inline-flex h-9 items-center justify-center gap-1.5 rounded-r-sm px-4 text-[14px] font-medium text-red',
+        'inline-flex h-9 items-center justify-center gap-1.5 rounded-sm px-4 text-md font-medium text-red',
         'transition-colors duration-150 hover:bg-red-soft disabled:cursor-not-allowed disabled:opacity-40',
         className,
       )}

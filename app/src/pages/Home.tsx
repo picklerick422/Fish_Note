@@ -21,7 +21,7 @@ import WelcomeBubble from './home/WelcomeBubble'
 /** 骨架屏 shimmer 块 */
 function Shimmer({ className }: { className?: string }) {
   return (
-    <div className={cn('relative overflow-hidden rounded-r-sm bg-subtle', className)}>
+    <div className={cn('relative overflow-hidden rounded-sm bg-subtle', className)}>
       <motion.div
         className="absolute inset-0"
         style={{
@@ -43,10 +43,10 @@ function HomeSkeleton() {
         <Shimmer className="h-4 w-52" />
       </div>
       {[0, 1, 2, 3].map((i) => (
-        <Shimmer key={i} className="col-span-12 h-32 rounded-r-lg sm:col-span-6 xl:col-span-3" />
+        <Shimmer key={i} className="col-span-12 h-32 rounded-lg sm:col-span-6 xl:col-span-3" />
       ))}
-      <Shimmer className="col-span-12 h-[300px] rounded-r-xl xl:col-span-8" />
-      <Shimmer className="col-span-12 h-[300px] rounded-r-lg xl:col-span-4" />
+      <Shimmer className="col-span-12 h-[300px] rounded-xl xl:col-span-8" />
+      <Shimmer className="col-span-12 h-[300px] rounded-lg xl:col-span-4" />
     </div>
   )
 }
@@ -61,7 +61,7 @@ function FlyingGain({ x, y, amount, onDone }: { x: number; y: number; amount: nu
   const dy = ty - y
   return (
     <motion.span
-      className="pointer-events-none fixed z-[80] font-display text-[18px] font-bold text-brand-500"
+      className="pointer-events-none fixed z-[80] font-display text-2xl font-bold text-brand-500"
       style={{ left: x, top: y }}
       initial={{ opacity: 0 }}
       animate={{
@@ -100,11 +100,11 @@ export default function Home() {
         <button
           type="button"
           onClick={togglePalette}
-          className="flex h-7 w-[280px] items-center gap-2 rounded-r-sm border border-line bg-surface px-3 text-[12px] text-ink-400 shadow-card transition-colors hover:border-line-strong"
+          className="flex h-7 w-[280px] items-center gap-2 rounded-sm border border-line bg-surface px-3 text-sm text-ink-400 shadow-card transition-colors hover:border-line-strong"
         >
           <Search size={14} />
           <span className="flex-1 text-left">搜索便签、页面、AI 操作…</span>
-          <Kbd className="h-5 text-[11px]">⌘K</Kbd>
+          <Kbd className="h-5 text-xs">⌘K</Kbd>
         </button>
         <AISparkleButton size="sm" onClick={() => navigate('/notes?new=1')}>新建便签</AISparkleButton>
       </>

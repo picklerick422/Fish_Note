@@ -28,7 +28,11 @@ const NAV: Array<{ id: SectionId | 'history'; label: string; icon: LucideIcon; a
 export default function Settings() {
   const location = useLocation()
   const navigate = useNavigate()
-  const [active, setActive] = useState<SectionId>('prefs')
+  // 初始 active 直接取当前 hash，避免打开 /settings#ai 时先高亮 prefs 再切换的闪烁
+  const [active, setActive] = useState<SectionId>(() => {
+    const hash = location.hash.replace('#', '') as SectionId
+    return hash === 'ai' || hash === 'shortcuts' || hash === 'data' || hash === 'about' ? hash : 'prefs'
+  })
   const scrollingLockRef = useRef(false)
   const sectionRefs = useRef<Record<SectionId, HTMLElement | null>>({
     prefs: null,
@@ -40,10 +44,17 @@ export default function Settings() {
 
   usePageHeader({ title: '设置', subtitle: '让 FishNote 按你的方式工作' })
 
-  // 打开 /settings#section → 滚动定位
+  // 打开 /settings#section → 滚动定位。
+  // selfNavRef 标记「本次 hash 变化是点击子导航自己造成的」，此时 jump() 已经
+  // 滚过一次，effect 必须跳过，否则 120ms 后会再滚一次，出现二次跳动。
+  const selfNavRef = useRef<string | null>(null)
   useEffect(() => {
     const hash = location.hash.replace('#', '') as SectionId
     if (!hash || !(hash in sectionRefs.current)) return
+    if (selfNavRef.current === hash) {
+      selfNavRef.current = null
+      return
+    }
     const t = setTimeout(() => {
       setActive(hash)
       sectionRefs.current[hash]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -76,6 +87,7 @@ export default function Settings() {
       return
     }
     scrollingLockRef.current = true
+    selfNavRef.current = id
     setActive(id)
     navigate(`#${id}`, { replace: true })
     sectionRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -94,16 +106,17 @@ export default function Settings() {
               <li key={item.id}>
                 <button
                   type="button"
+                  aria-current={selected ? 'true' : undefined}
                   onClick={() => jump(item.id)}
                   className={cn(
-                    'relative flex h-[38px] w-full items-center gap-2.5 rounded-r-sm px-3 text-[14px] transition-colors duration-150',
+                    'relative flex h-[38px] w-full items-center gap-2.5 rounded-sm px-3 text-md transition-colors duration-150',
                     selected ? 'bg-brand-50 font-medium text-brand-700' : 'text-ink-500 hover:bg-subtle hover:text-ink-900',
                   )}
                 >
                   {selected && (
                     <motion.span
                       layoutId="settings-nav-pill"
-                      className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-pill bg-brand-500"
+                      className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-full bg-brand-500"
                       transition={{ type: 'spring', stiffness: 500, damping: 35 }}
                     />
                   )}
@@ -134,7 +147,7 @@ export default function Settings() {
               transition={{ delay: groupIdx * 0.06, duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               className={groupIdx > 0 ? 'mt-8' : ''}
             >
-              <h2 className="mb-3 px-1 text-[13px] font-semibold tracking-[0.02em] text-ink-400">{item.label}</h2>
+              <h2 className="mb-3 px-1 text-body font-semibold tracking-[0.02em] text-ink-500">{item.label}</h2>
               {item.id === 'prefs' && <PreferencesSection />}
               {item.id === 'ai' && <AISection />}
               {item.id === 'shortcuts' && <ShortcutsSection />}

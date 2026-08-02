@@ -15,6 +15,8 @@ import type {
   AskOptions,
   AskResult,
   GenerateReportInput,
+  RefinePlanItemInput,
+  RefinePlanItemResult,
   StreamOptions,
   StructureOptions,
 } from './provider'
@@ -380,6 +382,41 @@ class MockEngine implements AIProvider {
     const out = await streamText(full, opts, 28)
     recordTokens(raw, out)
     return out
+  }
+
+  /** 今日计划单条 AI 完善：关键词规则模拟（拆分 / 备注 / 改优先级 / 措辞完善） */
+  async refinePlanItem(input: RefinePlanItemInput, opts?: StreamOptions): Promise<RefinePlanItemResult> {
+    await sleep(700)
+    throwIfAborted(opts?.signal)
+    const { item, instruction } = input
+    let reply: string
+    let items: PlanItem[]
+    if (/拆分|拆成|分解|分成|细化|具体/.test(instruction)) {
+      const parts = item.text.split(/[、，,;；/]/).map((s) => s.trim()).filter(Boolean)
+      const texts = parts.length > 1 ? parts : [item.text, `${item.text}（细化步骤）`]
+      items = texts.map((t, i) => ({ ...item, id: `${item.id}-r${i}`, text: t, done: false, order: i }))
+      reply = `我把这条计划拆成了 ${items.length} 步，按执行顺序排列。`
+    } else if (/备注|补充|完善|细化|耗时|时间/.test(instruction)) {
+      const note = /预估|耗时|分钟|小时|预计/.test(instruction) ? '预估 30 分钟' : '补充说明待完善'
+      items = [{ ...item, note, order: item.order }]
+      reply = `已为这条计划补充备注：${note}。`
+    } else if (/高优|重要|优先|紧急/.test(instruction)) {
+      items = [{ ...item, priority: 'high', order: item.order }]
+      reply = '已调整为高优（🔴）。'
+    } else if (/中优/.test(instruction)) {
+      items = [{ ...item, priority: 'medium', order: item.order }]
+      reply = '已调整为中优（🟡）。'
+    } else if (/低优|次要|不着急/.test(instruction)) {
+      items = [{ ...item, priority: 'low', order: item.order }]
+      reply = '已调整为低优（🟢）。'
+    } else {
+      items = [{ ...item, text: `${item.text}（已完善）`, order: item.order }]
+      reply = '我帮你把这条计划的表述完善了一下。'
+    }
+    const out = `**${reply}**\n\n\`\`\`plan-json\n${JSON.stringify(items, null, 2)}\n\`\`\``
+    await streamText(out, opts, 30)
+    recordTokens(input.instruction, out)
+    return { reply, planItems: items }
   }
 
   async complete(context: string, opts?: StreamOptions): Promise<string> {

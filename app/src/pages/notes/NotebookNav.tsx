@@ -29,6 +29,16 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { notify } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { useNotesStore } from '@/store/useNotesStore'
@@ -45,7 +55,7 @@ function CountBadge({ n, className }: { n: number; className?: string }) {
       animate={{ scale: 1 }}
       transition={{ type: 'spring', stiffness: 500, damping: 20 }}
       className={cn(
-        'ml-auto shrink-0 rounded-r-pill bg-subtle px-1.5 py-0.5 text-[11px] leading-none text-ink-400',
+        'ml-auto shrink-0 rounded-full bg-subtle px-1.5 py-0.5 text-xs leading-none text-ink-400',
         className,
       )}
     >
@@ -75,7 +85,7 @@ function NavRow({ icon: Icon, dot, label, count, active, onClick, iconClassName,
       onClick={onClick}
       onKeyDown={(e) => e.key === 'Enter' && onClick()}
       className={cn(
-        'group relative flex h-9 cursor-pointer items-center gap-2 rounded-r-sm px-2.5 text-[14px] transition-colors duration-150',
+        'group relative flex h-9 cursor-pointer items-center gap-2 rounded-sm px-2.5 text-md transition-colors duration-150',
         active ? 'bg-brand-50 font-medium text-ink-900' : 'text-ink-700 hover:bg-subtle',
       )}
     >
@@ -100,7 +110,7 @@ function NavRow({ icon: Icon, dot, label, count, active, onClick, iconClassName,
 
 function GroupTitle({ children }: { children: ReactNode }) {
   return (
-    <div className="px-2.5 pb-1 pt-4 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">
+    <div className="px-2.5 pb-1 pt-4 text-sm leading-[18px] tracking-[0.02em] text-ink-400">
       {children}
     </div>
   )
@@ -132,6 +142,8 @@ export default function NotebookNav({ sel, onSelect, notebooks, counts }: Notebo
   const [newName, setNewName] = useState('')
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
+  // 删除笔记本二次确认目标（id + name），null = 未在确认中
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null)
 
   const is = (other: NavSel) => sameSel(sel, other)
 
@@ -188,7 +200,7 @@ export default function NotebookNav({ sel, onSelect, notebooks, counts }: Notebo
             type="button"
             aria-label="新建笔记本"
             onClick={() => setCreating(true)}
-            className="flex h-5 w-5 items-center justify-center rounded-r-sm text-ink-400 transition-colors hover:bg-subtle hover:text-brand-600"
+            className="flex h-5 w-5 items-center justify-center rounded-sm text-ink-400 transition-colors hover:bg-subtle hover:text-brand-600"
           >
             <Plus size={14} />
           </button>
@@ -199,7 +211,7 @@ export default function NotebookNav({ sel, onSelect, notebooks, counts }: Notebo
           const active = is({ t: 'notebook', id: nb.id })
           if (renamingId === nb.id) {
             return (
-              <div key={nb.id} className="flex h-9 items-center gap-2 rounded-r-sm bg-brand-50 px-2.5">
+              <div key={nb.id} className="flex h-9 items-center gap-2 rounded-sm bg-brand-50 px-2.5">
                 <input
                   autoFocus
                   value={renameValue}
@@ -208,7 +220,7 @@ export default function NotebookNav({ sel, onSelect, notebooks, counts }: Notebo
                     if (e.key === 'Enter') commitRename()
                     if (e.key === 'Escape') setRenamingId(null)
                   }}
-                  className="h-6 min-w-0 flex-1 rounded-r-sm border border-line-strong bg-surface px-1.5 text-[13px] outline-none focus:border-brand-500"
+                  className="h-6 min-w-0 flex-1 rounded-sm border border-line-strong bg-surface px-1.5 text-body outline-none focus:border-brand-500"
                 />
                 <button type="button" aria-label="确认" onClick={commitRename} className="text-brand-600">
                   <Check size={14} />
@@ -235,30 +247,26 @@ export default function NotebookNav({ sel, onSelect, notebooks, counts }: Notebo
                           type="button"
                           aria-label="笔记本操作"
                           onClick={(e) => e.stopPropagation()}
-                          className="flex h-5 w-5 items-center justify-center rounded-r-sm text-ink-300 opacity-0 transition-opacity hover:bg-line hover:text-ink-700 group-hover:opacity-100"
+                          className="flex h-5 w-5 items-center justify-center rounded-sm text-ink-300 opacity-0 transition-opacity hover:bg-line hover:text-ink-700 group-hover:opacity-100 focus-visible:opacity-100"
                         >
                           <MoreHorizontal size={14} />
                         </button>
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" className="w-36 rounded-r-md" onClick={(e) => e.stopPropagation()}>
+                      <DropdownMenuContent align="start" className="w-36 rounded-md" onClick={(e) => e.stopPropagation()}>
                         <DropdownMenuItem
                           onClick={() => {
                             setRenamingId(nb.id)
                             setRenameValue(nb.name)
                           }}
-                          className="gap-2 text-[13px]"
+                          className="gap-2 text-body"
                         >
                           <Pencil size={13} />
                           重命名
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           disabled={notebooks.length <= 1}
-                          onClick={() => {
-                            deleteNotebook(nb.id)
-                            if (active) onSelect({ t: 'quick', k: 'all' })
-                            notify.success(`已删除笔记本「${nb.name}」，便签已移至「${notebooks.find((x) => x.id !== nb.id)?.name ?? ''}」`)
-                          }}
-                          className="gap-2 text-[13px] text-red focus:text-red"
+                          onClick={() => setDeleteTarget({ id: nb.id, name: nb.name })}
+                          className="gap-2 text-body text-red focus:text-red"
                         >
                           <Trash2 size={13} />
                           删除
@@ -268,13 +276,13 @@ export default function NotebookNav({ sel, onSelect, notebooks, counts }: Notebo
                   }
                 />
               </ContextMenuTrigger>
-              <ContextMenuContent className="w-36 rounded-r-md" onClick={(e) => e.stopPropagation()}>
+              <ContextMenuContent className="w-36 rounded-md" onClick={(e) => e.stopPropagation()}>
                 <ContextMenuItem
                   onClick={() => {
                     setRenamingId(nb.id)
                     setRenameValue(nb.name)
                   }}
-                  className="gap-2 text-[13px]"
+                  className="gap-2 text-body"
                 >
                   <Pencil size={13} />
                   重命名
@@ -282,12 +290,8 @@ export default function NotebookNav({ sel, onSelect, notebooks, counts }: Notebo
                 <ContextMenuItem
                   disabled={notebooks.length <= 1}
                   variant="destructive"
-                  onClick={() => {
-                    deleteNotebook(nb.id)
-                    if (active) onSelect({ t: 'quick', k: 'all' })
-                    notify.success(`已删除笔记本「${nb.name}」，便签已移至「${notebooks.find((x) => x.id !== nb.id)?.name ?? ''}」`)
-                  }}
-                  className="gap-2 text-[13px]"
+                  onClick={() => setDeleteTarget({ id: nb.id, name: nb.name })}
+                  className="gap-2 text-body"
                 >
                   <Trash2 size={13} />
                   删除
@@ -297,7 +301,7 @@ export default function NotebookNav({ sel, onSelect, notebooks, counts }: Notebo
           )
         })}
         {creating && (
-          <div className="flex h-9 items-center gap-2 rounded-r-sm bg-subtle px-2.5">
+          <div className="flex h-9 items-center gap-2 rounded-sm bg-subtle px-2.5">
             <input
               autoFocus
               value={newName}
@@ -311,7 +315,7 @@ export default function NotebookNav({ sel, onSelect, notebooks, counts }: Notebo
               }}
               onBlur={commitCreate}
               placeholder="笔记本名称"
-              className="h-6 min-w-0 flex-1 rounded-r-sm border border-line-strong bg-surface px-1.5 text-[13px] outline-none focus:border-brand-500"
+              className="h-6 min-w-0 flex-1 rounded-sm border border-line-strong bg-surface px-1.5 text-body outline-none focus:border-brand-500"
             />
           </div>
         )}
@@ -343,19 +347,19 @@ export default function NotebookNav({ sel, onSelect, notebooks, counts }: Notebo
               type="button"
               onClick={() => onSelect(active ? { t: 'quick', k: 'all' } : { t: 'tag', tag })}
               className={cn(
-                'flex h-6 items-center gap-1 rounded-r-pill px-2 text-[12px] transition-colors duration-150',
+                'flex h-6 items-center gap-1 rounded-full px-2 text-sm transition-colors duration-150',
                 active ? 'bg-brand-500 text-white' : 'bg-subtle text-ink-500 hover:bg-brand-50 hover:text-brand-700',
               )}
             >
               #{tag}
-              <span className={cn('text-[10px]', active ? 'text-white/80' : 'text-ink-300')}>{n}</span>
+              <span className={cn('text-2xs', active ? 'text-white/80' : 'text-ink-300')}>{n}</span>
             </button>
           )
         })}
         <button
           type="button"
           onClick={() => notify.info('标签即写即建：在编辑器标签行直接添加即可')}
-          className="flex h-6 items-center rounded-r-pill border border-dashed border-line-strong px-2 text-[12px] text-ink-400 transition-colors hover:border-brand-500 hover:text-brand-600"
+          className="flex h-6 items-center rounded-full border border-dashed border-line-strong px-2 text-sm text-ink-400 transition-colors hover:border-brand-500 hover:text-brand-600"
         >
           + 管理标签
         </button>
@@ -373,6 +377,36 @@ export default function NotebookNav({ sel, onSelect, notebooks, counts }: Notebo
           />
         </div>
       </div>
+
+      {/* 删除笔记本二次确认：明确便签去向，防误触 */}
+      <AlertDialog open={deleteTarget !== null} onOpenChange={(o) => { if (!o) setDeleteTarget(null) }}>
+        <AlertDialogContent className="rounded-xl border-line bg-surface">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-ink-900">删除笔记本「{deleteTarget?.name ?? ''}」？</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteTarget && notebooks.length > 1
+                ? `其中便签将移入「${notebooks.find((x) => x.id !== deleteTarget.id)?.name ?? ''}」，此操作不可撤销。`
+                : '这是最后一个笔记本，无法删除。'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-sm">取消</AlertDialogCancel>
+            <AlertDialogAction
+              className="rounded-sm bg-red text-white hover:bg-red/90"
+              disabled={notebooks.length <= 1}
+              onClick={() => {
+                if (!deleteTarget) return
+                deleteNotebook(deleteTarget.id)
+                if (is({ t: 'notebook', id: deleteTarget.id })) onSelect({ t: 'quick', k: 'all' })
+                notify.success(`已删除笔记本「${deleteTarget.name}」，便签已移至「${notebooks.find((x) => x.id !== deleteTarget.id)?.name ?? ''}」`)
+                setDeleteTarget(null)
+              }}
+            >
+              删除
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </nav>
   )
 }

@@ -15,4 +15,10 @@ export const notify = {
     toast(message, {
       icon: createElement(Sparkles, { size: 16, color: '#A78BFA' }),
     }),
+  /** 可撤销操作：5 秒内显示「撤销」按钮，点击触发 onUndo */
+  undo: (message: string, onUndo: () => void, undoLabel = '撤销') =>
+    toast(message, {
+      action: { label: undoLabel, onClick: onUndo },
+      duration: 5000,
+    }),
 }

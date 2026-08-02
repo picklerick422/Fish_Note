@@ -34,7 +34,7 @@ export default function Tag({ type = 'memo', children, className }: TagProps) {
   return (
     <span
       className={cn(
-        'inline-flex h-6 shrink-0 items-center gap-1 rounded-r-pill px-2.5 text-[12px] font-medium leading-none',
+        'inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2.5 text-sm font-medium leading-none',
         TYPE_STYLES[type],
         className,
       )}

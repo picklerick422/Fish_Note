@@ -24,11 +24,11 @@ const AISparkleButton = forwardRef<HTMLButtonElement, AISparkleButtonProps>(func
       whileTap={{ scale: 0.97 }}
       disabled={disabled || loading}
       className={cn(
-        'relative inline-flex items-center justify-center gap-1.5 overflow-hidden rounded-r-sm font-medium text-white',
+        'relative inline-flex items-center justify-center gap-1.5 overflow-hidden rounded-sm font-medium text-white',
         'transition-shadow duration-200 hover:shadow-ai',
         'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ai-500',
         'disabled:cursor-not-allowed disabled:opacity-60',
-        size === 'sm' ? 'h-7 px-2.5 text-[12px]' : size === 'md' ? 'h-9 px-4 text-[14px]' : 'h-[38px] px-5 text-[14px]',
+        size === 'sm' ? 'h-7 px-2.5 text-sm' : size === 'md' ? 'h-9 px-4 text-md' : 'h-[38px] px-5 text-md',
         className,
       )}
       style={{

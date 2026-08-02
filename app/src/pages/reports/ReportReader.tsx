@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import MarkdownRenderer from '@/components/shared/MarkdownRenderer'
 import Tag from '@/components/shared/Tag'
+import { useFocusTrap } from '@/hooks/useFocusTrap'
 import type { Note, Report } from '@/types'
 import { useNotesStore } from '@/store/useNotesStore'
 import { useSettingsStore } from '@/store/useSettingsStore'
@@ -26,6 +27,8 @@ import { format } from 'date-fns'
 /* ---------------- 便签预览 Drawer（420，右侧滑入） ---------------- */
 
 function NotePreviewDrawer({ note, onClose }: { note: Note | null; onClose: () => void }) {
+  // 焦点陷阱：Tab 循环不逃逸到背景，关闭后焦点还给触发元素
+  const drawerRef = useFocusTrap<HTMLElement>(note !== null)
   return (
     <AnimatePresence>
       {note && (
@@ -36,10 +39,15 @@ function NotePreviewDrawer({ note, onClose }: { note: Note | null; onClose: () =
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
           className="fixed inset-0 z-[70]"
-          style={{ background: 'rgba(23,26,23,.32)' }}
+          style={{ background: 'var(--overlay)' }}
           onClick={onClose}
         >
           <motion.aside
+            ref={drawerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="便签预览"
+            onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
@@ -52,14 +60,14 @@ function NotePreviewDrawer({ note, onClose }: { note: Note | null; onClose: () =
                 <div className="flex items-center gap-2">
                   <Tag type={note.kind} />
                   {note.aiGenerated && (
-                    <span className="flex items-center gap-1 text-[11px] text-ai-500">
+                    <span className="flex items-center gap-1 text-xs text-ai-500">
                       <Sparkles size={11} />
                       AI 整理
                     </span>
                   )}
                 </div>
-                <h3 className="mt-2 truncate text-[16px] font-semibold leading-6 text-ink-900">{note.title}</h3>
-                <p className="mt-0.5 text-[12px] tracking-[0.02em] text-ink-400">
+                <h3 className="mt-2 truncate text-xl font-semibold leading-6 text-ink-900">{note.title}</h3>
+                <p className="mt-0.5 text-sm tracking-[0.02em] text-ink-400">
                   {format(new Date(note.createdAt), 'yyyy年M月d日 HH:mm')}
                 </p>
               </div>
@@ -67,7 +75,7 @@ function NotePreviewDrawer({ note, onClose }: { note: Note | null; onClose: () =
                 type="button"
                 aria-label="关闭预览"
                 onClick={onClose}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-r-sm text-ink-400 transition-colors duration-150 hover:bg-subtle hover:text-ink-700"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm text-ink-400 transition-colors duration-150 hover:bg-subtle hover:text-ink-700"
               >
                 <X size={16} />
               </button>
@@ -136,20 +144,20 @@ export default function ReportReader({ report, onBack, onRegenerate, onDelete }:
   }
 
   const sourcesCard = (
-    <div className="rounded-r-lg border border-line bg-surface p-4 shadow-card">
-      <h4 className="text-[13px] font-semibold text-ink-900">本报告基于</h4>
+    <div className="rounded-lg border border-line bg-surface p-4 shadow-card">
+      <h4 className="text-body font-semibold text-ink-900">本报告基于</h4>
       <div className="mt-2.5 flex flex-col gap-1">
-        {sourceNotes.length === 0 && <p className="text-[12px] text-ink-400">来源便签已被删除</p>}
+        {sourceNotes.length === 0 && <p className="text-sm text-ink-400">来源便签已被删除</p>}
         {sourceNotes.map((note) => (
           <button
             key={note.id}
             type="button"
             onClick={() => setPreviewNote(note)}
-            className="flex items-center gap-2 rounded-r-sm px-2 py-1.5 text-left transition-colors duration-150 hover:bg-subtle"
+            className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-left transition-colors duration-150 hover:bg-subtle"
           >
-            <Tag type={note.kind} className="h-5 shrink-0 px-2 text-[11px]" />
-            <span className="min-w-0 flex-1 truncate text-[13px] text-ink-700">{note.title}</span>
-            <span className="shrink-0 text-[11px] text-ink-400">{format(new Date(note.createdAt), 'M.d')}</span>
+            <Tag type={note.kind} className="h-5 shrink-0 px-2 text-xs" />
+            <span className="min-w-0 flex-1 truncate text-body text-ink-700">{note.title}</span>
+            <span className="shrink-0 text-xs text-ink-400">{format(new Date(note.createdAt), 'M.d')}</span>
           </button>
         ))}
       </div>
@@ -157,9 +165,9 @@ export default function ReportReader({ report, onBack, onRegenerate, onDelete }:
   )
 
   const infoCard = (
-    <div className="rounded-r-lg border border-line bg-surface p-4 shadow-card">
-      <h4 className="text-[13px] font-semibold text-ink-900">报告信息</h4>
-      <dl className="mt-2.5 flex flex-col gap-2 text-[12px] leading-[18px]">
+    <div className="rounded-lg border border-line bg-surface p-4 shadow-card">
+      <h4 className="text-body font-semibold text-ink-900">报告信息</h4>
+      <dl className="mt-2.5 flex flex-col gap-2 text-sm leading-[18px]">
         <div className="flex items-center justify-between">
           <dt className="text-ink-400">生成时间</dt>
           <dd className="text-ink-700">{format(new Date(report.createdAt), 'M月d日 HH:mm')}</dd>
@@ -176,7 +184,7 @@ export default function ReportReader({ report, onBack, onRegenerate, onDelete }:
       <button
         type="button"
         onClick={() => setRaw((v) => !v)}
-        className="mt-3 flex items-center gap-1.5 text-[12px] font-medium text-ink-500 transition-colors duration-150 hover:text-brand-700"
+        className="mt-3 flex items-center gap-1.5 text-sm font-medium text-ink-500 transition-colors duration-150 hover:text-brand-700"
       >
         {raw ? <BookOpen size={13} /> : <FileCode2 size={13} />}
         {raw ? '查看渲染排版' : '查看原始 Markdown'}
@@ -197,15 +205,15 @@ export default function ReportReader({ report, onBack, onRegenerate, onDelete }:
           <button
             type="button"
             onClick={onBack}
-            className="flex h-8 shrink-0 items-center gap-1 rounded-r-sm px-2.5 text-[13px] font-medium text-ink-500 transition-colors duration-150 hover:bg-subtle hover:text-ink-900"
+            className="flex h-8 shrink-0 items-center gap-1 rounded-sm px-2.5 text-body font-medium text-ink-500 transition-colors duration-150 hover:bg-subtle hover:text-ink-900"
           >
             <ArrowLeft size={15} />
             返回
           </button>
           <Tag type={meta.tag} className="shrink-0" />
           <div className="min-w-0">
-            <h2 className="truncate text-[18px] font-semibold leading-6 text-ink-900">{report.title}</h2>
-            <p className="truncate text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">
+            <h2 className="truncate text-2xl font-semibold leading-6 text-ink-900">{report.title}</h2>
+            <p className="truncate text-sm leading-[18px] tracking-[0.02em] text-ink-400">
               {formatRange(report.dateRange)} · 基于 {report.sources.length} {meta.sourceNoun} · {fmtNum(words)} 字
             </p>
           </div>
@@ -215,7 +223,7 @@ export default function ReportReader({ report, onBack, onRegenerate, onDelete }:
             type="button"
             onClick={onRegenerate}
             title="重新生成"
-            className="flex h-9 items-center gap-1.5 rounded-r-sm px-3 text-[13px] font-medium text-ink-500 transition-colors duration-150 hover:bg-subtle hover:text-ink-900"
+            className="flex h-9 items-center gap-1.5 rounded-sm px-3 text-body font-medium text-ink-500 transition-colors duration-150 hover:bg-subtle hover:text-ink-900"
           >
             <RefreshCw size={14} />
             <span className="hidden xl:inline">重新生成</span>
@@ -224,7 +232,7 @@ export default function ReportReader({ report, onBack, onRegenerate, onDelete }:
             type="button"
             onClick={() => void copyReportMarkdown(report)}
             title="复制 Markdown"
-            className="flex h-9 items-center gap-1.5 rounded-r-sm border border-line-strong bg-surface px-3 text-[13px] font-medium text-ink-700 transition-colors duration-150 hover:bg-subtle"
+            className="flex h-9 items-center gap-1.5 rounded-sm border border-line-strong bg-surface px-3 text-body font-medium text-ink-700 transition-colors duration-150 hover:bg-subtle"
           >
             <Copy size={14} />
             <span className="hidden xl:inline">复制 Markdown</span>
@@ -233,7 +241,7 @@ export default function ReportReader({ report, onBack, onRegenerate, onDelete }:
             type="button"
             onClick={() => exportReportMarkdown(report)}
             title="导出 .md"
-            className="flex h-9 items-center gap-1.5 rounded-r-sm border border-line-strong bg-surface px-3 text-[13px] font-medium text-ink-700 transition-colors duration-150 hover:bg-subtle"
+            className="flex h-9 items-center gap-1.5 rounded-sm border border-line-strong bg-surface px-3 text-body font-medium text-ink-700 transition-colors duration-150 hover:bg-subtle"
           >
             <Download size={14} />
             <span className="hidden xl:inline">导出 .md</span>
@@ -242,7 +250,7 @@ export default function ReportReader({ report, onBack, onRegenerate, onDelete }:
             type="button"
             onClick={onDelete}
             title="删除"
-            className="flex h-9 items-center gap-1.5 rounded-r-sm px-3 text-[13px] font-medium text-red transition-colors duration-150 hover:bg-red-soft"
+            className="flex h-9 items-center gap-1.5 rounded-sm px-3 text-body font-medium text-red transition-colors duration-150 hover:bg-red-soft"
           >
             <Trash2 size={14} />
             <span className="hidden xl:inline">删除</span>
@@ -261,9 +269,9 @@ export default function ReportReader({ report, onBack, onRegenerate, onDelete }:
           aria-label="报告目录"
         >
           <div className="sticky top-[calc(var(--system-btn-height,44px)+88px)]">
-            <h4 className="px-2.5 text-[12px] font-semibold tracking-[0.06em] text-ink-400">目录</h4>
+            <h4 className="px-2.5 text-sm font-semibold tracking-[0.06em] text-ink-400">目录</h4>
             <div className="mt-2 flex flex-col">
-              {toc.length === 0 && <p className="px-2.5 text-[12px] text-ink-400">本报告暂无章节</p>}
+              {toc.length === 0 && <p className="px-2.5 text-sm text-ink-400">本报告暂无章节</p>}
               {toc.map((item) => {
                 const active = item.id === activeId
                 return (
@@ -272,7 +280,7 @@ export default function ReportReader({ report, onBack, onRegenerate, onDelete }:
                     type="button"
                     onClick={() => jumpTo(item.id)}
                     className={cn(
-                      'relative rounded-r-sm py-1.5 pr-2.5 text-left text-[13px] leading-5 transition-colors duration-150',
+                      'relative rounded-sm py-1.5 pr-2.5 text-left text-body leading-5 transition-colors duration-150',
                       item.depth === 3 ? 'pl-7' : 'pl-3.5',
                       active ? 'font-medium text-ai-600' : 'text-ink-500 hover:bg-subtle hover:text-ink-700',
                     )}
@@ -296,13 +304,13 @@ export default function ReportReader({ report, onBack, onRegenerate, onDelete }:
         <div ref={contentRef} className="min-w-0">
           <div className="mx-auto max-w-[720px]">
             {raw ? (
-              <pre className="whitespace-pre-wrap rounded-r-md border border-line bg-subtle p-5 font-mono text-[13px] leading-[22px] text-ink-700">
+              <pre className="whitespace-pre-wrap rounded-md border border-line bg-subtle p-5 font-mono text-body leading-[22px] text-ink-700">
                 {report.contentMarkdown}
               </pre>
             ) : (
               <ReportMarkdown markdown={report.contentMarkdown} />
             )}
-            <div className="mt-8 flex items-center gap-2 border-t border-line pt-4 text-[12px] tracking-[0.02em] text-ink-400">
+            <div className="mt-8 flex items-center gap-2 border-t border-line pt-4 text-sm tracking-[0.02em] text-ink-400">
               <Sparkles size={12} className="text-ai-400" />
               本报告由 AI 基于你的 {report.sources.length} {meta.sourceNoun}生成 · {relTime(report.createdAt)}
             </div>

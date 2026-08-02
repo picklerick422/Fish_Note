@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { motion } from 'framer-motion'
 import { format } from 'date-fns'
-import { Check, Copy, RefreshCw, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { Check, Copy, Loader2, RefreshCw, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react'
 import AnswerMarkdown from './AnswerMarkdown'
 import ThinkingAccordion from '@/components/shared/ThinkingAccordion'
 import Tag from '@/components/shared/Tag'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ChatMessage, NoteSource } from '@/types'
 import { useNoteById } from '@/store/useNotesStore'
+import { COPY_FAIL_HINT, copyText } from '@/lib/clipboard'
 import { wordCount } from '@/lib/date'
 import { notify } from '@/lib/toast'
 
@@ -27,11 +28,11 @@ function SourceCard({ source, onOpenSource }: SourceCardProps) {
       <button
         type="button"
         onClick={() => onOpenSource(source.noteId)}
-        className="flex h-full w-full flex-col rounded-r-md border border-line bg-surface p-3 text-left shadow-card transition-all duration-150 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-hover"
+        className="flex h-full w-full flex-col rounded-md border border-line bg-surface p-3 text-left shadow-card transition-all duration-150 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-hover"
       >
-        <div>{note && <Tag type={note.kind} className="h-5 px-2 text-[11px]" />}</div>
-        <div className="mt-1 line-clamp-1 text-[13px] font-semibold leading-[18px] text-ink-900">{source.title}</div>
-        <div className="mt-auto text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">
+        <div>{note && <Tag type={note.kind} className="h-5 px-2 text-xs" />}</div>
+        <div className="mt-1 line-clamp-1 text-body font-semibold leading-[18px] text-ink-900">{source.title}</div>
+        <div className="mt-auto text-sm leading-[18px] tracking-[0.02em] text-ink-400">
           {note ? `${format(new Date(note.createdAt), 'M月d日')} · ${wordCount(note.contentMarkdown)} 字` : '便签已删除'}
         </div>
       </button>
@@ -42,7 +43,7 @@ function SourceCard({ source, onOpenSource }: SourceCardProps) {
             e.stopPropagation()
             navigate(`/notes?open=${note.id}`)
           }}
-          className="absolute bottom-2 right-2 hidden items-center rounded bg-surface px-1 text-[12px] font-medium text-brand-600 hover:text-brand-700 group-hover:flex"
+          className="absolute bottom-2 right-2 hidden items-center rounded bg-surface px-1 text-sm font-medium text-brand-600 hover:text-brand-700 group-hover:flex"
         >
           在编辑器中打开 →
         </button>
@@ -93,14 +94,14 @@ export default function AssistantMessage({
   const tokens = Math.ceil(promptText.length / 2) + Math.ceil(message.content.length / 2)
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(message.content)
-      setCopied(true)
-      notify.success('已复制到剪贴板')
-      setTimeout(() => setCopied(false), 1600)
-    } catch {
-      notify.error('复制失败，请手动选择文本复制')
+    const ok = await copyText(message.content)
+    if (!ok) {
+      notify.error(COPY_FAIL_HINT)
+      return
     }
+    setCopied(true)
+    notify.success('已复制到剪贴板')
+    setTimeout(() => setCopied(false), 1600)
   }
 
   return (
@@ -126,7 +127,7 @@ export default function AssistantMessage({
         }
         transition={{ duration: 0.8 }}
         onAnimationComplete={() => setRing(false)}
-        className="min-w-0 max-w-[90%] flex-1 rounded-r-lg"
+        className="min-w-0 max-w-[90%] flex-1 rounded-lg"
       >
         {/* 深度思考面板：生成时自动展开（key 重挂载），完成后自动折叠 */}
         {hasThinking && (
@@ -144,6 +145,13 @@ export default function AssistantMessage({
           <AnswerMarkdown text={message.content} sources={message.sources} onOpenSource={onOpenSource} />
           {isPending && message.content.length > 0 && (
             <span className="ml-0.5 inline-block h-[1em] w-[2px] translate-y-[0.15em] animate-caret-blink bg-ai-500 align-baseline" />
+          )}
+          {/* 生成中但尚无首 token：给出等待指示，避免气泡全空白 */}
+          {isPending && message.content.length === 0 && (
+            <span className="flex items-center gap-1.5 text-body text-ink-400">
+              <Loader2 size={13} className="animate-spin" />
+              正在思考…
+            </span>
           )}
         </div>
 
@@ -171,7 +179,7 @@ export default function AssistantMessage({
 
         {/* 操作行 */}
         {showActions && (
-          <div className="mt-2.5 flex items-center gap-4 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">
+          <div className="mt-2.5 flex items-center gap-4 text-sm leading-[18px] tracking-[0.02em] text-ink-400">
             <button
               type="button"
               onClick={() => void handleCopy()}

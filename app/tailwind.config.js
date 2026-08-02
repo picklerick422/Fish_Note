@@ -90,19 +90,57 @@ module.exports = {
           DEFAULT: "var(--blue)",
           soft: "var(--blue-soft)",
         },
+        ok: {
+          DEFAULT: "var(--ok)",
+          soft: "var(--ok-soft)",
+        },
       },
+      /**
+       * 单一圆角标尺（design.md §5）。
+       *
+       * 原先并存两套：shadcn 的 xs/sm/md/lg/xl（由 --radius 推导）与设计稿的
+       * r-sm/r-md/r-lg/r-xl。后者是个陷阱——`rounded-r-md` 会同时命中
+       * 自定义键 "r-md" 和 Tailwind 内置的 `rounded-r-{size}`（只圆右侧），
+       * 且内置规则在产出 CSS 中排在后面，右侧圆角被覆盖成 shadcn 的值：
+       *   rounded-r-md → 左 12px / 右 10px
+       *   rounded-r-lg → 左 16px / 右 12px
+       *   rounded-r-xl → 左 20px / 右 16px
+       * 全站 147 处卡片因此左右不对称。现统一为标准名，值取设计稿刻度。
+       */
       borderRadius: {
-        xl: "calc(var(--radius) + 4px)",
-        lg: "var(--radius)",
-        md: "calc(var(--radius) - 2px)",
-        sm: "calc(var(--radius) - 4px)",
-        xs: "calc(var(--radius) - 6px)",
-        /* design.md §5 radii */
-        "r-sm": "8px",
-        "r-md": "12px",
-        "r-lg": "16px",
-        "r-xl": "20px",
-        "r-pill": "999px",
+        xs: "6px",
+        sm: "8px",
+        md: "12px",
+        lg: "16px",
+        xl: "20px",
+        "2xl": "24px",
+      },
+      /**
+       * 字号标尺。此前全站 591 处一律写 `text-[13px]` 这类任意值、标准标尺零使用，
+       * 导致「13 还是 14」全凭手感，改版无从下手。这里把 UI 文本档位固化下来。
+       *
+       * 刻意只给 font-size、不给 line-height：任意值写法本来就只产出 font-size，
+       * 行高由各处的 leading-* 或继承决定；若在此附带 line-height 会改变既有排版。
+       *
+       * 例外：展示型一次性字号（17 / 22 / 26 / 56px，合计 7 处，用于英雄标题与
+       * 大号指标数字）仍写任意值，不入标尺——避免为个位数用例污染刻度。
+       */
+      fontSize: {
+        '2xs': '10px',  // 角标、超小说明
+        xs: '11px',     // 快捷键、次级标签
+        sm: '12px',     // 辅助文案、表单标签
+        // 注意：不能叫 base —— colors 里已有 base(var(--bg-base))，
+        // 同名会让 text-base 同时产出 font-size 与 color 两条规则（撞名陷阱）
+        body: '13px',   // 界面正文（最常用）
+        md: '14px',     // 长文正文（design.md 基准）
+        lg: '15px',     // 强调正文 / h4
+        xl: '16px',     // 小标题
+        '2xl': '18px',  // 区块标题
+        '3xl': '20px',  // 页面标题
+        '4xl': '24px',  // 大标题
+        '5xl': '28px',  // 展示标题
+        '6xl': '32px',  // 指标数字
+        '7xl': '36px',  // 大号指标数字
       },
       boxShadow: {
         card: "var(--shadow-card)",

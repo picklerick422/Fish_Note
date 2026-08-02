@@ -84,7 +84,7 @@ export default function IELTSWelcome({ showAnimation, onSelectFeature }: Props) 
             [0, 1, 2].map((i) => (
               <motion.span
                 key={i}
-                className="absolute left-1/2 top-1/2 h-2 w-2 rounded-full bg-ai-300/60 pointer-events-none"
+                className="absolute left-1/2 top-1/2 h-2 w-2 rounded-full bg-ai-400/60 pointer-events-none"
                 initial={{ opacity: 0, y: 0, x: 0, scale: 0 }}
                 animate={{ opacity: [0, 0.7, 0], y: [0, -48 - i * 18], x: [0, (i - 1) * 13], scale: [0, 1, 0.3] }}
                 transition={{ delay: 0.2 + i * 0.18, duration: 1.3, ease: 'easeOut' }}
@@ -94,7 +94,7 @@ export default function IELTSWelcome({ showAnimation, onSelectFeature }: Props) 
       </motion.div>
 
       {/* ── 标题（与 EmptyWelcome 样式完全一致）── */}
-      <h1 className="mt-6 flex text-[24px] font-bold leading-8 text-ink-900">
+      <h1 className="mt-6 flex text-4xl font-bold leading-8 text-ink-900">
         {'雅思备考助手'.split('').map((ch, i) => (
           <motion.span
             key={i}
@@ -111,7 +111,7 @@ export default function IELTSWelcome({ showAnimation, onSelectFeature }: Props) 
         initial={{ y: 8, opacity: 0 }}
         animate={phase === 'ready' ? { y: 0, opacity: 1 } : {}}
         transition={{ delay: 0.5, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-        className="mt-2 text-[14px] leading-[22px] text-ink-500"
+        className="mt-2 text-md leading-[22px] text-ink-500"
       >
         选择一项功能开始备考，或直接在下方向小鱼提问
       </motion.p>
@@ -128,14 +128,14 @@ export default function IELTSWelcome({ showAnimation, onSelectFeature }: Props) 
             whileHover={{ y: -2 }}
             whileTap={{ scale: 0.97 }}
             onClick={() => onSelectFeature(f.key)}
-            className="flex items-center gap-3 rounded-r-lg border border-line bg-surface p-4 text-left shadow-card transition-shadow duration-200 hover:shadow-ai"
+            className="flex items-center gap-3 rounded-lg border border-line bg-surface p-4 text-left shadow-card transition-shadow duration-200 hover:shadow-ai"
           >
             <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] ${f.iconBg}`}>
               <f.icon size={18} strokeWidth={2} />
             </span>
             <div className="min-w-0">
-              <span className="text-[14px] font-medium leading-[22px] text-ink-700">{f.title}</span>
-              <p className="text-[11px] leading-4 text-ink-400 mt-0.5 line-clamp-1">{f.desc}</p>
+              <span className="text-md font-medium leading-[22px] text-ink-700">{f.title}</span>
+              <p className="text-xs leading-4 text-ink-400 mt-0.5 line-clamp-1">{f.desc}</p>
             </div>
           </motion.button>
         ))}

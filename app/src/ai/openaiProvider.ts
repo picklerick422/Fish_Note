@@ -10,10 +10,14 @@ import type {
   AskOptions,
   AskResult,
   GenerateReportInput,
+  RefinePlanItemInput,
+  RefinePlanItemResult,
   StreamOptions,
   StructureOptions,
 } from './provider'
 import { retrieveNotes } from './mockEngine'
+import { parsePlanOutput } from '@/lib/plan'
+import { buildSearchQuery, searchWeb } from '@/lib/search'
 import { useSettingsStore } from '@/store/useSettingsStore'
 import { useStatsStore } from '@/store/useStatsStore'
 import { loadLocalPrefs } from '@/pages/settings/localPrefs'
@@ -24,6 +28,40 @@ function cfg() {
 
 function recordTokens(input: string, output: string) {
   useStatsStore.getState().addTokenUsage(Math.ceil(input.length / 2), Math.ceil(output.length / 2))
+}
+
+/**
+ * 联网搜索第一段：让 AI 决定必应搜索词（基于用户指令 + 目标条目 + 今日计划全量上下文）。
+ * 模型最清楚「相关内容」指什么主题；规则分词仅作 AI 异常时的兜底。
+ */
+async function deriveSearchQuery(
+  instruction: string,
+  itemText: string,
+  contextText: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const sys = `你是搜索关键词提炼器。用户想在「今日计划」中找网络资料，需要你用必应搜索。
+目标条目：${itemText}
+今日计划全量：
+${contextText}
+用户指令：${instruction}
+输出 1 个最适合必应搜索的关键词短语（不超过 20 字，中英皆可；聚焦主题词，去掉语气词与请求句式；若指令未明确主题，用目标条目的主题）。只输出关键词本身，不要引号、不要解释。`
+  try {
+    const raw = await callChat(
+      [
+        { role: 'system', content: sys },
+        { role: 'user', content: instruction },
+      ],
+      { signal },
+    )
+    const query = raw.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').replace(/\s+/g, ' ').slice(0, 60)
+    if (query.length >= 2) {
+      return query
+    }
+  } catch {
+    // AI 提取失败不阻断搜索，回退规则提取
+  }
+  return buildSearchQuery(instruction, itemText)
 }
 
 /** 调用 chat/completions，stream=true，逐 token 回调，返回完整文本 */
@@ -273,6 +311,57 @@ class OpenAIProvider implements AIProvider {
     )
     const sources: NoteSource[] = hits.map((h) => ({ noteId: h.note.id, title: h.note.title, excerpt: h.excerpt }))
     return { answer, sources, thinkingSteps: steps }
+  }
+
+  /* ---------------- 今日计划单条 AI 完善 ---------------- */
+
+  async refinePlanItem(input: RefinePlanItemInput, opts?: StreamOptions): Promise<RefinePlanItemResult> {
+    const today = format(new Date(), 'yyyy年M月d日')
+    const context = input.context
+      .map((pi, i) => `${i + 1}. [${pi.priority}] ${pi.text}${pi.note ? `（备注：${pi.note}）` : ''}`)
+      .join('\n')
+    const historyText = input.history.map((m) => `${m.role === 'user' ? '用户' : 'AI'}：${m.content}`).join('\n')
+    // 联网搜索（两段式）：先让 AI 决定搜索词，再检索必应；结果注入 prompt（URL 来自真实搜索结果，AI 不得编造）
+    let searchNote = ''
+    if (input.search) {
+      const query = await deriveSearchQuery(input.instruction, input.item.text, context, opts?.signal)
+      const hits = await searchWeb(query)
+      if (hits.length > 0) {
+        searchNote =
+          '\n网络搜索结果（必应实时检索，供挑选真实资料）：\n' +
+          hits
+            .map((r, i) => `${i + 1}. ${r.title} — ${r.url}${r.summary ? `\n   ${r.summary.slice(0, 100)}` : ''}`)
+            .join('\n') +
+          '\n若用户指令涉及找文章/资料/链接，请从以上结果中挑选最合适的 1 条：标题写入计划 text，真实 URL 写入该条 note；不要编造搜索结果中不存在的链接。'
+      } else {
+        searchNote = '\n联网搜索未找到相关结果，请如实告知用户未找到合适的文章。'
+      }
+    }
+    const systemPrompt =
+      `你是「FishNote」的计划助手。今天是${today}。用户正在「今日计划」卡片中对一条计划进行对话式修改。\n` +
+      `今日计划全量（供参考）：\n${context || '（空）'}\n\n` +
+      `用户当前选中的条目：${input.item.text}（优先级 ${input.item.priority}${input.item.note ? `，备注：${input.item.note}` : ''}）\n\n` +
+      (input.history.length > 0 ? `对话历史（供连贯修改参考）：\n${historyText}\n\n` : '') +
+      '请按用户指令修改选中条目，规则：\n' +
+      '1. 先输出一句简短中文说明（50 字内，说明修改思路）\n' +
+      '2. 再输出 JSON 代码块 ```plan-json\n[{...}]\n```，数组为修改后的计划条目（1~N 条，替换原条目；多条时按执行顺序排列）。字段：\n' +
+      '   - id: 唯一标识（字符串，如 "pi-1"）\n' +
+      '   - text: 计划内容（一句清晰可执行的话）\n' +
+      '   - done: false\n' +
+      '   - order: 序号（从 0 开始递增）\n' +
+      '   - priority: "high" | "medium" | "low"\n' +
+      '   - note: 补充说明或预估耗时（可选）\n' +
+      `只修改与指令相关的条目，其余信息（备注、优先级）除非用户要求否则保持原样。${searchNote}\n只输出上述格式。`
+    const reply = await callChat(
+      [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: input.instruction },
+      ],
+      opts,
+    )
+    const { planItems, contentMarkdown } = parsePlanOutput(reply)
+    if (planItems.length === 0) throw new Error('AI 未返回有效的计划条目，请重试或换一种说法')
+    return { reply: contentMarkdown || '已根据你的指令完成修改。', planItems }
   }
 
   /* ---------------- IELTS 写作批改 ---------------- */

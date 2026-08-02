@@ -19,8 +19,8 @@ const SHORTCUTS: Array<{ name: string; keys: string[][] }> = [
 /** 组 3 · 快捷键（settings.md）：只读表格卡，行高 44 斑马纹，行 stagger 淡入 */
 export default function ShortcutsSection() {
   return (
-    <SettingCard title="快捷键" caption="macOS 显示 ⌘，Windows / Linux 自动映射为 Ctrl">
-      <div className="overflow-hidden rounded-r-md border border-line">
+    <SettingCard title="快捷键" caption="快捷键在 Windows / Linux 下使用 Ctrl 键（界面统一显示 ⌘）">
+      <div className="overflow-hidden rounded-md border border-line">
         {SHORTCUTS.map((s, i) => (
           <motion.div
             key={s.name}
@@ -32,11 +32,11 @@ export default function ShortcutsSection() {
               i % 2 === 1 && 'bg-subtle',
             )}
           >
-            <span className="text-[14px] font-medium text-ink-900">{s.name}</span>
+            <span className="text-md font-medium text-ink-900">{s.name}</span>
             <span className="flex items-center gap-1.5">
               {s.keys.map((combo, ci) => (
                 <span key={ci} className="flex items-center gap-1">
-                  {ci > 0 && <span className="mx-0.5 text-[11px] text-ink-300">{s.keys.length === 2 && s.name.startsWith('跳转') ? '然后' : '/'}</span>}
+                  {ci > 0 && <span className="mx-0.5 text-xs text-ink-300">{s.keys.length === 2 && s.name.startsWith('跳转') ? '然后' : '/'}</span>}
                   {combo.map((k) => (
                     <Kbd key={k}>{k}</Kbd>
                   ))}
@@ -47,8 +47,8 @@ export default function ShortcutsSection() {
         ))}
         {/* 自定义改键：即将支持（置灰） */}
         <div className="flex h-11 items-center justify-between border-t border-line bg-subtle px-4 opacity-50">
-          <span className="text-[14px] font-medium text-ink-500">自定义改键</span>
-          <span className="text-[12px] text-ink-400">即将支持</span>
+          <span className="text-md font-medium text-ink-500">自定义改键</span>
+          <span className="text-sm text-ink-400">即将支持</span>
         </div>
       </div>
     </SettingCard>

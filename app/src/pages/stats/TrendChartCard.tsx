@@ -108,10 +108,10 @@ export default function TrendChartCard({ range, baseDelay = 0.2 }: TrendChartCar
       initial={{ y: 14, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ delay: baseDelay, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-      className="col-span-12 rounded-r-xl border border-line bg-surface p-6 shadow-card xl:col-span-8"
+      className="col-span-12 rounded-xl border border-line bg-surface p-6 shadow-card xl:col-span-8"
     >
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-[16px] font-semibold leading-6 text-ink-900">记录趋势</h3>
+        <h3 className="text-xl font-semibold leading-6 text-ink-900">记录趋势</h3>
         <SegmentedControl
           size="sm"
           options={[
@@ -125,8 +125,8 @@ export default function TrendChartCard({ range, baseDelay = 0.2 }: TrendChartCar
 
       <div className="mt-4 h-[240px] [&_svg]:!overflow-visible">
         {tooSparse ? (
-          <div className="flex h-full flex-col items-center justify-center gap-2 rounded-r-md border border-dashed border-line-strong">
-            <span className="text-[13px] text-ink-400">数据还太少，再记几天就能看到趋势啦</span>
+          <div className="flex h-full flex-col items-center justify-center gap-2 rounded-md border border-dashed border-line-strong">
+            <span className="text-body text-ink-400">数据还太少，再记几天就能看到趋势啦</span>
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
@@ -194,7 +194,7 @@ export default function TrendChartCard({ range, baseDelay = 0.2 }: TrendChartCar
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: baseDelay + 0.4, duration: 0.3 }}
-          className="mt-3 flex items-center gap-1.5 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400"
+          className="mt-3 flex items-center gap-1.5 text-sm leading-[18px] tracking-[0.02em] text-ink-400"
         >
           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-500" />
           {insight}

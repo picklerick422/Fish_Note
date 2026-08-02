@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router'
 import { Toaster } from 'sonner'
 import Layout from '@/components/Layout'
+import RouteFallback from '@/components/shared/RouteFallback'
 import ThemeRipple, { isRippling } from '@/components/ThemeRipple'
 
 const Home = lazy(() => import('@/pages/Home'))
@@ -12,11 +13,19 @@ const Stats = lazy(() => import('@/pages/Stats'))
 const Settings = lazy(() => import('@/pages/Settings'))
 const History = lazy(() => import('@/pages/History'))
 import { useSettingsStore } from '@/store/useSettingsStore'
-import { loadLocalPrefs } from '@/pages/settings/localPrefs'
+import { useNotesStore } from '@/store/useNotesStore'
+import { loadLocalPrefs, onLocalPrefsChange } from '@/pages/settings/localPrefs'
+
+type FishNoteShell = { setDarkMode?: (dark: boolean) => void }
 
 export default function App() {
   const theme = useSettingsStore((s) => s.theme)
   const setTheme = useSettingsStore((s) => s.setTheme)
+
+  // 应用启动时清理回收站中超过保留期（30 天）的便签
+  useEffect(() => {
+    useNotesStore.getState().purgeExpired()
+  }, [])
 
   // 深浅主题切换（涟漪动画期间跳过 CSS 过渡，因为克隆 DOM + mask 本身就是过渡）
   useEffect(() => {
@@ -26,7 +35,7 @@ export default function App() {
     root.classList.toggle('dark', theme === 'dark')
     const timer = setTimeout(() => root.classList.remove('theme-anim'), 320)
     // 同步系统状态栏/导航栏图标颜色到 ArkWeb 壳
-    const shell = (window as any).fishNoteShell
+    const shell = (window as unknown as { fishNoteShell?: FishNoteShell }).fishNoteShell
     if (shell?.setDarkMode) {
       shell.setDarkMode(theme === 'dark')
     }
@@ -39,7 +48,7 @@ export default function App() {
       // 直接切换 .dark（涟漪动画本身就是视觉过渡，不需要 CSS transition）
       document.documentElement.classList.toggle('dark', target === 'dark')
       // 同步壳暗色模式
-      const shell = (window as any).fishNoteShell
+      const shell = (window as unknown as { fishNoteShell?: FishNoteShell }).fishNoteShell
       if (shell?.setDarkMode) {
         shell.setDarkMode(target === 'dark')
       }
@@ -49,23 +58,27 @@ export default function App() {
     [setTheme],
   )
 
-  // 全局系统主题跟随（影响所有页面，不局限于设置页）
+  // 全局系统主题跟随：本应用中唯一的 system 模式监听点。
+  // 同时订阅 localPrefs，使「任意位置切到跟随系统」都能立刻对齐系统深浅色。
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
     const applyIfSystem = () => {
-      const prefs = loadLocalPrefs()
-      if (prefs.themeMode === 'system') {
+      if (loadLocalPrefs().themeMode === 'system') {
         setTheme(mq.matches ? 'dark' : 'light')
       }
     }
     applyIfSystem()
     mq.addEventListener('change', applyIfSystem)
-    return () => mq.removeEventListener('change', applyIfSystem)
+    const unsubscribe = onLocalPrefsChange(applyIfSystem)
+    return () => {
+      mq.removeEventListener('change', applyIfSystem)
+      unsubscribe()
+    }
   }, [setTheme])
 
   return (
     <HashRouter>
-      <Suspense fallback={null}>
+      <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route element={<Layout />}>
             <Route index element={<Home />} />
@@ -81,16 +94,19 @@ export default function App() {
         </Routes>
       </Suspense>
       <ThemeRipple onImmediateSwitch={handleImmediateSwitch} />
+      {/* Toast 走设计令牌：浅色主题下不再固定黑底白字（原写死 rgba(16,20,24,.92)） */}
       <Toaster
         position="top-center"
+        theme={theme}
         gap={8}
         offset={16}
         toastOptions={{
           style: {
-            background: 'rgba(16,20,24,.92)',
-            color: '#fff',
-            border: 'none',
-            borderRadius: '999px',
+            background: 'var(--toast-bg)',
+            color: 'var(--toast-fg)',
+            border: '1px solid var(--toast-border)',
+            boxShadow: 'var(--shadow-pop)',
+            borderRadius: '12px',
             fontSize: '14px',
           },
         }}

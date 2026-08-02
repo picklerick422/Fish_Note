@@ -1,9 +1,10 @@
+/* eslint-disable react-refresh/only-export-components */
 import { useCallback, useEffect, useRef } from 'react'
 
 // ── 配置 ────────────────────────────────────────────
-const REVEAL_DURATION = 1600 // 圆形裁切展开总时长 ms
+const REVEAL_DURATION = 1000 // 圆形裁切展开总时长 ms（缩短以降低感知延迟）
 const RING_COUNT = 5 // 涟漪环层数
-const RING_GAP = 24 // 环间距 px
+const RING_GAP = 22 // 环间距 px
 const RIPPLE_COLOR = 'var(--brand-300)' // 涟漪环颜色（brand-300 比 400 更亮，深浅主题都显眼）
 
 /** 环的样式：索引 0 是最外圈（最明显），索引越大越靠内 */
@@ -17,8 +18,8 @@ const RING_STYLES = [
 
 /**
  * 影响主题视觉的 CSS 变量列表。
- * 冻结这些变量即可捕获绝大多数元素的旧主题颜色，
- * 避免对每个 DOM 元素调用 getComputedStyle()（原方案 50-200ms 主线程阻塞）。
+ * 冻结这些变量即可捕获新旧主题的颜色差异，代价约 1ms（单次 getComputedStyle）。
+ * Tailwind dark: 硬编码色和 .dark .hljs 等直接色值通过保留 clone 上的 .dark class 处理。
  */
 const THEME_CSS_VARS = [
   '--bg-base', '--bg-subtle', '--surface',
@@ -29,8 +30,11 @@ const THEME_CSS_VARS = [
   '--heat-0', '--heat-1', '--heat-2', '--heat-3', '--heat-4',
   '--ai-50', '--ai-100', '--ai-400', '--ai-500', '--ai-600',
   '--amber', '--amber-soft', '--red', '--red-soft', '--blue', '--blue-soft',
+  '--ok', '--ok-soft',
   '--shadow-card', '--shadow-hover', '--shadow-pop', '--shadow-ai',
   '--code-bg', '--scrollbar-thumb', '--scrollbar-thumb-hover',
+  '--toast-bg', '--toast-fg', '--toast-border',
+  '--overlay', '--tooltip-bg', '--tooltip-fg',
 ]
 
 /** 计算从 (x,y) 覆盖全视口所需最大半径 */
@@ -44,30 +48,35 @@ function maxDist(x: number, y: number): number {
 }
 
 /**
- * 克隆 body 并冻结旧主题的 CSS 变量值。
+ * 克隆 body 并冻结旧主题。
  *
- * 原理：CSS 自定义属性沿 DOM 树继承。在克隆根元素上以内联样式
- * 设置旧主题的变量值，所有后代元素自动继承旧值，不受 document root
- * 变量变更的影响。代价约 1-3ms（vs. 原方案逐个元素 getComputedStyle 的 50-200ms）。
+ * 策略（~1ms，vs. 旧 TreeWalker getComputedStyle 逐元素的 50-200ms）：
+ * 1. cloneNode(true) 深克隆 body（浏览器原生 C++ 实现）
+ * 2. 保留旧主题的 class（.dark 或 .theme-light）到克隆根，使硬编码
+ *    选择器（.dark .hljs、Tailwind dark:bg-gray-900）在克隆内继续匹配
+ * 3. 冻结 :root CSS 变量到克隆根的 inline style，阻断新主题变量继承
  */
-function cloneWithFrozenTheme(): HTMLElement {
+function cloneBodyWithOldTheme(): HTMLElement {
   const clone = document.body.cloneNode(true) as HTMLElement
+  const rootEl = document.documentElement
 
-  // 读取当前主题所有 CSS 变量值并冻结在克隆根元素上
-  const rootCS = getComputedStyle(document.documentElement)
-  const frozen: string[] = []
+  // 保留旧主题 class：确保 .dark .hljs / dark:xxx 等硬编码选择器在克隆内仍然生效
+  if (rootEl.classList.contains('dark')) {
+    clone.classList.add('dark')
+  }
+
+  // 冻结当前主题的 CSS 变量值到克隆根（inline style 优先级 > :root 继承）
+  const rootCS = getComputedStyle(rootEl)
   for (const v of THEME_CSS_VARS) {
     const val = rootCS.getPropertyValue(v).trim()
-    if (val) frozen.push(`${v}:${val}`)
+    if (val) clone.style.setProperty(v, val)
   }
-  clone.style.cssText = frozen.join(';')
 
   return clone
 }
 
-/** 创建涟漪环元素（固定尺寸 + transform scale，纯 GPU 合成） */
-function createRings(root: HTMLElement, x: number, y: number, maxR: number): HTMLDivElement[] {
-  const baseSize = maxR * 2
+/** 创建涟漪环元素（width/height 动态变化方案，兼容性好） */
+function createRings(root: HTMLElement, x: number, y: number): HTMLDivElement[] {
   const rings: HTMLDivElement[] = []
   for (let i = 0; i < RING_COUNT; i++) {
     const ring = document.createElement('div')
@@ -76,29 +85,19 @@ function createRings(root: HTMLElement, x: number, y: number, maxR: number): HTM
       position: 'fixed',
       left: `${x}px`,
       top: `${y}px`,
-      width: `${baseSize}px`,
-      height: `${baseSize}px`,
+      width: '0px',
+      height: '0px',
       borderRadius: '50%',
       border: `${s.border}px solid ${RIPPLE_COLOR}`,
       opacity: String(s.opacity),
-      transform: 'translate(-50%, -50%) scale(0)',
+      transform: 'translate(-50%, -50%)',
       zIndex: '2147483647',
       pointerEvents: 'none',
-      willChange: 'transform',
     })
     root.appendChild(ring)
     rings.push(ring)
   }
   return rings
-}
-
-/** 每帧更新涟漪环的 scale（不触发 layout/paint） */
-function updateRings(rings: HTMLDivElement[], maxR: number, r: number) {
-  for (let i = 0; i < RING_COUNT; i++) {
-    const ringR = Math.max(0, r - i * RING_GAP)
-    const scale = ringR / maxR
-    rings[i].style.transform = `translate(-50%, -50%) scale(${scale})`
-  }
 }
 
 // ── 模块级 API ──────────────────────────────────────
@@ -119,6 +118,8 @@ interface ThemeRippleProps {
 export default function ThemeRipple({ onImmediateSwitch }: ThemeRippleProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const cbRef = useRef(onImmediateSwitch)
+  // 动画清理句柄：新点击到达时取消旧动画，无冷却
+  const cancelRef = useRef<(() => void) | null>(null)
 
   // 同步最新回调到 ref（避免 React 19 render 期间访问 ref 的警告）
   useEffect(() => {
@@ -127,7 +128,13 @@ export default function ThemeRipple({ onImmediateSwitch }: ThemeRippleProps) {
 
   const trigger = useCallback((x: number, y: number, target: 'light' | 'dark') => {
     const root = containerRef.current
-    if (!root || isRippling) return  // 防止并发动画导致 DOM 冲突和闪烁
+    if (!root) return
+
+    // 取消进行中的动画：移除旧 overlay + 旧环 + 停 rAF，即时响应新点击
+    if (cancelRef.current) {
+      cancelRef.current()
+      cancelRef.current = null
+    }
 
     const curDark = document.documentElement.classList.contains('dark')
     const tgtDark = target === 'dark'
@@ -136,36 +143,47 @@ export default function ThemeRipple({ onImmediateSwitch }: ThemeRippleProps) {
     isRippling = true
 
     if (sameTheme) {
-      // 同色切换：只播涟漪环 + 光点，不需要主题变更
+      // 同色切换：只播涟漪环，不需要主题变更
       const maxR = maxDist(x, y) + 80
-      const rings = createRings(root, x, y, maxR)
+      const rings = createRings(root, x, y)
+      let raf = 0
       const t0 = performance.now()
       function frame(now: number) {
         const elapsed = now - t0
         const p = Math.min(elapsed / REVEAL_DURATION, 1)
         const eased = p >= 1 ? 1 : 1 - Math.pow(2, -10 * p)
         const r = eased * maxR
-        updateRings(rings, maxR, r)
+        for (let i = 0; i < RING_COUNT; i++) {
+          const ringR = Math.max(0, r - i * RING_GAP)
+          const size = ringR * 2
+          rings[i].style.width = `${size}px`
+          rings[i].style.height = `${size}px`
+        }
         if (p < 1) {
-          requestAnimationFrame(frame)
+          raf = requestAnimationFrame(frame)
         } else {
-          rings.forEach((r) => r.remove())
-          // 延迟一帧重置，确保浏览器完成 DOM 清理的首次绘制
+          rings.forEach((rng) => rng.remove())
+          cancelRef.current = null
           requestAnimationFrame(() => { isRippling = false })
         }
       }
-      requestAnimationFrame(frame)
+      cancelRef.current = () => {
+        cancelAnimationFrame(raf)
+        rings.forEach((rng) => rng.remove())
+        isRippling = false
+      }
+      raf = requestAnimationFrame(frame)
       return
     }
 
-    // ── 主题改变：克隆（CSS 变量冻结）+ 切换 + mask 圆形揭示 ──
+    // ── 主题改变：克隆 + 切换 + mask 圆形揭示 ──
     const sX = window.scrollX
     const sY = window.scrollY
     const vh = window.innerHeight
     const maxR = maxDist(x, y) + 80
 
-    // 1. 克隆 body 并冻结 CSS 变量（~1-3ms，替代逐个元素 getComputedStyle 的 50-200ms）
-    const clone = cloneWithFrozenTheme()
+    // 1. 克隆 body 并冻结旧主题（~1ms，vs 旧 TreeWalker 方案的 50-200ms）
+    const clone = cloneBodyWithOldTheme()
 
     // 2. 全屏 overlay（承载克隆 DOM + mask 圆形孔洞）
     const overlay = document.createElement('div')
@@ -179,7 +197,7 @@ export default function ThemeRipple({ onImmediateSwitch }: ThemeRippleProps) {
       `position:absolute;top:${-sY}px;left:${-sX}px;`,
       `width:${document.documentElement.scrollWidth}px;`,
       `min-height:${Math.max(document.documentElement.scrollHeight, vh)}px;`,
-      clone.style.cssText, // 追加冻结的 CSS 变量
+      clone.style.cssText, // 追加冻结的 CSS 变量 + class
     ].join('')
     overlay.appendChild(clone)
     root.appendChild(overlay)
@@ -187,10 +205,11 @@ export default function ThemeRipple({ onImmediateSwitch }: ThemeRippleProps) {
     // 3. 立即切换主题（被 overlay 遮住，用户看不到）
     cbRef.current(target)
 
-    // 4. 涟漪环（GPU 合成，只改 transform）
-    const rings = createRings(root, x, y, maxR)
+    // 4. 涟漪环
+    const rings = createRings(root, x, y)
 
     // 5. rAF 循环：mask + 涟漪环同步
+    let raf = 0
     const t0 = performance.now()
     function frame(now: number) {
       const elapsed = now - t0
@@ -203,18 +222,30 @@ export default function ThemeRipple({ onImmediateSwitch }: ThemeRippleProps) {
         `radial-gradient(circle ${r}px at ${x}px ${y}px, transparent 0px, transparent ${r}px, black ${r + 1}px)`
       overlay.style.webkitMaskImage = overlay.style.maskImage
 
-      updateRings(rings, maxR, r)
+      // 涟漪环：环0 在 mask 边缘
+      for (let i = 0; i < RING_COUNT; i++) {
+        const ringR = Math.max(0, r - i * RING_GAP)
+        const size = ringR * 2
+        rings[i].style.width = `${size}px`
+        rings[i].style.height = `${size}px`
+      }
 
       if (p < 1) {
-        requestAnimationFrame(frame)
+        raf = requestAnimationFrame(frame)
       } else {
         overlay.remove()
-        rings.forEach((r) => r.remove())
-        // 延迟一帧重置，确保浏览器完成 DOM 清理的首次绘制
+        rings.forEach((rng) => rng.remove())
+        cancelRef.current = null
         requestAnimationFrame(() => { isRippling = false })
       }
     }
-    requestAnimationFrame(frame)
+    cancelRef.current = () => {
+      cancelAnimationFrame(raf)
+      overlay.remove()
+      rings.forEach((rng) => rng.remove())
+      isRippling = false
+    }
+    raf = requestAnimationFrame(frame)
   }, [])
 
   useEffect(() => {

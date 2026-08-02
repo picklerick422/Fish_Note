@@ -40,7 +40,7 @@ export default function EmptyWelcome({ totalNotes, liveNotes, onPick }: EmptyWel
           initial={{ y: 8, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ delay: 0.1, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-          className="mt-6 text-[24px] font-bold leading-8 text-ink-900"
+          className="mt-6 text-4xl font-bold leading-8 text-ink-900"
         >
           回忆书需要先吃点「料」
         </motion.h1>
@@ -48,7 +48,7 @@ export default function EmptyWelcome({ totalNotes, liveNotes, onPick }: EmptyWel
           initial={{ y: 8, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ delay: 0.18, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-          className="mt-2 text-[14px] leading-[22px] text-ink-500"
+          className="mt-2 text-md leading-[22px] text-ink-500"
         >
           先去工作台记录几条便签吧，之后我就能帮你回忆了
         </motion.p>
@@ -58,7 +58,7 @@ export default function EmptyWelcome({ totalNotes, liveNotes, onPick }: EmptyWel
           transition={{ delay: 0.26, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
           className="mt-5"
         >
-          <Button className="h-9 rounded-r-sm px-4" onClick={() => navigate('/')}>
+          <Button className="h-9 rounded-sm px-4" onClick={() => navigate('/')}>
             去记录
           </Button>
         </motion.div>
@@ -78,7 +78,7 @@ export default function EmptyWelcome({ totalNotes, liveNotes, onPick }: EmptyWel
       </motion.div>
 
       {/* 标题：词级（逐字）stagger 60ms */}
-      <h1 className="mt-6 flex text-[24px] font-bold leading-8 text-ink-900" aria-label={TITLE}>
+      <h1 className="mt-6 flex text-4xl font-bold leading-8 text-ink-900" aria-label={TITLE}>
         {TITLE.split('').map((ch, i) => (
           <motion.span
             key={i}
@@ -95,7 +95,7 @@ export default function EmptyWelcome({ totalNotes, liveNotes, onPick }: EmptyWel
         initial={{ y: 8, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ delay: 0.5, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-        className="mt-2 text-[14px] leading-[22px] text-ink-500"
+        className="mt-2 text-md leading-[22px] text-ink-500"
       >
         我已经读完了你的 {totalNotes.toLocaleString()} 条便签。问点什么，比如——
       </motion.p>
@@ -112,12 +112,12 @@ export default function EmptyWelcome({ totalNotes, liveNotes, onPick }: EmptyWel
             whileHover={{ y: -2 }}
             whileTap={{ scale: 0.97 }}
             onClick={() => onPick(s.text)}
-            className="flex items-center gap-3 rounded-r-lg border border-line bg-surface p-4 text-left shadow-card transition-shadow duration-200 hover:shadow-ai"
+            className="flex items-center gap-3 rounded-lg border border-line bg-surface p-4 text-left shadow-card transition-shadow duration-200 hover:shadow-ai"
           >
             <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] ${s.iconClass}`}>
               <s.icon size={18} strokeWidth={2} />
             </span>
-            <span className="text-[14px] font-medium leading-[22px] text-ink-700">{s.text}</span>
+            <span className="text-md font-medium leading-[22px] text-ink-700">{s.text}</span>
           </motion.button>
         ))}
       </div>

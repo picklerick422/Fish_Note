@@ -26,6 +26,8 @@ interface PomodoroState {
   getActiveSession: () => PomodoroSession | undefined
   getTodaySessions: () => PomodoroSession[]
   clearCompleted: () => void
+  /** 检查运行中的会话是否到点，到点自动标记完成。返回本次新完成的会话（供通知），无则 null */
+  checkAndComplete: () => PomodoroSession | null
 }
 
 export const usePomodoroStore = create<PomodoroState>()(
@@ -111,7 +113,8 @@ export const usePomodoroStore = create<PomodoroState>()(
       getActiveSession: () => get().sessions.find((s) => s.id === get().activeSessionId),
 
       getTodaySessions: () => {
-        const today = new Date().toISOString().slice(0, 10)
+        const now = new Date()
+        const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
         return get().sessions.filter((s) => s.createdAt.slice(0, 10) === today)
       },
 
@@ -119,6 +122,17 @@ export const usePomodoroStore = create<PomodoroState>()(
         set((s) => ({
           sessions: s.sessions.filter((ses) => ses.status !== 'completed' && ses.status !== 'cancelled'),
         })),
+
+      checkAndComplete: () => {
+        const s = get()
+        const active = s.sessions.find((ses) => ses.id === s.activeSessionId && ses.status === 'running')
+        if (!active) return null
+        if (getElapsedSeconds(active) >= active.targetMinutes * 60) {
+          s.completeSession(active.id)
+          return { ...active, status: 'completed' as const }
+        }
+        return null
+      },
     }),
     { name: 'sg-pomodoro', version: 2, storage: createThrottledStorage() },
   ),

@@ -41,15 +41,15 @@ function FilterDropdown({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="flex h-9 items-center gap-1.5 rounded-r-sm border border-line bg-surface px-3 text-[13px] text-ink-700 shadow-card transition-colors duration-150 hover:border-line-strong"
+          className="flex h-9 items-center gap-1.5 rounded-sm border border-line bg-surface px-3 text-body text-ink-700 shadow-card transition-colors duration-150 hover:border-line-strong"
         >
           {label}
           <ChevronDown size={14} className="text-ink-400" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-[120px] rounded-r-md border-line bg-surface shadow-pop">
+      <DropdownMenuContent align="end" className="min-w-[120px] rounded-md border-line bg-surface shadow-pop">
         {options.map((opt) => (
-          <DropdownMenuItem key={opt.value} className="justify-between gap-2 text-[13px]" onClick={() => onChange(opt.value)}>
+          <DropdownMenuItem key={opt.value} className="justify-between gap-2 text-body" onClick={() => onChange(opt.value)}>
             {opt.label}
             {opt.value === value && <Check size={14} className="text-brand-600" />}
           </DropdownMenuItem>
@@ -87,6 +87,9 @@ export default function ReportList({ reports, highlightId, onOpen, onRegenerate,
     for (const r of reports) set.add(String(new Date(r.createdAt).getFullYear()))
     return [...set].sort((a, b) => Number(b) - Number(a))
   }, [reports])
+
+  // 是否有生效的筛选（用于空态提示「清除筛选」）
+  const hasFilter = type !== 'all' || year !== 'all' || query.trim() !== ''
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -154,7 +157,7 @@ export default function ReportList({ reports, highlightId, onOpen, onRegenerate,
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜索报告…"
               aria-label="搜索报告"
-              className="h-9 w-[180px] rounded-r-sm border border-line bg-surface pl-8 pr-3 text-[13px] text-ink-900 shadow-card outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-ink-400 focus:border-brand-500 focus:shadow-[0_0_0_3px_var(--brand-100)]"
+              className="h-9 w-[180px] rounded-sm border border-line bg-surface pl-8 pr-3 text-body text-ink-900 shadow-card outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-ink-400 focus:border-brand-500 focus:shadow-[0_0_0_3px_var(--brand-100)]"
             />
           </div>
           <FilterDropdown
@@ -181,14 +184,25 @@ export default function ReportList({ reports, highlightId, onOpen, onRegenerate,
           image="./empty-search.svg"
           imageWidth={220}
           title="没有找到匹配的报告"
-          description="试试调整类型、年份或搜索关键词"
+          description={hasFilter ? '试试调整类型、年份或搜索关键词' : '还没有生成过报告'}
           className="py-16"
+          action={
+            hasFilter ? (
+              <button
+                type="button"
+                onClick={() => { setType('all'); setYear('all'); setQuery('') }}
+                className="h-9 rounded-sm px-4 text-md font-medium text-brand-600 transition-colors duration-150 hover:bg-brand-50"
+              >
+                清除筛选
+              </button>
+            ) : undefined
+          }
         />
       ) : (
         <div
           className={
             view === 'grid'
-              ? 'mt-6 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-5'
+              ? 'mt-6 grid grid-cols-[repeat(auto-fill,minmax(min(340px,100%),1fr))] gap-5'
               : 'mt-6 flex flex-col gap-3'
           }
         >

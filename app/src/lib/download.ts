@@ -5,9 +5,10 @@
 import { notify } from '@/lib/toast'
 
 /** 鸿蒙壳注入的原生桥（见 harmony/entry/src/main/ets/pages/Index.ets） */
-interface FishNoteShell {
+export interface FishNoteShell {
   saveFile: (filename: string, base64: string) => void
 }
+/** 联网搜索不走桥方法（javaScriptProxy 注入调用在真机报 non-injected），改走 URL scheme 通道，见 @/lib/search */
 
 declare global {
   interface Window {

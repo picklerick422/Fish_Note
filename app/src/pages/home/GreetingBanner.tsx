@@ -48,10 +48,10 @@ export default function GreetingBanner() {
   const weekdayKey = WEEKDAYS_CN[now.getDay()]
 
   return (
-    <div className="col-span-12 flex items-end justify-between">
+    <div className="col-span-12 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
       <div>
         {/* 问候语：按字 stagger 70ms，y 16→0 */}
-        <h2 className="text-[32px] font-bold leading-10 tracking-[-0.02em] text-ink-900">
+        <h2 className="text-6xl font-bold leading-10 tracking-[-0.02em] text-ink-900">
           {greeting.split('').map((ch, i) => (
             <motion.span
               key={`${i}-${ch}`}
@@ -68,12 +68,12 @@ export default function GreetingBanner() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 0.3, duration: 0.3 }}
-          className="mt-1.5 flex items-baseline gap-0.5 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400"
+          className="mt-1.5 flex items-baseline gap-0.5 text-sm leading-[18px] tracking-[0.02em] text-ink-400"
         >
           <span>今天是</span>
-          <RollingNumber value={now.getMonth() + 1} className="tnum text-[12px] leading-[18px]" />
+          <RollingNumber value={now.getMonth() + 1} className="tnum text-sm leading-[18px]" />
           <span>月</span>
-          <RollingNumber value={now.getDate()} className="tnum text-[12px] leading-[18px]" />
+          <RollingNumber value={now.getDate()} className="tnum text-sm leading-[18px]" />
           <span>日</span>
           <AnimatePresence mode="popLayout">
             <motion.span
@@ -95,10 +95,10 @@ export default function GreetingBanner() {
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.4, duration: 0.3 }}
-          className="flex items-center gap-2.5 rounded-r-md border border-line bg-surface px-3.5 py-2 shadow-card"
+          className="flex items-center gap-2.5 rounded-md border border-line bg-surface px-3.5 py-2 shadow-card"
         >
-          <span className="flex items-baseline gap-0.5 text-[12px] font-medium text-ink-500">
-            <RollingNumber value={now.getMonth() + 1} className="tnum text-[12px] font-medium" />
+          <span className="flex items-baseline gap-0.5 text-sm font-medium text-ink-500">
+            <RollingNumber value={now.getMonth() + 1} className="tnum text-sm font-medium" />
             <span>月</span>
           </span>
           <span className="tnum font-display text-[22px] font-bold leading-none text-ink-900">
@@ -113,7 +113,7 @@ export default function GreetingBanner() {
           initial={{ scale: 0.6, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={{ delay: 0.5, type: 'spring', stiffness: 500, damping: 22 }}
-          className="flex items-center gap-1.5 rounded-r-pill bg-amber-soft px-3.5 py-2"
+          className="flex items-center gap-1.5 rounded-full bg-amber-soft px-3.5 py-2"
         >
           <motion.span
             animate={{ rotate: [0, 6, -6, 0] }}
@@ -122,8 +122,8 @@ export default function GreetingBanner() {
           >
             <Flame size={16} className="text-amber" fill="var(--amber)" fillOpacity={0.25} />
           </motion.span>
-          <span className="text-[13px] text-amber">
-            连续记录 <span className="tnum font-display text-[15px] font-semibold">{streak}</span> 天
+          <span className="text-body text-amber">
+            连续记录 <span className="tnum font-display text-lg font-semibold">{streak}</span> 天
           </span>
         </motion.button>
       </div>

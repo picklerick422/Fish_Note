@@ -177,7 +177,7 @@ export default function Reports() {
               <button
                 type="button"
                 onClick={backToList}
-                className="h-9 rounded-r-sm bg-brand-500 px-4 text-[14px] font-medium text-white transition-colors duration-150 hover:bg-brand-600"
+                className="h-9 rounded-sm bg-brand-500 px-4 text-md font-medium text-white transition-colors duration-150 hover:bg-brand-600"
               >
                 返回报告中心
               </button>

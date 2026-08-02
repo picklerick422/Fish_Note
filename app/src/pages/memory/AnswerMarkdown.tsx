@@ -33,12 +33,16 @@ function linkifyCitations(text: string, sources: NoteSource[]): string {
       linked.add(s.noteId)
     }
   }
-  // 第二遍：替换首次出现的裸标题
+  // 第二遍：替换首次出现的裸标题。只用 indexOf 会命中正文任意位置的
+  // 同名短串（含代码块/URL/更长词语），故用「独立词边界」正则约束。
   for (const s of sorted) {
     if (linked.has(s.noteId) || !s.title) continue
-    const idx = out.indexOf(s.title)
-    if (idx >= 0) {
-      out = out.slice(0, idx) + toLink(s) + out.slice(idx + s.title.length)
+    const escaped = s.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const re = new RegExp(`(^|[^\\w\\u4e00-\\u9fff#])${escaped}(?=$|[^\\w\\u4e00-\\u9fff])`)
+    const m = re.exec(out)
+    if (m && m.index !== undefined) {
+      const start = m.index + m[1].length
+      out = out.slice(0, start) + toLink(s) + out.slice(start + s.title.length)
     }
   }
   return out
@@ -59,7 +63,7 @@ function CitationChip({ noteId, children, onOpenSource }: CitationChipProps) {
         <button
           type="button"
           onClick={() => onOpenSource(noteId)}
-          className="mx-0.5 inline-flex translate-y-[-1px] cursor-pointer items-center gap-1 rounded-r-pill bg-brand-50 px-2 py-px align-baseline text-[12px] font-medium leading-[18px] text-brand-700 transition-colors duration-150 hover:bg-brand-100"
+          className="mx-0.5 inline-flex translate-y-[-1px] cursor-pointer items-center gap-1 rounded-full bg-brand-50 px-2 py-px align-baseline text-sm font-medium leading-[18px] text-brand-700 transition-colors duration-150 hover:bg-brand-100"
         >
           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-500" />
           {children}
@@ -68,28 +72,28 @@ function CitationChip({ noteId, children, onOpenSource }: CitationChipProps) {
       <HoverCardContent
         side="top"
         align="start"
-        className="w-[260px] rounded-r-lg border-line bg-surface p-3 shadow-pop"
+        className="w-[260px] rounded-lg border-line bg-surface p-3 shadow-pop"
       >
         {note ? (
           <div>
-            <div className="flex items-center gap-1.5 text-[13px] font-semibold leading-[18px] text-ink-900">
+            <div className="flex items-center gap-1.5 text-body font-semibold leading-[18px] text-ink-900">
               <NotebookPen size={13} className="shrink-0 text-ink-400" />
               <span className="line-clamp-1">{note.title}</span>
             </div>
-            <div className="mt-1 text-[12px] leading-[18px] tracking-[0.02em] text-ink-400">
+            <div className="mt-1 text-sm leading-[18px] tracking-[0.02em] text-ink-400">
               {format(new Date(note.createdAt), 'M月d日')} · {wordCount(note.contentMarkdown)} 字
             </div>
-            <p className="mt-1.5 line-clamp-3 text-[12px] leading-[18px] text-ink-500">
+            <p className="mt-1.5 line-clamp-3 text-sm leading-[18px] text-ink-500">
               {note.contentMarkdown
                 .replace(/[#>*`\-|[\]()~]/g, ' ')
                 .replace(/\s+/g, ' ')
                 .trim()
                 .slice(0, 90)}
             </p>
-            <div className="mt-2 text-[12px] font-medium text-brand-600">点击查看完整便签 →</div>
+            <div className="mt-2 text-sm font-medium text-brand-600">点击查看完整便签 →</div>
           </div>
         ) : (
-          <p className="text-[12px] leading-[18px] text-ink-400">该便签已被删除或移动</p>
+          <p className="text-sm leading-[18px] text-ink-400">该便签已被删除或移动</p>
         )}
       </HoverCardContent>
     </HoverCard>

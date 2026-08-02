@@ -9,7 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
-  type MouseEvent as RMouseEvent,
+  type PointerEvent as RPointerEvent,
   type RefObject,
 } from 'react'
 import { useNavigate } from 'react-router'
@@ -29,7 +29,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { wordCount } from '@/lib/date'
+import { relTime, wordCount } from '@/lib/date'
 import { notify } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { useNotesStore } from '@/store/useNotesStore'
@@ -160,13 +160,23 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
   const syncGuard = useRef(0)
   const noteId = note?.id
 
-  /* latest 快照：切便签/卸载时兜底落盘 */
+  /* latest 快照：切便签/卸载时兜底落盘。
+   *
+   * ⚠️ 必须用 loadedId 守卫：noteId 变化后的那一次 render 里，
+   * title/content 仍是「上一条便签」的草稿，若无条件写成
+   * { id: 新 noteId, title: 旧 title } ，紧接着的 flush 就会把旧内容
+   * 覆盖进新便签 —— 旧便签的编辑丢失、新便签被脏写。
+   * 因此仅当草稿确实属于当前 noteId（已由重置 effect 装载）时才更新快照。 */
   const latest = useRef({ id: '', title: '', content: '', dirty: false })
-  latest.current = { id: noteId ?? '', title, content, dirty }
+  const loadedId = useRef<string | undefined>(undefined)
+  if (loadedId.current === noteId) {
+    latest.current = { id: noteId ?? '', title, content, dirty }
+  }
   const flushLatest = useCallback(() => {
     const l = latest.current
     if (l.id && l.dirty) {
       useNotesStore.getState().updateNote(l.id, { title: l.title, contentMarkdown: l.content })
+      latest.current = { ...l, dirty: false }
     }
   }, [])
 
@@ -180,13 +190,31 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
   }, [noteId])
   useEffect(() => () => flushLatest(), [flushLatest])
 
-  /* note id 变化 → 重置本地草稿 */
+  /* 关页/刷新兜底：把 1s 防抖窗口内的草稿写入 store，
+   * 否则最后一个防抖周期内的击键会因 beforeunload 丢失 */
   useEffect(() => {
-    setTitle(note && note.title !== '未命名便签' ? note.title : '')
-    setContent(note?.contentMarkdown ?? '')
+    const onUnload = () => flushLatest()
+    window.addEventListener('beforeunload', onUnload)
+    window.addEventListener('pagehide', onUnload)
+    return () => {
+      window.removeEventListener('beforeunload', onUnload)
+      window.removeEventListener('pagehide', onUnload)
+    }
+  }, [flushLatest])
+
+  /* note id 变化 → 重置本地草稿（本 effect 声明在 flush effect 之后，
+   * 保证同一次 noteId 变更中「先落盘旧草稿、后装载新草稿」） */
+  useEffect(() => {
+    const nextTitle = note && note.title !== '未命名便签' ? note.title : ''
+    const nextContent = note?.contentMarkdown ?? ''
+    setTitle(nextTitle)
+    setContent(nextContent)
     setDirty(false)
     setSaveState('saved')
     setCursor({ ln: 1, col: 1 })
+    // 草稿归属切换到新便签，此后 render 阶段才可继续同步快照
+    loadedId.current = noteId
+    latest.current = { id: noteId ?? '', title: nextTitle, content: nextContent, dirty: false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noteId])
 
@@ -479,22 +507,22 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
     ta.scrollTop = r * (ta.scrollHeight - ta.clientHeight)
   }, [])
 
-  /* 分栏拖拽（1:2 ~ 2:1，notes.md §3.3） */
-  const onDividerDown = (e: RMouseEvent) => {
+  /* 分栏拖拽（1:2 ~ 2:1，notes.md §3.3）：pointer 事件同时覆盖鼠标与触屏 */
+  const onDividerDown = (e: RPointerEvent) => {
     e.preventDefault()
     const box = panesRef.current
     if (!box) return
     const rect = box.getBoundingClientRect()
-    const move = (ev: MouseEvent) => {
+    const move = (ev: PointerEvent) => {
       const r = Math.min(2 / 3, Math.max(1 / 3, (ev.clientX - rect.left) / rect.width))
       setRatio(r)
     }
     const up = () => {
-      window.removeEventListener('mousemove', move)
-      window.removeEventListener('mouseup', up)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
     }
-    window.addEventListener('mousemove', move)
-    window.addEventListener('mouseup', up)
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
   }
 
   const toggleAiEnabled = (v: boolean) => {
@@ -521,7 +549,7 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
           title="选择或新建一条便签"
           description="⌘N 新建 · ⌘K 搜索 · 停笔片刻 AI 帮你接着写"
           action={
-            <Button onClick={onRequestNew} className="rounded-r-sm">
+            <Button onClick={onRequestNew} className="rounded-sm">
               <Plus size={16} />
               新建便签
             </Button>
@@ -555,11 +583,11 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
             }
           }}
           placeholder="无标题便签"
-          className="w-full bg-transparent text-[20px] font-bold leading-7 text-ink-900 outline-none placeholder:text-ink-300"
+          className="w-full bg-transparent text-3xl font-bold leading-7 text-ink-900 outline-none placeholder:text-ink-300"
         />
         {ghostTitle && title.trim() === '' && (
           <div className="pointer-events-none absolute left-6 top-5 flex h-7 items-center gap-2">
-            <span className="text-[20px] font-bold italic leading-7 text-ink-400">{ghostTitle}</span>
+            <span className="text-3xl font-bold italic leading-7 text-ink-400">{ghostTitle}</span>
             <button
               type="button"
               aria-label="采纳标题"
@@ -572,26 +600,26 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
             >
               <Check size={12} />
             </button>
-            <span className="text-[11px] text-ink-300">Tab 采纳 AI 标题</span>
+            <span className="text-xs text-ink-300">Tab 采纳 AI 标题</span>
           </div>
         )}
       </div>
 
       {/* meta 行 */}
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-6 pb-3 pt-2 text-[12px] text-ink-400">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-6 pb-3 pt-2 text-sm text-ink-400">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button type="button" className="flex items-center gap-0.5 rounded-r-pill transition-transform hover:scale-[1.03]">
+            <button type="button" className="flex items-center gap-0.5 rounded-full transition-transform hover:scale-[1.03]">
               <Tag type={note.kind} />
               <ChevronDown size={12} className="text-ink-400" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-36 rounded-r-md">
+          <DropdownMenuContent align="start" className="w-36 rounded-md">
             {(Object.keys(KIND_LABEL) as NoteKind[]).map((k) => (
               <DropdownMenuItem
                 key={k}
                 onClick={() => updateNote(note.id, { kind: k })}
-                className="flex items-center justify-between text-[13px]"
+                className="flex items-center justify-between text-body"
               >
                 {KIND_LABEL[k]}
                 {note.kind === k && <Check size={13} className="text-brand-600" />}
@@ -610,7 +638,7 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
         ) : (
           <span className="flex items-center gap-1 text-brand-600">
             <Check size={12} />
-            已保存 · 刚刚
+            已保存 · {relTime(note.updatedAt)}
           </span>
         )}
 
@@ -621,7 +649,7 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
           {note.tags.map((t) => (
             <span
               key={t}
-              className="flex h-5 items-center gap-0.5 rounded-r-pill bg-brand-50 pl-2 pr-1 text-[11px] font-medium text-brand-700"
+              className="flex h-5 items-center gap-0.5 rounded-full bg-brand-50 pl-2 pr-1 text-xs font-medium text-brand-700"
             >
               #{t}
               <button
@@ -651,13 +679,13 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
                 setTagInput(null)
               }}
               placeholder="标签名"
-              className="h-5 w-20 rounded-r-pill border border-line-strong bg-surface px-2 text-[11px] outline-none focus:border-brand-500"
+              className="h-5 w-20 rounded-full border border-line-strong bg-surface px-2 text-xs outline-none focus:border-brand-500"
             />
           ) : (
             <button
               type="button"
               onClick={() => setTagInput('')}
-              className="flex h-5 items-center gap-0.5 rounded-r-pill border border-dashed border-line-strong px-2 text-[11px] text-ink-400 transition-colors hover:border-brand-500 hover:text-brand-600"
+              className="flex h-5 items-center gap-0.5 rounded-full border border-dashed border-line-strong px-2 text-xs text-ink-400 transition-colors hover:border-brand-500 hover:text-brand-600"
             >
               <Plus size={10} />
               添加标签
@@ -705,9 +733,9 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
                   value={askInput}
                   onChange={(e) => setAskInput(e.target.value)}
                   placeholder="就这篇便签问点什么…"
-                  className="h-8 flex-1 rounded-r-sm border border-ai-100 bg-surface px-2.5 text-[13px] outline-none focus:border-ai-500"
+                  className="h-8 flex-1 rounded-sm border border-ai-100 bg-surface px-2.5 text-body outline-none focus:border-ai-500"
                 />
-                <Button type="submit" size="sm" disabled={task.streaming} className="h-8 rounded-r-sm">
+                <Button type="submit" size="sm" disabled={task.streaming} className="h-8 rounded-sm">
                   提问
                 </Button>
               </form>
@@ -741,7 +769,7 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
           <div
             role="separator"
             aria-orientation="vertical"
-            onMouseDown={onDividerDown}
+            onPointerDown={onDividerDown}
             className="group z-10 -mx-[2.5px] w-[5px] shrink-0 cursor-col-resize"
           >
             <div className="mx-auto h-full w-px bg-line transition-colors group-hover:bg-brand-400" />
@@ -764,7 +792,7 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
       </div>
 
       {/* 3.4 底部状态栏 */}
-      <div className="flex h-8 shrink-0 items-center justify-between border-t border-line px-4 text-[12px] text-ink-400">
+      <div className="flex h-8 shrink-0 items-center justify-between border-t border-line px-4 text-sm text-ink-400">
         <span>
           {contentStats.words} 字 · {contentStats.lines} 行 · Markdown
         </span>

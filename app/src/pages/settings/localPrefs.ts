@@ -2,7 +2,7 @@
  * 设置页本地偏好（不改动全局 store，持久化到 localStorage `sg-local-prefs`）。
  * 统计页通过 getTokenPrice() 读取 Token 单价做成本估算。
  */
-import { useCallback, useState } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 
 const KEY = 'sg-local-prefs'
 
@@ -50,7 +50,17 @@ export const DEFAULT_LOCAL_PREFS: LocalPrefs = {
   trashAutoClean: '30d',
 }
 
-export function loadLocalPrefs(): LocalPrefs {
+/* ---------------- 单一数据源 ----------------
+ * 原实现里每个消费方各自 useState(loadLocalPrefs())，同页面内互不感知：
+ * 设置页改了主题，SidebarRail 只能靠「监听 store.theme 变化再回读
+ * localStorage」间接同步 —— 当目标主题与当前主题相同（light → system
+ * 且系统就是浅色）时 store.theme 不变，边栏图标就停在旧值。
+ * 这里改成模块级缓存 + 订阅，写入即广播，所有消费方共享同一份快照。 */
+
+let cache: LocalPrefs | null = null
+const listeners = new Set<(prefs: LocalPrefs) => void>()
+
+function readFromStorage(): LocalPrefs {
   try {
     const raw = localStorage.getItem(KEY)
     if (!raw) return DEFAULT_LOCAL_PREFS
@@ -67,19 +77,53 @@ export function loadLocalPrefs(): LocalPrefs {
   }
 }
 
+function emit(next: LocalPrefs) {
+  cache = next
+  listeners.forEach((l) => l(next))
+}
+
+export function loadLocalPrefs(): LocalPrefs {
+  if (!cache) cache = readFromStorage()
+  return cache
+}
+
 export function saveLocalPrefs(prefs: LocalPrefs) {
-  localStorage.setItem(KEY, JSON.stringify(prefs))
+  try {
+    localStorage.setItem(KEY, JSON.stringify(prefs))
+  } catch {
+    /* 隐私模式 / 配额满：内存态仍然生效，避免 UI 卡住 */
+  }
+  emit(prefs)
+}
+
+/** 订阅偏好变化（同页面写入 + 跨标签页 storage 事件） */
+export function onLocalPrefsChange(cb: (prefs: LocalPrefs) => void): () => void {
+  listeners.add(cb)
+  const handler = (e: StorageEvent) => {
+    if (e.key !== KEY) return
+    emit(readFromStorage())
+  }
+  window.addEventListener('storage', handler)
+  return () => {
+    listeners.delete(cb)
+    window.removeEventListener('storage', handler)
+  }
+}
+
+/** 只读订阅：任何组件都能拿到最新偏好且自动重渲染 */
+export function useLocalPrefsValue(): LocalPrefs {
+  return useSyncExternalStore(
+    (notify) => onLocalPrefsChange(() => notify()),
+    loadLocalPrefs,
+    loadLocalPrefs,
+  )
 }
 
 /** 设置页使用的响应式偏好；跨页面读取用 loadLocalPrefs() / getTokenPrice() */
 export function useLocalPrefs(): [LocalPrefs, (patch: (prev: LocalPrefs) => LocalPrefs) => void] {
-  const [prefs, setPrefs] = useState<LocalPrefs>(loadLocalPrefs)
+  const prefs = useLocalPrefsValue()
   const update = useCallback((patch: (prev: LocalPrefs) => LocalPrefs) => {
-    setPrefs((prev) => {
-      const next = patch(prev)
-      saveLocalPrefs(next)
-      return next
-    })
+    saveLocalPrefs(patch(loadLocalPrefs()))
   }, [])
   return [prefs, update]
 }
@@ -88,16 +132,11 @@ export function getTokenPrice(): number {
   return loadLocalPrefs().ai.tokenPrice
 }
 
-/** 标签页之间同步（统计页读取单价等场景） */
-export function onLocalPrefsChange(cb: (prefs: LocalPrefs) => void): () => void {
-  const handler = (e: StorageEvent) => {
-    if (e.key === KEY) cb(loadLocalPrefs())
-  }
-  window.addEventListener('storage', handler)
-  return () => window.removeEventListener('storage', handler)
-}
-
 /** 首次挂载时确保 KEY 存在 */
 export function ensureLocalPrefs() {
-  if (!localStorage.getItem(KEY)) saveLocalPrefs(loadLocalPrefs())
+  try {
+    if (!localStorage.getItem(KEY)) saveLocalPrefs(loadLocalPrefs())
+  } catch {
+    /* ignore */
+  }
 }
