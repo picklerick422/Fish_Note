@@ -57,6 +57,8 @@ export interface RefinePlanItemInput {
   item: PlanItem
   /** 今日计划全量条目（供 AI 参考上下文） */
   context: PlanItem[]
+  /** 今日计划完整笔记 Markdown（含摘要与生成信息），供 AI 整体理解当天计划 */
+  fullPlanMarkdown?: string
   /** 本轮用户指令 */
   instruction: string
   /** 前序对话历史（不含本轮指令；首轮为空数组） */

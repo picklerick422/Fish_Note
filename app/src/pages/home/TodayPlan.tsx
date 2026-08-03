@@ -126,6 +126,7 @@ function PlanRow({
   total,
   aiReady,
   contextItems,
+  fullPlanMarkdown,
   onToggle,
   onEdit,
   onDelete,
@@ -138,6 +139,8 @@ function PlanRow({
   total: number
   aiReady: boolean
   contextItems: PlanItem[]
+  /** 今日计划完整笔记 Markdown（供 AI 整体理解当天计划） */
+  fullPlanMarkdown?: string
   onToggle: () => void
   onEdit: (patch: Partial<Omit<PlanItem, 'id'>>) => void
   onDelete: () => void
@@ -319,6 +322,7 @@ function PlanRow({
           <RefinePopover
             item={item}
             contextItems={contextItems}
+            fullPlanMarkdown={fullPlanMarkdown}
             aiReady={aiReady}
             onApply={(newItems) => {
               onAiApply(newItems)
@@ -556,6 +560,7 @@ export default function TodayPlan() {
                       total={sortedItems.length}
                       aiReady={aiReady}
                       contextItems={sortedItems}
+                      fullPlanMarkdown={planNote?.contentMarkdown}
                       onToggle={() => togglePlanItem(planNote.id, item.id)}
                       onEdit={(patch) => updatePlanItem(planNote.id, item.id, patch)}
                       onDelete={() => deletePlanItem(planNote.id, item.id)}

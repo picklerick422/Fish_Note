@@ -24,12 +24,15 @@ interface ChatMsg {
 export default function RefinePopover({
   item,
   contextItems,
+  fullPlanMarkdown,
   aiReady,
   onApply,
   onClose,
 }: {
   item: PlanItem
   contextItems: PlanItem[]
+  /** 今日计划完整笔记 Markdown（供 AI 整体理解当天计划） */
+  fullPlanMarkdown?: string
   aiReady: boolean
   onApply: (newItems: PlanItem[]) => void
   onClose: () => void
@@ -102,6 +105,7 @@ export default function RefinePopover({
       const result = await getAIProvider().refinePlanItem({
         item,
         context: contextItems,
+        fullPlanMarkdown,
         instruction: text,
         history,
         search: webSearchOn,

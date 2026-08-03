@@ -321,6 +321,8 @@ class OpenAIProvider implements AIProvider {
       .map((pi, i) => `${i + 1}. [${pi.priority}] ${pi.text}${pi.note ? `（备注：${pi.note}）` : ''}`)
       .join('\n')
     const historyText = input.history.map((m) => `${m.role === 'user' ? '用户' : 'AI'}：${m.content}`).join('\n')
+    // 今日计划完整笔记（含摘要等），让 AI 对当天计划有整体认识；截断控制 token
+    const fullPlan = input.fullPlanMarkdown?.trim() ? input.fullPlanMarkdown.trim().slice(0, 3000) : ''
     // 联网搜索（两段式）：先让 AI 决定搜索词，再检索必应；结果注入 prompt（URL 来自真实搜索结果，AI 不得编造）
     let searchNote = ''
     if (input.search) {
@@ -340,6 +342,7 @@ class OpenAIProvider implements AIProvider {
     const systemPrompt =
       `你是「FishNote」的计划助手。今天是${today}。用户正在「今日计划」卡片中对一条计划进行对话式修改。\n` +
       `今日计划全量（供参考）：\n${context || '（空）'}\n\n` +
+      (fullPlan ? `今日计划完整笔记（含摘要，供整体理解当天计划）：\n${fullPlan}\n\n` : '') +
       `用户当前选中的条目：${input.item.text}（优先级 ${input.item.priority}${input.item.note ? `，备注：${input.item.note}` : ''}）\n\n` +
       (input.history.length > 0 ? `对话历史（供连贯修改参考）：\n${historyText}\n\n` : '') +
       '请按用户指令修改选中条目，规则：\n' +
