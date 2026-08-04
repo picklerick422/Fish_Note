@@ -32,8 +32,12 @@
     --ink-900: #1D2939;
     --ink-700: #344054;
     --ink-500: #667085;
-    --ink-400: #98A2B3;
-    --ink-300: #D0D5DD;
+    /* ink-400 原 #98A2B3 在白底仅约 2.5:1，不达 WCAG AA（4.5:1），用于大量次要/元文本。
+       加深到 #6A7486（约 4.7:1）达标，同时仍比 ink-500 浅，保持色阶顺序。 */
+    --ink-400: #6A7486;
+    /* ink-300 原 #D0D5DD 在白底约 1.4:1（占位符几乎不可读）。提升到原 ink-400 值
+       #98A2B3（约 2.5:1），仍比 ink-400 浅，占位符清晰可读。 */
+    --ink-300: #98A2B3;
 
     /* brand mist blue */
     --brand-50: #F0F4FA;
@@ -104,8 +108,9 @@
     --bg-base: #101418;
     --bg-subtle: #161B21;
     --surface: #1B212A;
-    --border: #232A34;
-    --border-strong: #344054;
+    /* 深色边框：与 surface 保持适中明度差——太暗分栏不清，太亮分界线突兀（#6 → 回调居中） */
+    --border: #262E37;
+    --border-strong: #37414D;
     --ink-900: #E4E7EC;
     --ink-700: #C0C7D1;
     --ink-500: #98A2B3;
@@ -358,9 +363,55 @@
   }
 }
 
+/* ===== 弹窗出现动效（对齐命令面板：overlay 淡入 + 面板弹性上浮，替代默认 zoom/fade） =====
+   直接按 Radix data-slot + data-state 属性选择器挂动画（自定义类不能用 Tailwind 变体）。
+   内容面板用 top-50%/left-50% 定位，transform 由 keyframes 全权持有（含居中），
+   Radix 组件上不叠加 translate 工具类。prefers-reduced-motion 下动画瞬时完成、
+   both 填充态仍保持居中 → 无跳位。 */
+[data-slot="dialog-overlay"][data-state="open"],
+[data-slot="alert-dialog-overlay"][data-state="open"] { animation: sg-overlay-in 0.16s ease-out both; }
+[data-slot="dialog-overlay"][data-state="closed"],
+[data-slot="alert-dialog-overlay"][data-state="closed"] { animation: sg-overlay-out 0.14s ease-in both; }
+[data-slot="dialog-content"][data-state="open"],
+[data-slot="alert-dialog-content"][data-state="open"] { animation: sg-dialog-in 0.26s cubic-bezier(0.16, 1, 0.3, 1) both; }
+[data-slot="dialog-content"][data-state="closed"],
+[data-slot="alert-dialog-content"][data-state="closed"] { animation: sg-dialog-out 0.14s ease-in both; }
+
+@keyframes sg-overlay-in  { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sg-overlay-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes sg-dialog-in {
+  0%   { opacity: 0; transform: translate(-50%, calc(-50% + 10px)) scale(0.96); }
+  70%  { opacity: 1; transform: translate(-50%, -50%) scale(1.015); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+@keyframes sg-dialog-out {
+  from { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  to   { opacity: 0; transform: translate(-50%, calc(-50% + 6px)) scale(0.97); }
+}
+
+/* 每文件进度条：处理中不确定动画（1/3 宽细条横向扫过，轨道 overflow-hidden） */
+.sg-bar-running { animation: sg-bar-running 1.3s ease-in-out infinite; }
+@keyframes sg-bar-running {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(400%); }
+}
+
 @keyframes pulse-ring {
   0%, 100% { box-shadow: 0 0 0 0 rgba(74, 111, 165, .5); }
   50% { box-shadow: 0 0 0 4px rgba(74, 111, 165, 0); }
+}
+
+/* 全局尊重系统「减少动态效果」偏好：把所有 CSS 动画/过渡压缩到近乎瞬时，
+   并关闭平滑滚动。framer-motion 动画由 App.tsx 的 MotionConfig reducedMotion="user" 统一处理。 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @layer utilities {

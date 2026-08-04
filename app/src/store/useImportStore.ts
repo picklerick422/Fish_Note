@@ -1,0 +1,323 @@
+/**
+ * 全局导入任务 store —— 文件/文件夹导入知识卡的完整流程（读取 → AI 提炼 → 确认）。
+ *
+ * 任务状态放全局（而非 ImportModal 组件内），支撑「后台导入」：点后台进行关闭弹窗，
+ * 读取/提炼进程继续，顶栏进度胶囊跨页面常驻显示进度，随时点回确认。
+ *
+ * 速度优化：读取阶段壳侧分批流式回传（逐行追加）；提炼阶段并发池 MAX_CONCURRENCY 并行
+ * 调用 AI，单文件失败重试 MAX_RETRY 次，不阻塞其余文件。
+ */
+import { create } from 'zustand'
+import { getAIProvider, isAIReady } from '@/ai'
+import { notify } from '@/lib/toast'
+import {
+  parseFilesFromFileList,
+  readFilesForImport,
+  type ImportedFile,
+  type ImportSource,
+} from '@/lib/fileImport'
+import { useNotesStore } from './useNotesStore'
+
+/** AI 提炼并发数（开源项目普遍 3-5，取 4） */
+const MAX_CONCURRENCY = 4
+/** 单文件失败重试次数（重试 1 次 = 共尝试 2 次） */
+const MAX_RETRY = 1
+
+/** 导入列表中的一行（一个文件 → 一张知识卡） */
+export interface ImportRow {
+  id: string
+  fileName: string
+  /** 相对路径（文件夹导入时显示来源） */
+  path?: string
+  /** 源文件所在文件夹真实 URI（卡片跳转源位置用） */
+  sourcePath?: string
+  mimeType: string
+  size: number
+  /** 提取的纯文本（AI 提炼输入） */
+  text: string
+  /** 是否成功提取到文字 */
+  ok: boolean
+  /** 确认列表中是否勾选 */
+  included: boolean
+  title: string
+  category: string
+  tags: string[]
+  summary: string
+  points: string[]
+  status: 'reading' | 'extracting' | 'done' | 'failed'
+}
+
+export type ImportPhase = 'reading' | 'extracting' | 'ready'
+
+export interface ImportJob {
+  phase: ImportPhase
+  /** 文件总数（壳侧先回传 {total}） */
+  total: number
+  rows: ImportRow[]
+  /** 已完成（含失败）文件数：读取阶段=已读条数，提炼阶段=已提炼条数，整体进度 = doneCount/total */
+  doneCount: number
+  failCount: number
+  /** 是否被最小化到后台（弹窗关闭，进程继续） */
+  minimized: boolean
+}
+
+interface ImportStoreState {
+  job: ImportJob | null
+  modalOpen: boolean
+  openModal: () => void
+  closeModal: () => void
+  /** 从系统选择文件夹/文件开始导入 */
+  startImport: (source: ImportSource) => Promise<void>
+  /** 拖拽上传：文件已就绪，直接解析 + 提炼 */
+  startImportFromFiles: (files: File[]) => Promise<void>
+  /** 中止任务并丢弃 */
+  cancelImport: () => void
+  /** 后台进行：关弹窗，进程继续 */
+  minimizeToBackground: () => void
+  patchRow: (id: string, patch: Partial<ImportRow>) => void
+  toggleRow: (id: string) => void
+  toggleAll: (on: boolean) => void
+  /** 确认导入：写入便签库 */
+  commitImport: () => void
+}
+
+let draftSeq = 0
+/** 请求序号：取消时自增，中止在途读取/提炼 */
+let reqSeq = 0
+
+/** 文件 → 行（初始 status='reading'） */
+function toRow(f: ImportedFile): ImportRow {
+  const ok = f.text.trim().length > 0
+  return {
+    id: `d${++draftSeq}`,
+    fileName: f.name,
+    path: f.path,
+    sourcePath: f.sourcePath,
+    mimeType: f.mimeType,
+    size: f.size,
+    text: f.text,
+    ok,
+    included: ok,
+    title: baseName(f.name),
+    category: '',
+    tags: [],
+    summary: '',
+    points: [],
+    status: 'reading',
+  }
+}
+
+/** 文件名去扩展名作默认标题 */
+function baseName(name: string): string {
+  const noExt = name.replace(/\.[^.]+$/, '')
+  return noExt.slice(0, 30) || name
+}
+
+/** 提炼内容 → 卡片正文（摘要 + 要点 + 关键词，原文不落库，符合「只存 AI 提炼」） */
+function buildImportContent(summary: string, points: string[], keywords: string[]): string {
+  const parts: string[] = []
+  if (summary.trim()) parts.push(`> ${summary.trim()}`)
+  if (points.length > 0) parts.push(`## 要点\n${points.map((p) => `- ${p}`).join('\n')}`)
+  if (keywords.length > 0) parts.push(`## 关键词\n${keywords.map((k) => `#${k}`).join(' ')}`)
+  return parts.join('\n\n')
+}
+
+/** 并发池提炼：MAX_CONCURRENCY 个 worker 并行处理每行，单文件失败重试 MAX_RETRY 次 */
+async function runExtraction(req: number): Promise<void> {
+  const set = useImportStore.setState
+  const get = useImportStore.getState
+  const provider = getAIProvider()
+  const aiReady = isAIReady()
+  const rows = get().job?.rows ?? []
+  if (rows.length === 0) {
+    const j = get().job
+    if (j) set({ job: { ...j, phase: 'ready' } })
+    return
+  }
+  let idx = 0
+  let done = 0
+  let fail = 0
+  const setRow = (i: number, patch: Partial<ImportRow>) => {
+    const j = get().job
+    if (j) set({ job: { ...j, rows: j.rows.map((r, ri) => (ri === i ? { ...r, ...patch } : r)) } })
+  }
+  const worker = async () => {
+    while (req === reqSeq) {
+      const i = idx++
+      if (i >= rows.length) break
+      const row = get().job!.rows[i]
+      setRow(i, { status: 'extracting' })
+      let ok = false
+      if (row.ok) {
+        for (let attempt = 0; attempt <= MAX_RETRY && req === reqSeq; attempt++) {
+          try {
+            if (aiReady) {
+              const draft = await provider.extractKnowledge({
+                raw: row.text.slice(0, 4000),
+                sourceHint: `来源：文件导入（${row.fileName}）`,
+              })
+              setRow(i, {
+                title: draft.title || row.title,
+                category: draft.category,
+                tags: draft.keywords,
+                summary: draft.summary,
+                points: draft.points,
+                status: 'done',
+              })
+            } else {
+              setRow(i, { status: 'done' })
+            }
+            ok = true
+            break
+          } catch {
+            /* 单次失败，重试 */
+          }
+        }
+      } else {
+        // 无文字文件（图片无 OCR 等）：标记完成，但确认列表默认不勾选
+        setRow(i, { status: 'done' })
+        ok = true
+      }
+      if (!ok) {
+        setRow(i, { status: 'failed', included: false })
+        fail++
+      }
+      done++
+      const j = get().job
+      if (j) set({ job: { ...j, doneCount: done, failCount: fail } })
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENCY, rows.length) }, () => worker()))
+  if (req !== reqSeq) return
+  const j = get().job
+  if (!j) return
+  set({ job: { ...j, phase: 'ready' } })
+  notify.success(`已提炼 ${j.rows.length} 个文件，可编辑后导入`)
+}
+
+export const useImportStore = create<ImportStoreState>((set, get) => ({
+  job: null,
+  modalOpen: false,
+
+  openModal: () => set({ modalOpen: true }),
+
+  closeModal: () => {
+    const j = get().job
+    if (j && (j.phase === 'reading' || j.phase === 'extracting')) {
+      set({ job: { ...j, minimized: true } })
+    }
+    set({ modalOpen: false })
+  },
+
+  minimizeToBackground: () => {
+    const j = get().job
+    if (j) set({ job: { ...j, minimized: true } })
+    set({ modalOpen: false })
+  },
+
+  startImport: async (source) => {
+    const cur = get().job
+    if (cur && (cur.phase === 'reading' || cur.phase === 'extracting')) return
+    const req = ++reqSeq
+    set({
+      job: { phase: 'reading', total: 0, rows: [], doneCount: 0, failCount: 0, minimized: false },
+      modalOpen: true,
+    })
+    try {
+      const files = await readFilesForImport(source, {
+        onTotal: (n) => {
+          if (req !== reqSeq) return
+          const j = get().job
+          if (j) set({ job: { ...j, total: n } })
+        },
+        onFiles: (batch) => {
+          if (req !== reqSeq) return
+          const j = get().job
+          if (j) set({ job: { ...j, rows: [...j.rows, ...batch.map(toRow)], doneCount: j.rows.length + batch.length } })
+        },
+      })
+      if (req !== reqSeq) return
+      const j = get().job
+      if (!j) return
+      // 读取完成 → 提炼
+      set({ job: { ...j, phase: 'extracting', total: j.total || files.length, doneCount: 0, failCount: 0 } })
+      await runExtraction(req)
+    } catch {
+      if (req === reqSeq) set({ job: null })
+    }
+  },
+
+  startImportFromFiles: async (files) => {
+    const cur = get().job
+    if (cur && (cur.phase === 'reading' || cur.phase === 'extracting')) return
+    const req = ++reqSeq
+    set({
+      job: { phase: 'reading', total: files.length, rows: [], doneCount: 0, failCount: 0, minimized: false },
+      modalOpen: true,
+    })
+    try {
+      const parsed = await parseFilesFromFileList(files)
+      if (req !== reqSeq) return
+      const rows = parsed.map(toRow)
+      const j = get().job
+      if (!j) return
+      set({ job: { ...j, rows, phase: 'extracting', total: rows.length, doneCount: 0, failCount: 0 } })
+      await runExtraction(req)
+    } catch {
+      if (req === reqSeq) set({ job: null })
+    }
+  },
+
+  cancelImport: () => {
+    reqSeq++
+    set({ job: null, modalOpen: false })
+  },
+
+  patchRow: (id, patch) => {
+    const j = get().job
+    if (!j) return
+    set({ job: { ...j, rows: j.rows.map((r) => (r.id === id ? { ...r, ...patch } : r)) } })
+  },
+
+  toggleRow: (id) => {
+    const j = get().job
+    if (!j) return
+    set({ job: { ...j, rows: j.rows.map((r) => (r.id === id ? { ...r, included: !r.included } : r)) } })
+  },
+
+  toggleAll: (on) => {
+    const j = get().job
+    if (!j) return
+    set({ job: { ...j, rows: j.rows.map((r) => (r.ok ? { ...r, included: on } : r)) } })
+  },
+
+  commitImport: () => {
+    const j = get().job
+    if (!j || j.phase !== 'ready') return
+    const cards = j.rows
+      .filter((r) => r.included && r.ok)
+      .map((r) => ({
+        title: r.title.trim() || baseName(r.fileName),
+        category: r.category.trim(),
+        tags: r.tags,
+        contentMarkdown: buildImportContent(r.summary, r.points, r.tags),
+        source: { type: 'file' as const, fileName: r.fileName, mimeType: r.mimeType, fileSize: r.size, sourcePath: r.sourcePath },
+      }))
+    if (cards.length === 0) {
+      notify.error('没有可导入的卡片（文件未能提取到文字）')
+      return
+    }
+    for (const c of cards) {
+      useNotesStore.getState().addNote({
+        title: c.title,
+        contentMarkdown: c.contentMarkdown,
+        kind: 'knowledge',
+        category: c.category || undefined,
+        tags: c.tags,
+        source: c.source,
+      })
+    }
+    notify.success(`已导入 ${cards.length} 张知识卡片`)
+    set({ job: null, modalOpen: false })
+  },
+}))

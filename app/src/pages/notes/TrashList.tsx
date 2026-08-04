@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { RotateCcw, Trash2 } from 'lucide-react'
 import EmptyState from '@/components/shared/EmptyState'
+import AutoLink from '@/components/shared/AutoLink'
 import Tag from '@/components/shared/Tag'
 import {
   AlertDialog,
@@ -69,7 +70,7 @@ export default function TrashList({ notes }: TrashListProps) {
                 <span className="text-xs text-ink-300">删除于 {note.deletedAt ? relTime(note.deletedAt) : '—'}</span>
               </div>
               <div className="mt-1.5 truncate text-md font-semibold leading-5 text-ink-500 line-through decoration-ink-300/60">
-                {note.title}
+                <AutoLink text={note.title} />
               </div>
               <div className="mt-1 line-clamp-1 text-sm leading-[18px] text-ink-400">
                 {plainExcerpt(note.contentMarkdown, 60)}

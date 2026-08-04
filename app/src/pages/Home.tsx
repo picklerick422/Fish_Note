@@ -18,17 +18,17 @@ import AssistantCard from './home/AssistantCard'
 import PomodoroCard from './home/PomodoroCard'
 import WelcomeBubble from './home/WelcomeBubble'
 
-/** 骨架屏 shimmer 块 */
+/** 骨架屏 shimmer 块：用 transform(translateX) 滑动光带，GPU 合成，避免逐帧 backgroundPosition 触发重绘 */
 function Shimmer({ className }: { className?: string }) {
   return (
     <div className={cn('relative overflow-hidden rounded-sm bg-subtle', className)}>
       <motion.div
-        className="absolute inset-0"
+        className="absolute inset-y-0 left-0 w-full"
         style={{
-          backgroundImage: 'linear-gradient(100deg, transparent 30%, var(--border) 50%, transparent 70%)',
-          backgroundSize: '200% 100%',
+          background: 'linear-gradient(100deg, transparent 30%, var(--border) 50%, transparent 70%)',
+          willChange: 'transform',
         }}
-        animate={{ backgroundPosition: ['200% 0', '-200% 0'] }}
+        animate={{ x: ['-100%', '100%'] }}
         transition={{ duration: 1.6, repeat: Infinity, ease: 'linear' }}
       />
     </div>

@@ -46,6 +46,8 @@ interface NoteListPanelProps {
   selectedId?: string
   onSelect: (id: string) => void
   onNew: () => void
+  /** 沉淀为知识卡片（便签列表 hover / 右键菜单） */
+  onConvert?: (note: Note) => void
   flashId?: string
   isDark: boolean
   dateFilter: string | null
@@ -69,6 +71,7 @@ export default function NoteListPanel({
   selectedId,
   onSelect,
   onNew,
+  onConvert,
   flashId,
   isDark,
   dateFilter,
@@ -116,7 +119,7 @@ export default function NoteListPanel({
               type="button"
               aria-label="清空搜索"
               onClick={() => onQueryChange('')}
-              className="text-ink-300 transition-colors hover:text-ink-500"
+              className="-m-1.5 flex h-7 w-7 items-center justify-center rounded-full text-ink-300 transition-colors hover:bg-subtle hover:text-ink-500"
             >
               <X size={13} />
             </button>
@@ -169,7 +172,7 @@ export default function NoteListPanel({
                     title={opt.label}
                     onClick={() => onViewChange(opt.v)}
                     className={cn(
-                      'relative flex h-6 w-7 items-center justify-center rounded-full transition-colors',
+                      'relative flex h-7 w-8 items-center justify-center rounded-full transition-colors',
                       active ? 'text-ink-900' : 'text-ink-400 hover:text-ink-700',
                     )}
                   >
@@ -285,6 +288,7 @@ export default function NoteListPanel({
                   flash={n.id === flashId}
                   isDark={isDark}
                   onClick={() => onSelect(n.id)}
+                  onConvert={onConvert ? () => onConvert(n) : undefined}
                 />
               ))}
             </AnimatePresence>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { GraduationCap, Trash2 } from 'lucide-react'
 import { usePageHeader } from '@/components/Layout'
@@ -16,10 +16,12 @@ import {
 } from '@/components/ui/alert-dialog'
 import AssistantMessage from '@/pages/memory/AssistantMessage'
 import ChatInput from '@/pages/memory/ChatInput'
+import ConfirmCardDialog from '@/pages/knowledge/ConfirmCardDialog'
 import EmptyWelcome from '@/pages/memory/EmptyWelcome'
 import SourceDrawer from '@/pages/memory/SourceDrawer'
 import { filterSourcesByScope, noteInScope, type MemoryScope } from '@/pages/memory/scope'
 import { getAIProvider, isAbortError } from '@/ai'
+import AutoLink from '@/components/shared/AutoLink'
 import { notify } from '@/lib/toast'
 import { useChatStore } from '@/store/useChatStore'
 import { useNotesStore } from '@/store/useNotesStore'
@@ -53,7 +55,7 @@ function UserBubble({ content }: { content: string }) {
       className="flex justify-end"
     >
       <div className="max-w-[70%] whitespace-pre-wrap rounded-md rounded-br-[4px] bg-brand-500 px-4 py-3 text-md leading-[22px] text-white shadow-card">
-        {content}
+        <AutoLink text={content} linkClassName="font-medium text-white underline underline-offset-2" />
       </div>
     </motion.div>
   )
@@ -65,6 +67,69 @@ function findPrevUser(messages: ChatMessage[], idx: number): string {
   }
   return ''
 }
+
+/* ---- 消息列表（memo 化）----
+ * 抽成独立 memo 组件：父组件因输入框打字等无关 state 重渲染时，
+ * 只要 messages/pendingId/deepThink/feedback 等 props 未变就跳过整个列表的重渲染。 */
+interface MessageListProps {
+  messages: ChatMessage[]
+  pendingId: string | null
+  deepThink: boolean
+  generating: boolean
+  feedback: Record<string, 'up' | 'down'>
+  scrollRef: RefObject<HTMLDivElement | null>
+  onScroll: () => void
+  onOpenSource: (id: string) => void
+  onFeedback: (id: string, value: 'up' | 'down') => void
+  onSaveToKnowledge: (msg: ChatMessage) => void
+  runAsk: (question: string, targetId?: string) => void
+}
+
+const MessageList = memo(function MessageList({
+  messages,
+  pendingId,
+  deepThink,
+  generating,
+  feedback,
+  scrollRef,
+  onScroll,
+  onOpenSource,
+  onFeedback,
+  onSaveToKnowledge,
+  runAsk,
+}: MessageListProps) {
+  return (
+    <div ref={scrollRef} onScroll={onScroll} className="flex-1 overflow-y-auto overscroll-contain py-2 pr-1">
+      <div className="flex flex-col gap-6 pb-2">
+        {messages.map((m, i) =>
+          m.role === 'user' ? (
+            <UserBubble key={m.id} content={m.content} />
+          ) : (
+            <AssistantMessage
+              key={m.id}
+              message={m}
+              isPending={pendingId === m.id}
+              showThinking={deepThink}
+              promptText={findPrevUser(messages, i)}
+              feedback={feedback[m.id]}
+              onOpenSource={onOpenSource}
+              onRegenerate={(msg) => {
+                if (generating) return
+                const all = useChatStore.getState().messages
+                const idx = all.findIndex((m2) => m2.id === msg.id)
+                const q = findPrevUser(all, idx)
+                if (!q) { notify.error('找不到对应的问题'); return }
+                runAsk(q, msg.id)
+              }}
+              onFeedback={onFeedback}
+              onSaveToKnowledge={onSaveToKnowledge}
+            />
+          ),
+        )}
+      </div>
+    </div>
+  )
+})
 
 /* ---- 主组件 ---- */
 export default function FishAssistant() {
@@ -83,6 +148,16 @@ export default function FishAssistant() {
   const [drawerNoteId, setDrawerNoteId] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<Record<string, 'up' | 'down'>>({})
   const [confirmOpen, setConfirmOpen] = useState(false)
+  // 收藏 AI 答案为知识卡片：待确认的消息
+  const [savingMsg, setSavingMsg] = useState<ChatMessage | null>(null)
+
+  const knowledgeCategories = useMemo(() => {
+    const set = new Set<string>()
+    for (const n of notes) {
+      if (n.kind === 'knowledge' && n.category?.trim()) set.add(n.category.trim())
+    }
+    return [...set]
+  }, [notes])
 
   const abortRef = useRef<AbortController | null>(null)
   const pendingRef = useRef<string | null>(null)
@@ -181,6 +256,7 @@ export default function FishAssistant() {
   const scopedCount = useMemo(() => {
     if (scope === 'all') return counts.total
     if (scope === 'daily') return counts.daily
+    if (scope === 'knowledge') return notes.filter((n) => n.kind === 'knowledge' && !n.deletedAt).length
     return notes.filter((n) => noteInScope(n, 'recent30')).length
   }, [scope, counts.total, counts.daily, notes])
 
@@ -215,6 +291,7 @@ export default function FishAssistant() {
       try {
         const res = await getAIProvider().ask(question, {
           signal: controller.signal,
+          scope,
           onToken: (_, full) => useChatStore.getState().updateMessage(aiId, { content: full }),
           onThinking: (steps) => useChatStore.getState().updateMessage(aiId, { thinkingSteps: steps }),
         })
@@ -323,36 +400,39 @@ export default function FishAssistant() {
     }
   }
 
-  /* ── 共享的消息列表（默认模式和 IELTS hub 模式共用）── */
+  /* ── 收藏 AI 答案为知识卡片 ── */
+  const handleSaveToKnowledgeConfirm = useCallback(
+    (title: string, category: string, tags: string[], contentMarkdown: string) => {
+      if (!savingMsg) return
+      useNotesStore.getState().addNote({
+        title,
+        contentMarkdown,
+        kind: 'knowledge',
+        category: category || undefined,
+        tags,
+        source: { type: 'chat', refId: savingMsg.id },
+      })
+      setSavingMsg(null)
+      notify.success('已收藏为知识卡片，可在「知识库」查看')
+    },
+    [savingMsg],
+  )
+
+  /* ── 共享的消息列表（默认模式和 IELTS hub 模式共用，memo 化避免打字时整列表重渲染）── */
   const messageList = (
-    <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto overscroll-contain py-2 pr-1">
-      <div className="flex flex-col gap-6 pb-2">
-        {messages.map((m, i) =>
-          m.role === 'user' ? (
-            <UserBubble key={m.id} content={m.content} />
-          ) : (
-            <AssistantMessage
-              key={m.id}
-              message={m}
-              isPending={pendingId === m.id}
-              showThinking={deepThink}
-              promptText={findPrevUser(messages, i)}
-              feedback={feedback[m.id]}
-              onOpenSource={setDrawerNoteId}
-              onRegenerate={(msg) => {
-                if (pendingRef.current) return
-                const all = useChatStore.getState().messages
-                const idx = all.findIndex((m2) => m2.id === msg.id)
-                const q = findPrevUser(all, idx)
-                if (!q) { notify.error('找不到对应的问题'); return }
-                void runAsk(q, msg.id)
-              }}
-              onFeedback={handleFeedback}
-            />
-          ),
-        )}
-      </div>
-    </div>
+    <MessageList
+      messages={messages}
+      pendingId={pendingId}
+      deepThink={deepThink}
+      generating={generating}
+      feedback={feedback}
+      scrollRef={scrollRef}
+      onScroll={handleScroll}
+      onOpenSource={setDrawerNoteId}
+      onFeedback={handleFeedback}
+      onSaveToKnowledge={setSavingMsg}
+      runAsk={runAsk}
+    />
   )
 
   /* ── 共享的输入条 ── */
@@ -422,6 +502,17 @@ export default function FishAssistant() {
           </FeatureShell>
         </AnimatePresence>
       )}
+
+      {/* 收藏 AI 答案为知识卡片 */}
+      <ConfirmCardDialog
+        open={savingMsg !== null}
+        onOpenChange={(o) => !o && setSavingMsg(null)}
+        raw={savingMsg?.content ?? ''}
+        rawTitle={savingMsg ? `回忆书 · ${savingMsg.content.slice(0, 20)}` : ''}
+        source={{ type: 'chat', refId: savingMsg?.id }}
+        categories={knowledgeCategories}
+        onConfirm={handleSaveToKnowledgeConfirm}
+      />
 
       {/* 清空对话二次确认 */}
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>

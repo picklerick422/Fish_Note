@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { format, subDays } from 'date-fns'
-import type { Achievement, StatsData, TokenUsage } from '@/types'
+import type { Achievement, Note, StatsData, TokenUsage } from '@/types'
 import { createThrottledStorage } from '@/lib/persistStorage'
 import { useNotesStore } from './useNotesStore'
 import { seedAchievements, seedActivity, seedInspirationSeries } from './seed'
@@ -126,7 +126,8 @@ export interface NoteCounts {
 export function useNoteCounts(): NoteCounts {
   const notes = useNotesStore((s) => s.notes)
   const counters = useStatsStore((s) => s.counters)
-  const live = { daily: 0, weekly: 0, monthly: 0, memo: 0, plan: 0 }
+  // 知识卡片（kind='knowledge'）不计入便签统计口径
+  const live = { daily: 0, weekly: 0, monthly: 0, memo: 0, plan: 0, knowledge: 0 }
   for (const n of notes) {
     if (!n.deletedAt) live[n.kind] += 1
   }
@@ -145,6 +146,21 @@ function countWords(markdown: string): number {
   return markdown.replace(/[#>*`\-|[\]()]/g, '').replace(/\s/g, '').length
 }
 
+/**
+ * 按 note 对象引用缓存字数。Zustand 每次变更只会为被改动的 note 生成新对象、
+ * 其余保持原引用，因此逐键编辑时只有当前 note 会 miss 缓存并重跑正则，
+ * 避免每次击键对全量正文做 O(总长度) 计字。WeakMap 便于 note 被删除后回收。
+ */
+const wordCountCache = new WeakMap<Note, number>()
+function countWordsCached(note: Note): number {
+  let words = wordCountCache.get(note)
+  if (words === undefined) {
+    words = countWords(note.contentMarkdown)
+    wordCountCache.set(note, words)
+  }
+  return words
+}
+
 /** 统计页/首页总览派生数据 */
 export function useStatsData(): StatsData {
   const activity = useStatsStore((s) => s.activity)
@@ -159,7 +175,7 @@ export function useStatsData(): StatsData {
   // 派生数据 memo：仅依赖变化时重算，避免每次渲染跑 500 天回扫 / 全文计字
   const streak = useMemo(() => computeStreak(activity), [activity])
   const liveWords = useMemo(
-    () => notes.reduce((sum, n) => sum + (n.deletedAt ? 0 : countWords(n.contentMarkdown)), 0),
+    () => notes.reduce((sum, n) => sum + (n.deletedAt ? 0 : countWordsCached(n)), 0),
     [notes],
   )
   return {

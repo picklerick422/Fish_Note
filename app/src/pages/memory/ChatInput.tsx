@@ -59,8 +59,6 @@ export default function ChatInput({
 
   return (
     <div className="relative shrink-0 pt-3">
-      {/* 顶部渐变遮罩：消息滚到输入框下方时柔和过渡 */}
-      <div className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-base to-transparent" />
 
       {/* AI 未配置提示条（琥珀底） */}
       {!aiReady && (

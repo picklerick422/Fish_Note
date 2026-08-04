@@ -53,6 +53,8 @@ interface AITask {
   applyMode: ApplyMode
   range: { start: number; end: number }
   question?: string
+  /** 生成失败信息；存在时保留已流出的部分内容并显示重试入口，而非整个清空 */
+  error?: string
 }
 
 const AI_LABEL: Record<AIAction, string> = {
@@ -419,9 +421,14 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
         }
         setTask((t) => (t ? { ...t, streaming: false } : t))
       } catch (err) {
-        if (isAbortError(err)) return
-        setTask(null)
-        notify.error('AI 生成失败，请稍后重试')
+        if (isAbortError(err)) {
+          // 中止：停止流式即可，保留已生成内容供用户取舍
+          setTask((t) => (t ? { ...t, streaming: false } : t))
+          return
+        }
+        const message = err instanceof Error && err.message ? err.message : 'AI 生成失败，请稍后重试'
+        // 保留已流出的部分内容并标记错误，预览条据此显示重试入口，避免整个清空丢失内容
+        setTask((t) => (t ? { ...t, streaming: false, error: message } : t))
       }
     },
     [noteId, title, content, note?.kind, note?.tags, addTag],
@@ -656,7 +663,7 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
                 type="button"
                 aria-label={`移除标签 ${t}`}
                 onClick={() => removeTag(note.id, t)}
-                className="flex h-3.5 w-3.5 items-center justify-center rounded-full hover:bg-brand-100"
+                className="-m-1 flex h-6 w-6 items-center justify-center rounded-full hover:bg-brand-100"
               >
                 <X size={10} />
               </button>
@@ -716,7 +723,8 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
             label={task.label}
             text={task.text}
             streaming={task.streaming}
-            onAccept={task.applyMode === 'ask' && task.question === undefined ? undefined : acceptTask}
+            error={task.error}
+            onAccept={task.error || (task.applyMode === 'ask' && task.question === undefined) ? undefined : acceptTask}
             onRetry={task.action !== 'ask' ? () => void runAI(task.action) : undefined}
             onDiscard={discardTask}
             acceptLabel={task.applyMode === 'ask' ? '插入到文末' : '接受'}

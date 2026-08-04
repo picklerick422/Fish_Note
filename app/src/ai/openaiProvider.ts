@@ -3,12 +3,13 @@
  * 读取 useSettingsStore 中的 baseURL / apiKey / model / temperature。
  */
 import { format } from 'date-fns'
-import type { NoteSource, PlanScenario, PlanTimeRange, ThinkingStep, CorrectWritingInput, CorrectWritingResult, GenerateVocabInput, VocabItem, GenerateStudyPlanInput, StudyPlanGroup, PlanItem } from '@/types'
+import type { NoteSource, PlanScenario, PlanTimeRange, ThinkingStep, CorrectWritingInput, CorrectWritingResult, GenerateVocabInput, VocabItem, GenerateStudyPlanInput, StudyPlanGroup, PlanItem, KnowledgeDraft, WritingTopic, WritingTopicType, GenerateWritingTopicInput, GenerateModelAnswerInput } from '@/types'
 import type {
   AIChatMessage,
   AIProvider,
   AskOptions,
   AskResult,
+  ExtractKnowledgeInput,
   GenerateReportInput,
   RefinePlanItemInput,
   RefinePlanItemResult,
@@ -87,28 +88,33 @@ async function callChat(messages: AIChatMessage[], opts?: StreamOptions): Promis
   const decoder = new TextDecoder()
   let buffer = ''
   let full = ''
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    const lines = buffer.split('\n')
-    buffer = lines.pop() ?? ''
-    for (const line of lines) {
-      const trimmed = line.trim()
-      if (!trimmed.startsWith('data:')) continue
-      const payload = trimmed.slice(5).trim()
-      if (payload === '[DONE]') continue
-      try {
-        const json = JSON.parse(payload)
-        const delta: string = json.choices?.[0]?.delta?.content ?? ''
-        if (delta) {
-          full += delta
-          opts?.onToken?.(delta, full)
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+      for (const line of lines) {
+        const trimmed = line.trim()
+        if (!trimmed.startsWith('data:')) continue
+        const payload = trimmed.slice(5).trim()
+        if (payload === '[DONE]') continue
+        try {
+          const json = JSON.parse(payload)
+          const delta: string = json.choices?.[0]?.delta?.content ?? ''
+          if (delta) {
+            full += delta
+            opts?.onToken?.(delta, full)
+          }
+        } catch {
+          // 忽略不完整的 SSE 片段
         }
-      } catch {
-        // 忽略不完整的 SSE 片段
       }
     }
+  } finally {
+    // 正常读完 / 中断 / onToken 抛错都要释放底层流，避免 ReadableStream 保持锁定泄漏
+    reader.cancel().catch(() => {})
   }
   recordTokens(messages.map((m) => m.content).join('\n'), full)
   return full
@@ -286,7 +292,7 @@ class OpenAIProvider implements AIProvider {
   }
 
   async ask(question: string, opts?: AskOptions): Promise<AskResult> {
-    const hits = retrieveNotes(question, 4)
+    const hits = retrieveNotes(question, 4, opts?.scope)
     const steps: ThinkingStep[] = []
     const push = (label: string, detail: string, durationMs: number) => {
       steps.push({ id: `step-${steps.length}`, label, detail, durationMs })
@@ -311,6 +317,59 @@ class OpenAIProvider implements AIProvider {
     )
     const sources: NoteSource[] = hits.map((h) => ({ noteId: h.note.id, title: h.note.title, excerpt: h.excerpt }))
     return { answer, sources, thinkingSteps: steps }
+  }
+
+  /* ---------------- 个人知识库：知识卡片提炼 ---------------- */
+
+  async extractKnowledge(input: ExtractKnowledgeInput, opts?: StreamOptions): Promise<KnowledgeDraft> {
+    const src = input.sourceHint?.trim() ? `素材来源：${input.sourceHint}` : ''
+    const systemPrompt =
+      '你是「FishNote」的知识整理助手。把用户提供的原始素材提炼为一张知识卡片（适合沉淀与后续检索）。\n' +
+      '要求：\n' +
+      '- title：精炼标题（30 字内）\n' +
+      '- summary：一句话摘要（50 字内）\n' +
+      '- points：2-4 条核心要点（字符串数组，每条 ≤ 30 字）\n' +
+      '- keywords：3-6 个关键词（字符串数组）\n' +
+      '- category：1 个建议分类（2-8 字，如「学习」「产品」「生活」「技术」；不确定则返回空字符串）\n' +
+      `${src}\n` +
+      '只输出 JSON（不要代码块包裹）：\n' +
+      '{"title": "...", "summary": "...", "points": ["..."], "keywords": ["..."], "category": "..."}'
+    const reply = await callChat(
+      [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: input.raw.slice(0, 4000) },
+      ],
+      opts,
+    )
+    return this._parseKnowledgeDraft(reply)
+  }
+
+  private _parseKnowledgeDraft(reply: string): KnowledgeDraft {
+    try {
+      const json = reply.replace(/```json\s*|```/g, '').trim()
+      const obj = JSON.parse(json)
+      return {
+        title: String(obj.title ?? '').trim().slice(0, 30) || '未命名知识卡',
+        summary: String(obj.summary ?? '').trim(),
+        points: Array.isArray(obj.points)
+          ? obj.points.map((p: unknown) => String(p).trim()).filter(Boolean).slice(0, 4)
+          : [],
+        keywords: Array.isArray(obj.keywords)
+          ? obj.keywords.map((k: unknown) => String(k).trim()).filter(Boolean).slice(0, 6)
+          : [],
+        category: String(obj.category ?? '').trim().slice(0, 8),
+      }
+    } catch {
+      // JSON 解析失败兜底：首行作标题，回复作摘要
+      const firstLine = reply.split('\n').find((l) => l.trim())?.replace(/^#+\s*/, '').trim() ?? ''
+      return {
+        title: firstLine.slice(0, 30) || '未命名知识卡',
+        summary: reply.replace(/[#>*`\-\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100),
+        points: [],
+        keywords: [],
+        category: '',
+      }
+    }
   }
 
   /* ---------------- 今日计划单条 AI 完善 ---------------- */
@@ -407,6 +466,54 @@ class OpenAIProvider implements AIProvider {
       correctedContent: reply,
       generalFeedback: 'AI 评分完成（JSON 解析失败，显示原始回复）',
     }
+  }
+
+  /* ---------------- IELTS 写作：随机出题 + 范文 ---------------- */
+
+  async generateWritingTopic(input: GenerateWritingTopicInput, opts?: StreamOptions): Promise<WritingTopic> {
+    const typeDesc = input.type === 'task1' ? 'Task 1 图表描述题' : 'Task 2 议论文题'
+    const excludeHint = input.exclude.length > 0
+      ? `\n以下是已出过的题目，必须生成话题与题干都不同的新题（避免雷同）：\n${input.exclude.map((t) => `- ${t}`).join('\n')}`
+      : ''
+    const systemPrompt = `你是 IELTS 写作出题专家。生成一道贴近真题风格、有代表性的 ${typeDesc}。
+返回 JSON 包裹在 \`\`\`ielts-topic 代码块中：
+{
+  "title": "一句话标题（不超过 30 字，用于列表展示）",
+  "description": "完整题目"
+}
+要求：Task 2 的 description 为完整题干（含观点立场与提问）；Task 1 的 description 为图表场景的具体文字描述（图表类型、对象、时间范围、关键特征）。${excludeHint}`
+    const reply = await callChat([
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: `请生成一道 IELTS ${input.type === 'task1' ? 'Task 1' : 'Task 2'} 题目` },
+    ], opts)
+    return this._parseTopicResult(reply, input.type)
+  }
+
+  private _parseTopicResult(reply: string, type: WritingTopicType): WritingTopic {
+    try {
+      const m = reply.match(/```ielts-topic\s*\n([\s\S]*?)```/)
+      if (m) {
+        const parsed = JSON.parse(m[1].trim())
+        const title = String(parsed.title ?? '').trim()
+        const description = String(parsed.description ?? '').trim()
+        if (title && description) {
+          return { type, title, description }
+        }
+      }
+    } catch { /* fallback */ }
+    throw new Error('AI 未返回有效题目，请重试')
+  }
+
+  async generateModelAnswer(input: GenerateModelAnswerInput, opts?: StreamOptions): Promise<string> {
+    const isTask1 = input.type === 'task1'
+    const systemPrompt = `你是 IELTS 写作范文专家，按 8.5-9.0 分标准写一篇${isTask1 ? 'Task 1 图表描述' : 'Task 2 议论文'}范文。
+要求：结构清晰（引言-主体-结论），Task 2 明确立场并展开论证；词汇多样、句式复杂多变；直接输出范文正文，不要任何前后缀或解释说明。`
+    return callChat([
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: isTask1
+        ? `图表题：${input.topic}\n请写 Task 1 范文（约 150-180 词）：概述总体趋势 + 2-3 个关键数据对比，使用数据比较句式。`
+        : `题目：${input.topic}\n请写 Task 2 范文（250-350 词）。` },
+    ], opts)
   }
 
   /* ---------------- IELTS 词汇生成 ---------------- */

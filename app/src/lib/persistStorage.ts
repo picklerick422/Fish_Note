@@ -13,7 +13,18 @@ export function createThrottledStorage(delay = 1000): PersistStorage<unknown> {
   const flush = (name: string) => {
     const value = pending.get(name)
     // stringify 延迟到真正落盘时由 base.setItem 执行，窗口内的中间值不付出序列化成本
-    if (value !== undefined) base.setItem(name, value)
+    if (value !== undefined) {
+      try {
+        base.setItem(name, value)
+      } catch (err) {
+        // 写入失败（多为存储配额已满）：不让它变成未捕获异常打断应用，
+        // 并派发事件让 UI 提示用户清理旧数据。
+        console.error(`[persistStorage] 写入失败（可能存储已满）: ${name}`, err)
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('fishnote:storage-quota', { detail: { name } }))
+        }
+      }
+    }
     pending.delete(name)
     const t = timers.get(name)
     if (t) clearTimeout(t)
@@ -21,8 +32,15 @@ export function createThrottledStorage(delay = 1000): PersistStorage<unknown> {
   }
 
   if (typeof window !== 'undefined') {
-    window.addEventListener('beforeunload', () => {
+    const flushAll = () => {
       for (const name of [...pending.keys()]) flush(name)
+    }
+    // beforeunload 在 HarmonyOS ArkWeb 壳 / 移动端后台被杀时不一定触发，
+    // 额外监听 pagehide 与 visibilitychange(hidden) 提高落盘可靠性。
+    window.addEventListener('beforeunload', flushAll)
+    window.addEventListener('pagehide', flushAll)
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushAll()
     })
   }
 

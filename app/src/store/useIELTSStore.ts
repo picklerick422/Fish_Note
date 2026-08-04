@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { WritingEssay, StudyPlanGroup } from '@/types'
+import type { WritingEssay, WritingTopic, WritingTopicRecord, StudyPlanGroup } from '@/types'
 import { createThrottledStorage } from '@/lib/persistStorage'
 
 interface IELTSState {
@@ -20,6 +20,10 @@ interface IELTSState {
   essays: WritingEssay[]
   addEssay: (essay: WritingEssay) => void
   deleteEssay: (id: string) => void
+
+  /** 写作出题历史（最新在前，随机出题避重 + 可回顾复用） */
+  writingTopics: WritingTopicRecord[]
+  addWritingTopic: (topic: WritingTopic) => void
 
   /** 学习计划 */
   studyPlans: StudyPlanGroup[]
@@ -52,6 +56,10 @@ export const useIELTSStore = create<IELTSState>()(
         set((s) => ({ essays: [essay, ...s.essays] })),
       deleteEssay: (id) =>
         set((s) => ({ essays: s.essays.filter((e) => e.id !== id) })),
+
+      writingTopics: [],
+      addWritingTopic: (topic) =>
+        set((s) => ({ writingTopics: [{ ...topic, createdAt: new Date().toISOString() }, ...s.writingTopics] })),
 
       studyPlans: [],
       setStudyPlans: (plans) => set({ studyPlans: plans }),

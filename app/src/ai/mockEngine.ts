@@ -8,12 +8,15 @@ import type {
   CorrectWritingInput, CorrectWritingResult,
   GenerateVocabInput, VocabItem,
   GenerateStudyPlanInput, StudyPlanGroup,
+  KnowledgeDraft,
+  WritingTopic, GenerateWritingTopicInput, GenerateModelAnswerInput,
 } from '@/types'
 import type {
   AIChatMessage,
   AIProvider,
   AskOptions,
   AskResult,
+  ExtractKnowledgeInput,
   GenerateReportInput,
   RefinePlanItemInput,
   RefinePlanItemResult,
@@ -23,6 +26,7 @@ import type {
 import { useNotesStore } from '@/store/useNotesStore'
 import { useStatsStore } from '@/store/useStatsStore'
 import { parseDailyDigest } from '@/lib/dailyDigest'
+import { noteInScope, type MemoryScope } from '@/pages/memory/scope'
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
@@ -220,10 +224,11 @@ export interface RetrievedNote {
 }
 
 /** 本地关键词检索：n-gram 重叠打分，供 mock 问答与 openai 构建上下文共用 */
-export function retrieveNotes(query: string, limit = 3): RetrievedNote[] {
-  const notes = useNotesStore.getState().notes.filter((n) => !n.deletedAt)
+export function retrieveNotes(query: string, limit = 3, scope?: MemoryScope): RetrievedNote[] {
+  const notes = useNotesStore.getState().notes.filter((n) => !n.deletedAt && (scope ? noteInScope(n, scope) : true))
   const grams = new Set<string>()
-  const clean = query.replace(/[\s,，。？?！!、.:：;；「」『』"'‘’“”()（）]/g, '')
+  // 统一先小写再生成 n-gram，后续循环内无需反复 toLowerCase
+  const clean = query.replace(/[\s,，。？?！!、.:：;；「」『』"'‘’“”()（）]/g, '').toLowerCase()
   for (let len = 4; len >= 2; len--) {
     for (let i = 0; i + len <= clean.length; i++) {
       const gram = clean.slice(i, i + len)
@@ -235,13 +240,14 @@ export function retrieveNotes(query: string, limit = 3): RetrievedNote[] {
   }
   const scored: RetrievedNote[] = []
   for (const note of notes) {
-    const hay = `${note.title}\n${note.contentMarkdown}\n${note.tags.join(' ')}`.toLowerCase()
+    // 每篇 note 只小写一次标题/正文/标签，避免按 gram 重复小写（旧实现每 gram 都调 title.toLowerCase()）
+    const titleLower = note.title.toLowerCase()
+    const hay = `${titleLower}\n${note.contentMarkdown.toLowerCase()}\n${note.tags.join(' ').toLowerCase()}`
     let score = 0
     let firstHitLine = ''
-    for (const gram of grams) {
-      const g = gram.toLowerCase()
+    for (const g of grams) {
       if (!hay.includes(g)) continue
-      score += g.length * (note.title.toLowerCase().includes(g) ? 3 : 1)
+      score += g.length * (titleLower.includes(g) ? 3 : 1)
       if (!firstHitLine) {
         firstHitLine =
           note.contentMarkdown
@@ -263,16 +269,17 @@ export function retrieveNotes(query: string, limit = 3): RetrievedNote[] {
 /* ---------------- 报告聚合 ---------------- */
 
 function aggregateDigests(notes: Note[]) {
-  const done: string[] = []
-  const issues: string[] = []
-  const plans: string[] = []
+  // Set 去重 O(n)（旧实现 done.includes 为 O(n²)）；Set 保持插入顺序，展开后仍是首次出现顺序
+  const done = new Set<string>()
+  const issues = new Set<string>()
+  const plans = new Set<string>()
   for (const note of notes) {
     const d = parseDailyDigest(note.contentMarkdown)
-    for (const item of d.done) if (!done.includes(item)) done.push(item)
-    for (const item of d.issues) if (!issues.includes(item)) issues.push(item)
-    for (const item of d.plans) if (!plans.includes(item)) plans.push(item)
+    for (const item of d.done) done.add(item)
+    for (const item of d.issues) issues.add(item)
+    for (const item of d.plans) plans.add(item)
   }
-  return { done, issues, plans }
+  return { done: [...done], issues: [...issues], plans: [...plans] }
 }
 
 function buildReportMarkdown(type: ReportType, notes: Note[], dateRange: { start: string; end: string }): string {
@@ -475,7 +482,7 @@ class MockEngine implements AIProvider {
     const signal = opts?.signal
     const started = Date.now()
     const total = useNotesStore.getState().notes.filter((n) => !n.deletedAt).length
-    const hits = retrieveNotes(question, 3)
+    const hits = retrieveNotes(question, 3, opts?.scope)
     const keywords = [...new Set(hits.flatMap((h) => h.note.tags))].slice(0, 4)
 
     const steps: ThinkingStep[] = []
@@ -511,6 +518,35 @@ class MockEngine implements AIProvider {
       excerpt: h.excerpt,
     }))
     return { answer: out, sources, thinkingSteps: steps }
+  }
+
+  /* ---------------- 个人知识库：知识卡片提炼（规则模拟） ---------------- */
+
+  async extractKnowledge(input: ExtractKnowledgeInput, opts?: StreamOptions): Promise<KnowledgeDraft> {
+    await sleep(800)
+    throwIfAborted(opts?.signal)
+    const raw = input.raw.trim()
+    // 标题：首个 # 标题，否则首行
+    const titleLine = raw.split('\n').find((l) => l.trim().startsWith('#'))?.replace(/^#+\s*/, '').trim()
+    const firstLine = raw.split('\n').find((l) => l.trim())?.trim() ?? ''
+    const title = (titleLine ?? firstLine).slice(0, 30) || '未命名知识卡'
+    // 摘要：前 1-2 个句子
+    const plain = raw.replace(/[#>*`\-|[\]()]/g, ' ').replace(/\s+/g, ' ').trim()
+    const sentences = plain.split(/(?<=[。！？!?.])/).filter((s) => s.trim().length > 4)
+    const summary = (sentences[0] || plain).slice(0, 100)
+    // 要点：优先取原有列表行，否则补后段句子（每条 ≤ 30 字，最多 4 条）
+    const bulletLines = raw
+      .split('\n')
+      .map((l) => l.replace(/^\s*(?:[-*+]|\d+[.、])\s*/, '').trim())
+      .filter((l) => l.length >= 6 && l.length <= 30 && !l.startsWith('#'))
+    const fallback = sentences.slice(1, 4).map((s) => s.trim().slice(0, 30))
+    const points = [...new Set([...bulletLines, ...fallback])].slice(0, 4)
+    // 关键词：优先取 #标签，再补 2 字以上实词（去停用词）
+    const tagWords = [...raw.matchAll(/#([\p{L}\p{N}]+)/gu)].map((m) => m[1]).filter((w) => w.length >= 2)
+    const keywords = [...new Set(tagWords)].slice(0, 6)
+    const draft: KnowledgeDraft = { title, summary, points, keywords, category: '' }
+    recordTokens(raw, JSON.stringify(draft))
+    return draft
   }
 
   /* ---------------- IELTS 写作批改 ---------------- */
@@ -560,6 +596,28 @@ class MockEngine implements AIProvider {
     await streamText(summary, opts, 28)
     recordTokens(JSON.stringify(input), JSON.stringify(result))
     return result
+  }
+
+  /* ---------------- IELTS 写作：随机出题 + 范文（固定题库演示） ---------------- */
+
+  async generateWritingTopic(input: GenerateWritingTopicInput, opts?: StreamOptions): Promise<WritingTopic> {
+    await sleep(900)
+    throwIfAborted(opts?.signal)
+    const bank = MOCK_TOPIC_BANK[input.type]
+    // 避重：优先取未出过的题（按「标题\n完整题目」全文匹配）；题库出完则循环第一道
+    const fresh = bank.find((t) => !input.exclude.includes(`${t.title}\n${t.description}`))
+    const topic = fresh ?? bank[0]
+    recordTokens(`${input.type} x${input.exclude.length}`, topic.title)
+    return topic
+  }
+
+  async generateModelAnswer(input: GenerateModelAnswerInput, opts?: StreamOptions): Promise<string> {
+    await sleep(600)
+    throwIfAborted(opts?.signal)
+    const essay = input.type === 'task1' ? MOCK_MODEL_ANSWER_T1 : MOCK_MODEL_ANSWER_T2
+    const out = await streamText(essay, opts, 28)
+    recordTokens(input.topic, out)
+    return out
   }
 
   /* ---------------- IELTS 词汇生成 ---------------- */
@@ -643,5 +701,79 @@ class MockEngine implements AIProvider {
     return groups
   }
 }
+
+/* ===== IELTS 写作 mock 素材：固定题库 + 范文模板（离线演示） ===== */
+
+/** 随机出题固定题库：Task 1 三道（题干内文字化描述图表场景）、Task 2 四道 */
+const MOCK_TOPIC_BANK: Record<WritingTopic['type'], WritingTopic[]> = {
+  task1: [
+    {
+      type: 'task1',
+      title: '线图：城市交通方式占比变化',
+      description:
+        'The line graph below shows the percentage of commuters using four different modes of transport (underground, bus, bicycle and private car) in a city from 2000 to 2020.\n\nSummarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+    },
+    {
+      type: 'task1',
+      title: '柱状图：各年龄段每周上网时长',
+      description:
+        'The bar chart below shows the average number of hours that people in different age groups spent online per week in 2021.\n\nSummarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+    },
+    {
+      type: 'task1',
+      title: '饼图：毕业生就业去向变化',
+      description:
+        'The pie charts below show the destinations of university graduates three years after graduation (full-time work, further study, part-time work and unemployment) in 2005 and 2020.\n\nSummarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+    },
+  ],
+  task2: [
+    {
+      type: 'task2',
+      title: '儿童入学年龄之争',
+      description:
+        'Some people think that children should begin formal education at a very early age, while others believe that they should start school at least at the age of seven.\n\nDiscuss both views and give your own opinion.',
+    },
+    {
+      type: 'task2',
+      title: '居家办公的利弊',
+      description:
+        'Many companies now allow employees to work from home. Some people believe that this brings more benefits than drawbacks.\n\nDo the advantages of working from home outweigh the disadvantages?',
+    },
+    {
+      type: 'task2',
+      title: '塑料袋的环境问题与对策',
+      description:
+        'In many countries, the use of plastic bags is still very common.\n\nWhat problems does this cause and what solutions can you suggest?',
+    },
+    {
+      type: 'task2',
+      title: '科技让生活更复杂了吗',
+      description:
+        'Some people argue that technological developments have made our lives more complicated rather than easier.\n\nTo what extent do you agree or disagree?',
+    },
+  ],
+}
+
+/** Task 1 范文模板（泛化图表描述结构，不引用具体数字，演示完整批改-范文闭环） */
+const MOCK_MODEL_ANSWER_T1 = `The chart provided illustrates the distribution and changing trends of the subjects in question, allowing a number of meaningful comparisons to be drawn.
+
+Overall, a clear divergence is visible: one category expanded steadily over the period, while another underwent a notable contraction. The remaining categories fluctuated within narrow bands and did not alter the general picture.
+
+At the beginning of the period, the largest share belonged to a single dominant category, which stood well above the others. As time progressed, however, this lead gradually narrowed. The fastest-growing category rose consistently, overtaking its rival in the middle of the period and finishing well ahead by the final year.
+
+By contrast, the smallest categories remained broadly unchanged throughout, with only marginal movements from one year to the next. These modest variations, while worth noting, had little overall impact.
+
+In conclusion, the data highlight a clear and sustained shift away from the traditional preference towards a newer alternative, a change that appears set to continue into the future.`
+
+/** Task 2 范文模板（观点讨论结构：引言-两方论证-己见-结论） */
+const MOCK_MODEL_ANSWER_T2 = `The question of how best to approach the issue has sparked considerable debate in recent years. While there are persuasive arguments on both sides, I believe that a balanced consideration of the evidence points clearly in one direction.
+
+On the one hand, those who support the first position argue that it brings immediate and tangible benefits. Proponents point out that the approach yields results quickly, requires fewer resources, and can be implemented without major disruption. For example, in many countries where this policy has already been adopted, the early outcomes have been encouraging, with measurable improvements within a short space of time. Moreover, this option aligns with existing practices, which reduces resistance and makes the transition smoother.
+
+On the other hand, opponents maintain that the long-term costs of this choice outweigh its short-term gains. They contend that the alternative approach, though slower and more demanding initially, builds a more sustainable foundation. A case in point is the experience of education systems that prioritised breadth over speed: although the early results were modest, the cumulative effect has been far more impressive. Furthermore, this view takes into account the needs of future generations, rather than focusing narrowly on present convenience.
+
+In my view, the arguments in favour of the second position are ultimately more convincing. While the convenience of the first option is undeniable, its drawbacks become increasingly apparent over time. The wiser course is therefore to combine the practicality of immediate measures with a clear long-term vision.
+
+In conclusion, although the debate is far from settled, I remain convinced that the long-term perspective offers the more sustainable path. What matters most is not the speed of change, but its direction.`
 
 export const mockEngine = new MockEngine()

@@ -37,7 +37,7 @@ function formatBytes(n: number): string {
   return `${(n / 1024).toFixed(1)} KB`
 }
 
-const KIND_DIR: Record<Note['kind'], string> = { daily: '日报', weekly: '周报', monthly: '月报', memo: '随手记', plan: '计划' }
+const KIND_DIR: Record<Note['kind'], string> = { daily: '日报', weekly: '周报', monthly: '月报', memo: '随手记', plan: '计划', knowledge: '知识卡' }
 
 interface BackupPayload {
   app: 'fishnote'

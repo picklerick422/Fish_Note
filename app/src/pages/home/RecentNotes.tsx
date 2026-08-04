@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router'
 import { motion } from 'framer-motion'
 import { ArrowRight, ExternalLink, MoreHorizontal, Pin, PinOff, Trash2 } from 'lucide-react'
 import EmptyState from '@/components/shared/EmptyState'
+import AutoLink from '@/components/shared/AutoLink'
 import Tag from '@/components/shared/Tag'
 import { Button } from '@/components/ui/button'
 import {
@@ -98,7 +99,9 @@ export default function RecentNotes() {
                   )}
                   <Tag type={note.kind} />
                   <div className="min-w-0 flex-1 transition-transform duration-150 group-hover:translate-x-0.5">
-                    <div className="truncate text-md font-medium leading-5 text-ink-900">{note.title}</div>
+                    <div className="truncate text-md font-medium leading-5 text-ink-900">
+                      <AutoLink text={note.title} />
+                    </div>
                     <div className="mt-0.5 text-sm leading-4 text-ink-400">
                       {relTime(note.updatedAt)} · {wordCount(note.contentMarkdown)} 字
                     </div>

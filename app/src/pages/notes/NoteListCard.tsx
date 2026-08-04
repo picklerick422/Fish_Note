@@ -7,6 +7,7 @@ import {
   Check,
   Download,
   FolderInput,
+  LibraryBig,
   MoreHorizontal,
   Palette,
   Pin,
@@ -15,6 +16,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import Tag from '@/components/shared/Tag'
+import AutoLink from '@/components/shared/AutoLink'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -57,9 +59,11 @@ interface NoteListCardProps {
   flash?: boolean
   isDark: boolean
   onClick: () => void
+  /** 沉淀为知识卡片（复制生成，原便签保留） */
+  onConvert?: () => void
 }
 
-export default function NoteListCard({ note, active, flash, isDark, onClick }: NoteListCardProps) {
+export default function NoteListCard({ note, active, flash, isDark, onClick, onConvert }: NoteListCardProps) {
   const notebooks = useNotesStore((s) => s.notebooks)
   const togglePin = useNotesStore((s) => s.togglePin)
   const updateNote = useNotesStore((s) => s.updateNote)
@@ -179,6 +183,12 @@ export default function NoteListCard({ note, active, flash, isDark, onClick }: N
                     ))}
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
+                {onConvert && (
+                  <DropdownMenuItem onClick={onConvert} className="gap-2 text-body">
+                    <LibraryBig size={14} />
+                    转为知识卡片
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onClick={() => exportNoteMd(note)} className="gap-2 text-body">
                   <Download size={14} />
                   导出 .md
@@ -198,8 +208,10 @@ export default function NoteListCard({ note, active, flash, isDark, onClick }: N
             </DropdownMenu>
           </div>
 
-          {/* 行 2：标题 */}
-          <div className="mt-1.5 truncate text-md font-semibold leading-5 text-ink-900">{note.title}</div>
+          {/* 行 2：标题（truncate 在外层块上生效，内层 AutoLink 识别链接） */}
+          <div className="mt-1.5 truncate text-md font-semibold leading-5 text-ink-900">
+            <AutoLink text={note.title} />
+          </div>
 
           {/* 行 3：摘要 */}
           <div className="mt-1 line-clamp-2 text-body leading-5 text-ink-500">
@@ -259,6 +271,12 @@ export default function NoteListCard({ note, active, flash, isDark, onClick }: N
             ))}
           </ContextMenuSubContent>
         </ContextMenuSub>
+        {onConvert && (
+          <ContextMenuItem onClick={onConvert} className="gap-2 text-body">
+            <LibraryBig size={14} />
+            转为知识卡片
+          </ContextMenuItem>
+        )}
         <ContextMenuItem onClick={() => exportNoteMd(note)} className="gap-2 text-body">
           <Download size={14} />
           导出 .md

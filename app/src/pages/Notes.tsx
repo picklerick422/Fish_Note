@@ -16,12 +16,14 @@ import { cn } from '@/lib/utils'
 import { useNoteById, useNotesStore } from '@/store/useNotesStore'
 import { useSettingsStore } from '@/store/useSettingsStore'
 import { useUIStore } from '@/store/useUIStore'
-import type { NoteKind } from '@/types'
+import { notify } from '@/lib/toast'
+import type { Note, NoteKind } from '@/types'
 import EditorPane from './notes/EditorPane'
 import PlanNoteEditor from './notes/PlanNoteEditor'
 import NotebookNav, { type NavCounts } from './notes/NotebookNav'
 import NoteListPanel, { type ListView } from './notes/NoteListPanel'
 import type { NavSel, SortBy } from './notes/constants'
+import ConfirmCardDialog from './knowledge/ConfirmCardDialog'
 
 const colIn = (i: number) => ({
   initial: { x: -16, opacity: 0 },
@@ -36,9 +38,12 @@ export default function Notes() {
   const theme = useSettingsStore((s) => s.theme)
   const isDark = theme === 'dark'
 
-  const notes = useNotesStore((s) => s.notes)
+  const allNotes = useNotesStore((s) => s.notes)
   const notebooks = useNotesStore((s) => s.notebooks)
   const addNote = useNotesStore((s) => s.addNote)
+
+  // 知识卡片（kind='knowledge'）由独立「知识库」页管理，便签页不显示
+  const notes = useMemo(() => allNotes.filter((n) => n.kind !== 'knowledge'), [allNotes])
 
   /* ---------------- 页面状态 ---------------- */
   const [sel, setSel] = useState<NavSel>({ t: 'quick', k: 'all' })
@@ -51,8 +56,19 @@ export default function Notes() {
   const [listWidth, setListWidth] = useState(300)
   const [flashId, setFlashId] = useState<string | undefined>()
   const [dateFilter, setDateFilter] = useState<string | null>(null)
+  // 沉淀为知识卡片：待确认的源便签
+  const [converting, setConverting] = useState<Note | null>(null)
 
   const selectedNote = useNoteById(selectedId)
+
+  // 已有知识分类（转卡弹窗 datalist 自动补全）
+  const knowledgeCategories = useMemo(() => {
+    const set = new Set<string>()
+    for (const n of allNotes) {
+      if (n.kind === 'knowledge' && n.category?.trim()) set.add(n.category.trim())
+    }
+    return [...set]
+  }, [allNotes])
 
   /* ---------------- 新建便签 ---------------- */
   const createNote = useCallback(() => {
@@ -65,6 +81,24 @@ export default function Notes() {
     setTimeout(() => setFlashId(undefined), 900)
     return note
   }, [sel, addNote])
+
+  /* ---------------- 沉淀为知识卡片（复制生成，原便签保留） ---------------- */
+  const handleConvertConfirm = useCallback(
+    (title: string, category: string, tags: string[], contentMarkdown: string) => {
+      if (!converting) return
+      addNote({
+        title,
+        contentMarkdown,
+        kind: 'knowledge',
+        category: category || undefined,
+        tags,
+        source: { type: 'note', refId: converting.id },
+      })
+      setConverting(null)
+      notify.success('已沉淀为知识卡片，可在「知识库」查看')
+    },
+    [converting, addNote],
+  )
 
   /* ---------------- URL 协议：?new=1 / ?open=<id> / ?date=yyyy-MM-dd ---------------- */
   useEffect(() => {
@@ -153,20 +187,27 @@ export default function Notes() {
 
   /* ---------------- 派生数据 ---------------- */
   const counts = useMemo<NavCounts>(() => {
-    const live = notes.filter((n) => !n.deletedAt)
-    const kinds: Record<NoteKind, number> = { daily: 0, weekly: 0, monthly: 0, memo: 0, plan: 0 }
+    const kinds: Record<NoteKind, number> = { daily: 0, weekly: 0, monthly: 0, memo: 0, plan: 0, knowledge: 0 }
     const tagFreq = new Map<string, number>()
-    for (const n of live) {
+    // 单次遍历同时统计活跃数 / 今日 / 置顶 / 分类 / 标签频率（旧实现是 4 次 filter+loop）
+    let live = 0
+    let today = 0
+    let pinned = 0
+    for (const n of notes) {
+      if (n.deletedAt) continue
+      live += 1
       kinds[n.kind] += 1
+      if (isToday(parseISO(n.createdAt))) today += 1
+      if (n.pinned) pinned += 1
       for (const t of n.tags) tagFreq.set(t, (tagFreq.get(t) ?? 0) + 1)
     }
     return {
-      all: live.length,
-      today: live.filter((n) => isToday(parseISO(n.createdAt))).length,
-      pinned: live.filter((n) => n.pinned).length,
+      all: live,
+      today,
+      pinned,
       kinds,
       tags: [...tagFreq.entries()].sort((a, b) => b[1] - a[1]),
-      trash: notes.length - live.length,
+      trash: notes.length - live,
     }
   }, [notes])
 
@@ -180,17 +221,18 @@ export default function Notes() {
     if (sel.t === 'quick' && sel.k === 'today') list = list.filter((n) => isToday(parseISO(n.createdAt)))
     if (sel.t === 'quick' && sel.k === 'pinned') list = list.filter((n) => n.pinned)
     if (dateFilter) list = list.filter((n) => format(parseISO(n.createdAt), 'yyyy-MM-dd') === dateFilter)
-    const arr = [...list]
+    // searchNotes 已返回按「置顶优先 → updatedAt 倒序」排好的新数组，后续 filter 也返回新数组，
+    // 故 list 恒为全新数组：sortBy=new 直接复用（省掉一次拷贝+排序），old/words 原地重排即可
     if (sortBy === 'old') {
-      arr.sort((a, b) => (a.pinned !== b.pinned ? (a.pinned ? -1 : 1) : a.updatedAt.localeCompare(b.updatedAt)))
+      list.sort((a, b) => (a.pinned !== b.pinned ? (a.pinned ? -1 : 1) : a.updatedAt.localeCompare(b.updatedAt)))
     } else if (sortBy === 'words') {
-      arr.sort(
+      list.sort(
         (a, b) =>
           (a.pinned !== b.pinned ? (a.pinned ? -1 : 1) : 0) ||
           wordCount(b.contentMarkdown) - wordCount(a.contentMarkdown),
       )
     }
-    return arr
+    return list
   }, [notes, sel, query, sortBy, dateFilter])
 
   const trashNotes = useMemo(() => {
@@ -256,6 +298,7 @@ export default function Notes() {
               selectedId={selectedId}
               onSelect={setSelectedId}
               onNew={createNote}
+              onConvert={setConverting}
               flashId={flashId}
               isDark={isDark}
               dateFilter={dateFilter}
@@ -333,6 +376,7 @@ export default function Notes() {
                   selectedId={selectedId}
                   onSelect={(id) => { setSelectedId(id); setListOpen(false) }}
                   onNew={() => { createNote(); setListOpen(false) }}
+                  onConvert={(n) => { setConverting(n); setListOpen(false) }}
                   flashId={flashId}
                   isDark={isDark}
                   dateFilter={dateFilter}
@@ -343,6 +387,17 @@ export default function Notes() {
           </>
         )}
       </AnimatePresence>
+
+      {/* 沉淀为知识卡片确认面板 */}
+      <ConfirmCardDialog
+        open={converting !== null}
+        onOpenChange={(o) => !o && setConverting(null)}
+        raw={converting?.contentMarkdown ?? ''}
+        rawTitle={converting?.title ?? ''}
+        source={{ type: 'note', refId: converting?.id }}
+        categories={knowledgeCategories}
+        onConfirm={handleConvertConfirm}
+      />
     </div>
   )
 }

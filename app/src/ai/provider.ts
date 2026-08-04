@@ -8,7 +8,10 @@ import type {
   CorrectWritingInput, CorrectWritingResult,
   GenerateVocabInput, VocabItem,
   GenerateStudyPlanInput, StudyPlanGroup,
+  KnowledgeDraft,
+  WritingTopic, GenerateWritingTopicInput, GenerateModelAnswerInput,
 } from '@/types'
+import type { MemoryScope } from '@/pages/memory/scope'
 
 export interface AIChatMessage {
   role: 'system' | 'user' | 'assistant'
@@ -43,12 +46,22 @@ export interface GenerateReportInput {
 export interface AskOptions extends StreamOptions {
   /** 深度思考步骤回调（回忆书）：步骤逐步追加时触发 */
   onThinking?: (steps: ThinkingStep[]) => void
+  /** 检索范围（如 'knowledge' 仅检索知识卡片；默认全部便签 + 知识卡） */
+  scope?: MemoryScope
 }
 
 export interface AskResult {
   answer: string
   sources: NoteSource[]
   thinkingSteps: ThinkingStep[]
+}
+
+/** 知识卡片提炼输入（沉淀/导入时调用） */
+export interface ExtractKnowledgeInput {
+  /** 原始素材（便签 Markdown / 聊天答案 / 文件提取文本） */
+  raw: string
+  /** 来源提示（如来源类型、文件名），帮助 AI 生成更贴切的提炼 */
+  sourceHint?: string
 }
 
 /** 今日计划单条 AI 完善输入（多轮对话） */
@@ -107,8 +120,17 @@ export interface AIProvider {
   /** IELTS 学习计划生成：根据当前/目标分数和备考时间生成阶段性计划 */
   generateStudyPlan(input: GenerateStudyPlanInput, opts?: StreamOptions): Promise<StudyPlanGroup[]>
 
+  /** IELTS 写作随机出题（Task 1/2，prompt 级避开历史题目） */
+  generateWritingTopic(input: GenerateWritingTopicInput, opts?: StreamOptions): Promise<WritingTopic>
+
+  /** IELTS 写作范文生成（按题目生成 9 分风格范文，支持流式） */
+  generateModelAnswer(input: GenerateModelAnswerInput, opts?: StreamOptions): Promise<string>
+
   /** 今日计划单条 AI 完善：多轮对话修改/拆分单条计划 */
   refinePlanItem(input: RefinePlanItemInput, opts?: StreamOptions): Promise<RefinePlanItemResult>
+
+  /** 个人知识库：从原始素材提炼知识卡片草稿（标题/摘要/关键词/分类） */
+  extractKnowledge(input: ExtractKnowledgeInput, opts?: StreamOptions): Promise<KnowledgeDraft>
 }
 
 /** 判断错误是否为用户主动取消 */

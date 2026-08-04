@@ -6,6 +6,7 @@ import {
   FileBarChart2,
   FilePlus2,
   LayoutDashboard,
+  LibraryBig,
   MessagesSquare,
   NotebookPen,
   Search,
@@ -70,6 +71,7 @@ function PalettePanel() {
     const all: PaletteItem[] = [
       { id: 'p-home', group: '跳转页面', label: '工作台', hint: 'G H', icon: LayoutDashboard, run: go('/') },
       { id: 'p-notes', group: '跳转页面', label: '便签', hint: 'G N', icon: NotebookPen, run: go('/notes') },
+      { id: 'p-knowledge', group: '跳转页面', label: '知识库', hint: 'G K', icon: LibraryBig, run: go('/knowledge') },
       { id: 'p-memory', group: '跳转页面', label: '回忆书', hint: 'G M', icon: MessagesSquare, run: go('/memory') },
       { id: 'p-reports', group: '跳转页面', label: '报告', hint: 'G R', icon: FileBarChart2, run: go('/reports') },
       { id: 'p-stats', group: '跳转页面', label: '统计', hint: 'G S', icon: ChartPie, run: go('/stats') },
@@ -80,7 +82,7 @@ function PalettePanel() {
       { id: 'ai-monthly', group: 'AI 操作', label: '✦ 生成本月月报', icon: Sparkles, ai: true, run: go('/reports?generate=monthly') },
       { id: 'ai-ask', group: 'AI 操作', label: '✦ 向小鱼提问', icon: Sparkles, ai: true, run: go('/memory') },
       ...notes
-        .filter((n) => !n.deletedAt)
+        .filter((n) => !n.deletedAt && n.kind !== 'knowledge')
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
         .slice(0, 5)
         .map((n): PaletteItem => ({ id: `open-${n.id}`, group: '最近打开', label: n.title, icon: NotebookPen, run: go(`/notes?open=${n.id}`) })),
@@ -154,7 +156,7 @@ function PalettePanel() {
               setIndex(0)
             }}
             placeholder="搜索页面、便签、AI 操作…"
-            className="h-12 w-full bg-transparent text-md text-ink-900 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-brand-500 placeholder:text-ink-400"
+            className="h-12 w-full bg-transparent text-md text-ink-900 outline-none placeholder:text-ink-400"
           />
           <kbd className="rounded border border-line bg-subtle px-1.5 py-0.5 font-mono text-xs text-ink-400">ESC</kbd>
         </div>

@@ -8,6 +8,7 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/h
 import type { NoteSource } from '@/types'
 import { useNoteById } from '@/store/useNotesStore'
 import { wordCount } from '@/lib/date'
+import { openExternalLink } from '@/lib/external'
 
 /**
  * 回忆书回答正文渲染：
@@ -127,7 +128,18 @@ export default function AnswerMarkdown({ text, sources, onOpenSource, className 
               )
             }
             return (
-              <a href={href} target="_blank" rel="noreferrer">
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => {
+                  if (href && /^https?:\/\//i.test(href)) {
+                    // 点击经外部链接出口：壳内调起系统默认浏览器，浏览器内新标签打开
+                    e.preventDefault()
+                    openExternalLink(href)
+                  }
+                }}
+              >
                 {children}
               </a>
             )

@@ -6,6 +6,7 @@
 import { motion } from 'framer-motion'
 import { Pin, Sparkles } from 'lucide-react'
 import Tag from '@/components/shared/Tag'
+import AutoLink from '@/components/shared/AutoLink'
 import { format } from 'date-fns'
 import { cn } from '@/lib/utils'
 import type { Note } from '@/types'
@@ -69,7 +70,9 @@ function StickyCard({ note, index, active, isDark, onClick }: StickyCardProps) {
         </div>
       )}
 
-      <div className="text-lg font-semibold leading-6 text-ink-900">{note.title}</div>
+      <div className="text-lg font-semibold leading-6 text-ink-900">
+        <AutoLink text={note.title} />
+      </div>
       <div className="mt-1.5 line-clamp-6 whitespace-pre-line text-body leading-[22px] text-ink-700/80">
         {plainExcerpt(note.contentMarkdown, 160) || '（空白便签）'}
       </div>

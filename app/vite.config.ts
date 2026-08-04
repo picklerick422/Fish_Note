@@ -4,9 +4,10 @@ import { defineConfig } from "vite"
 import { inspectAttr } from 'plugin-inspect-react-code'
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   base: './',
-  plugins: [inspectAttr(), react()],
+  // inspectAttr 仅在 dev server（serve）启用，避免生产构建注入额外 data-* 属性的运行时开销
+  plugins: [command === 'serve' && inspectAttr(), react()].filter(Boolean),
   server: {
     port: 3000,
   },
@@ -16,6 +17,9 @@ export default defineConfig({
     },
   },
   build: {
+    // 生产环境不产出 sourcemap，减小产物体积
+    sourcemap: command === 'build' ? false : true,
+    chunkSizeWarningLimit: 600,
     rollupOptions: {
       output: {
         manualChunks: {
@@ -27,4 +31,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

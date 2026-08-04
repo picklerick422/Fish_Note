@@ -4,6 +4,7 @@ import { Send, Sparkles, Loader2, Trash2 } from 'lucide-react'
 import { getAIProvider } from '@/ai'
 import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import MarkdownRenderer from '@/components/shared/MarkdownRenderer'
+import AutoLink from '@/components/shared/AutoLink'
 import { useIELTSChatStore, type IELTSChatMsg } from '@/store/useIELTSChatStore'
 import { notify } from '@/lib/toast'
 
@@ -125,7 +126,9 @@ export default function ChatTab() {
                       </span>
                     )
                   ) : (
-                    <p className="text-body leading-relaxed whitespace-pre-wrap">{msg.content}</p>
+                    <p className="text-body leading-relaxed whitespace-pre-wrap">
+                      <AutoLink text={msg.content} linkClassName="font-medium text-white underline underline-offset-2" />
+                    </p>
                   )}
                 </div>
               </motion.div>

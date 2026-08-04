@@ -6,18 +6,22 @@
  * - onShowFileSelector 接管 <input type="file">（导入备份，过滤 .json）
  */
 import { webview } from '@kit.ArkWeb'
-import { fileIo as fs, picker } from '@kit.CoreFileKit'
+import { fileIo as fs, picker, fileUri, type ListFileOptions, type ReadTextOptions } from '@kit.CoreFileKit'
 import { util } from '@kit.ArkTS'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { hilog } from '@kit.PerformanceAnalysisKit'
-import { common } from '@kit.AbilityKit'
+import { common, Want } from '@kit.AbilityKit'
 import { window } from '@kit.ArkUI'
 import { http } from '@kit.NetworkKit'
+import { image } from '@kit.ImageKit'
+import { textRecognition } from '@kit.CoreVisionKit'
 
 const DOMAIN = 0x0000
 const TAG = 'FishNoteShell'
+/** 联网搜索回调全局函数名前缀：Web 端按请求注册 __fishSearchCb_<reqId>，壳侧据此精确回调 */
+const WEB_SEARCH_CB_PREFIX = '__fishSearchCb'
 
-/** 保存 base64 内容到用户选择的位置（DocumentViewPicker.save） */
+/** 保存 base64 内容到用户选择的位置（DocumentViewPicker.save）；失败时抛出，让 Web 端感知 */
 async function saveToUserFile(context: common.Context, filename: string, base64: string): Promise<void> {
   try {
     // 先解码：非法 base64 直接失败，不拉起保存框、不残留空文件
@@ -27,7 +31,7 @@ async function saveToUserFile(context: common.Context, filename: string, base64:
     opt.newFileNames = [filename]
     const uris = await saverPicker.save(opt)
     if (!uris || uris.length === 0) {
-      return // 用户取消
+      return // 用户取消，非错误
     }
     const file = fs.openSync(uris[0], fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC)
     try {
@@ -39,7 +43,17 @@ async function saveToUserFile(context: common.Context, filename: string, base64:
   } catch (e) {
     const err = e as BusinessError
     hilog.error(DOMAIN, TAG, 'saveFile failed: %{public}d %{public}s', err.code, err.message)
+    // ArkTS 限制 throw 只能抛 Error 类型（BusinessError 是接口，不能直接抛），包装为 Error 向上传播
+    throw new Error(err.message)
   }
+}
+
+/** 校验搜索结果 URL：仅允许 http/https 开头，拒绝 javascript:/data: 等危险 scheme（防注入 markdown 链接） */
+function sanitizeSearchUrl(raw: string): string {
+  if (/^https?:\/\//i.test(raw)) {
+    return raw
+  }
+  return ''
 }
 
 /** 壳侧持有的 UIAbility 上下文（javaScriptProxy 注册对象禁止声明属性，故置于模块级） */
@@ -50,6 +64,60 @@ interface WebSearchItem {
   title: string
   url: string
   summary: string
+}
+
+/** 知识库文件选择回调项（pickFiles/pickDirectory 返回给 Web 端；图片走壳侧 OCR 直接给 text，其余给 base64） */
+interface PickFileItem {
+  name: string
+  mimeType: string
+  size: number
+  base64?: string
+  text?: string
+  /** 文件夹导入时 listFileSync 返回的相对路径（以 / 开头） */
+  path?: string
+  /** 源文件所在文件夹 URI（卡片跳转源位置用） */
+  dirUri?: string
+}
+
+/** 单个二进制文件读取上限：超出只读前部，避免超大文件把 base64 塞爆 ArkWeb 桥 */
+const MAX_PICK_BYTES = 20 * 1024 * 1024
+/**
+ * 回传分批阈值：文件多/大时若把全部 base64 一次性 JSON.stringify 给 Web 端，
+ * 单个超 400MB 的大字符串会触发共享堆 OOM（真机复现：MateBook 导入大文件夹崩溃）。
+ * 达到「条数或累计 base64 字节」即回调一次，末尾补 { done: true } 结束标记。
+ */
+const PICK_BATCH_FILES = 6
+const PICK_BATCH_BYTES = 24 * 1024 * 1024
+/** 文本类扩展名：壳侧直接读 UTF-8 文本（不走 base64，省桥内存）；其余（pdf/docx）走 base64 交 Web 解析 */
+const TEXT_EXT = /\.(txt|md|markdown|csv|json|log)$/i
+/** 文本类单文件读取上限（AI 提炼只需前段，足够） */
+const MAX_TEXT_BYTES = 1024 * 1024
+
+/** 是否图片类型（走系统 textRecognition OCR） */
+function isImageName(name: string): boolean {
+  return /\.(png|jpe?g|webp|bmp)$/i.test(name)
+}
+
+/** 扩展名 → mime 类型（壳侧补全，供 Web 端展示/解析分派） */
+function mimeOf(name: string): string {
+  const ext = name.toLowerCase().slice(name.lastIndexOf('.') + 1)
+  switch (ext) {
+    case 'pdf': return 'application/pdf'
+    case 'docx': return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    case 'doc': return 'application/msword'
+    case 'md':
+    case 'markdown': return 'text/markdown'
+    case 'txt': return 'text/plain'
+    case 'csv': return 'text/csv'
+    case 'json': return 'application/json'
+    case 'log': return 'text/plain'
+    case 'png': return 'image/png'
+    case 'jpg':
+    case 'jpeg': return 'image/jpeg'
+    case 'webp': return 'image/webp'
+    case 'bmp': return 'image/bmp'
+    default: return 'application/octet-stream'
+  }
 }
 
 /** 解析必应国内站搜索结果 HTML（<li class="b_algo"> 块，兼容 b_algo 多 class 写法）；页面结构变动或反爬时返回空数组 */
@@ -68,9 +136,14 @@ function parseBingResults(html: string, limit: number): WebSearchItem[] {
     if (!href || !title) {
       continue
     }
+    // URL 消毒：只保留 http/https，拒绝 javascript:/data: 等危险 scheme
+    const url = sanitizeSearchUrl(href[1])
+    if (!url) {
+      continue
+    }
     items.push({
       title: clean(title[1]).slice(0, 80),
-      url: href[1],
+      url: url,
       summary: snip ? clean(snip[1]).slice(0, 150) : '',
     })
   }
@@ -79,13 +152,13 @@ function parseBingResults(html: string, limit: number): WebSearchItem[] {
 
 /** 注入到网页 window.fishNoteShell 的原生桥（只声明方法，不声明属性） */
 class FishNoteShell {
-  saveFile(filename: string, base64: string): void {
-    // 同步方法内发起异步保存，避免阻塞 Web 渲染
-    if (shellContext) {
-      saveToUserFile(shellContext, filename, base64)
-    } else {
+  /** 导出备份：异步方法（注册于 asyncMethodList），Web 端得到 Promise；保存失败时 reject 让 Web 端提示用户 */
+  async saveFile(filename: string, base64: string): Promise<void> {
+    if (!shellContext) {
       hilog.error(DOMAIN, TAG, 'saveFile: shellContext not ready')
+      throw new Error('shellContext not ready')
     }
+    await saveToUserFile(shellContext, filename, base64)
   }
 
   /** Web 端标题区域 pointerdown 时调用，触发系统级窗口拖拽 */
@@ -143,6 +216,7 @@ struct Index {
     const qs = url.split('?')[1] ?? ''
     let query = ''
     let count = 8
+    let reqId = ''
     for (const kv of qs.split('&')) {
       const i = kv.indexOf('=')
       if (i <= 0) {
@@ -155,6 +229,9 @@ struct Index {
       } else if (key === 'count') {
         const n = parseInt(value, 10)
         count = n > 0 ? n : 8
+      } else if (key === 'req') {
+        // 只保留单词字符，确保拼进 runJavaScript 时是合法标识符、无注入风险
+        reqId = value.replace(/[^a-zA-Z0-9_]/g, '')
       }
     }
     if (!query) {
@@ -198,12 +275,335 @@ struct Index {
     } finally {
       req.destroy()
     }
-    // JSON.stringify 生成 JS 字符串字面量，天然转义引号/换行，Web 端 JSON.parse 还原
-    this.controller.runJavaScript(`window.__fishSearchCb(${JSON.stringify(json)})`, (error) => {
-      if (error) {
-        hilog.warn(DOMAIN, TAG, 'webSearch callback failed')
+    // JSON.stringify 生成 JS 字符串字面量，天然转义引号/换行，Web 端 JSON.parse 还原。
+    // 按 req 回调本次请求注册的独立回调（__fishSearchCb_<req>），避免并发搜索互相覆盖；无 req 时兼容旧回调名。
+    const cb = reqId ? `${WEB_SEARCH_CB_PREFIX}_${reqId}` : WEB_SEARCH_CB_PREFIX
+    try {
+      this.controller.runJavaScript(`window.${cb}(${JSON.stringify(json)})`, (error) => {
+        if (error) {
+          hilog.warn(DOMAIN, TAG, 'webSearch callback failed')
+        }
+      })
+    } catch (e) {
+      // controller 已销毁/页面已导航等场景下 runJavaScript 可能同步抛错，避免未捕获异常
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'webSearch runJavaScript threw: %{public}d %{public}s', err.code, err.message)
+    }
+  }
+
+  /**
+   * 打开外部链接：Web 端点击链接时导航 fishnote://openExternal?url=…（隐藏 iframe 通道，
+   * 与 webSearch 同机制）。校验 http/https 后以 ohos.want.action.viewData 隐式 Want
+   * 调起系统默认浏览器，不让 WebView 自身导航离开应用。
+   */
+  private handleOpenExternal(url: string): void {
+    const qs = url.split('?')[1] ?? ''
+    let target = ''
+    for (const kv of qs.split('&')) {
+      const i = kv.indexOf('=')
+      if (i <= 0) {
+        continue
+      }
+      if (kv.slice(0, i) === 'url') {
+        target = decodeURIComponent(kv.slice(i + 1))
+      }
+    }
+    // 安全校验：只放行 http/https，拒绝 javascript:/data: 等危险 scheme
+    if (!/^https?:\/\//i.test(target)) {
+      hilog.warn(DOMAIN, TAG, 'openExternal: unsafe url rejected')
+      return
+    }
+    if (!shellContext) {
+      hilog.error(DOMAIN, TAG, 'openExternal: shellContext not ready')
+      return
+    }
+    const ctx = shellContext as common.UIAbilityContext
+    const want: Want = { action: 'ohos.want.action.viewData', uri: target }
+    ctx.startAbility(want, (err: BusinessError) => {
+      if (err.code) {
+        hilog.error(DOMAIN, TAG, 'openExternal failed: %{public}d %{public}s', err.code, err.message)
       }
     })
+  }
+
+  /**
+   * 读取单个文件 → PickFileItem（path/dirUri 为文件夹导入的定位信息）。
+   * 分派：纯文本 → 壳侧 readTextSync 直接读文本（无 base64，省桥内存）；
+   *       图片   → 壳侧系统 OCR（离线 textRecognition）；其余二进制 → base64 交 Web 端 pdf.js/mammoth。
+   */
+  private async readFileItem(uri: string, path?: string, dirUri?: string): Promise<PickFileItem> {
+    const name = this.fileNameOf(uri)
+    const item: PickFileItem = { name: name, mimeType: mimeOf(name), size: 0, path: path, dirUri: dirUri }
+    try {
+      const stat = fs.statSync(uri)
+      item.size = stat.size
+      if (TEXT_EXT.test(name)) {
+        // 纯文本：直接读 UTF-8 前段（AI 提炼足够）
+        const textOpt: ReadTextOptions = { length: MAX_TEXT_BYTES }
+        item.text = fs.readTextSync(uri, textOpt)
+      } else if (isImageName(name)) {
+        const file = fs.openSync(uri, fs.OpenMode.READ_ONLY)
+        const buf = new ArrayBuffer(Math.min(stat.size, MAX_PICK_BYTES))
+        fs.readSync(file.fd, buf)
+        fs.closeSync(file)
+        item.text = await this.ocrImage(buf)
+      } else {
+        const file = fs.openSync(uri, fs.OpenMode.READ_ONLY)
+        const buf = new ArrayBuffer(Math.min(stat.size, MAX_PICK_BYTES))
+        fs.readSync(file.fd, buf)
+        fs.closeSync(file)
+        item.base64 = new util.Base64Helper().encodeToStringSync(new Uint8Array(buf))
+      }
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'readFileItem %{public}s failed: %{public}d %{public}s', name, err.code, err.message)
+    }
+    return item
+  }
+
+  /**
+   * 分批回传文件结果：达到阈值立即回调，避免全部文件一次性 JSON.stringify 触发 OOM。
+   * 末尾补 { done: true } 结束标记，Web 端据此 resolve。
+   */
+  private pushPickBatch(reqId: string, items: PickFileItem[], tag: string, done: boolean): void {
+    if (items.length > 0) {
+      this.callbackPick(reqId, JSON.stringify(items), tag)
+    }
+    if (done) {
+      this.callbackPick(reqId, JSON.stringify({ done: true }), tag)
+    }
+  }
+
+  /** 从 URL 解析 reqId（fishnote://…?req=xxx 统一解析） */
+  private parseReqId(url: string): string {
+    const qs = url.split('?')[1] ?? ''
+    for (const kv of qs.split('&')) {
+      const i = kv.indexOf('=')
+      if (i <= 0) {
+        continue
+      }
+      if (kv.slice(0, i) === 'req') {
+        return kv.slice(i + 1).replace(/[^a-zA-Z0-9_]/g, '')
+      }
+    }
+    return ''
+  }
+
+  /** runJavaScript 回调节点（__fishPickCb_<req>），统一收口 */
+  private callbackPick(reqId: string, json: string, tag: string): void {
+    const cb = reqId ? `__fishPickCb_${reqId}` : '__fishPickCb'
+    try {
+      this.controller.runJavaScript(`window.${cb}(${JSON.stringify(json)})`, (error) => {
+        if (error) {
+          hilog.warn(DOMAIN, TAG, '%{public}s callback failed', tag)
+        }
+      })
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, '%{public}s runJavaScript threw: %{public}d %{public}s', tag, err.code, err.message)
+    }
+  }
+
+  /**
+   * 知识库文件导入：Web 端导航 fishnote://pickFiles?req=…（URL scheme 通道，同 webSearch）。
+   * DocumentViewPicker 多选文件 → 逐个读取（图片走系统 textRecognition OCR 直接返回文本，
+   * 其余返回 base64 由 Web 端 pdf.js/mammoth 解析）→ runJavaScript 回调 window.__fishPickCb_<req>。
+   */
+  private async handlePickFiles(url: string): Promise<void> {
+    const reqId = this.parseReqId(url)
+    try {
+      if (!shellContext) {
+        throw new Error('shellContext not ready')
+      }
+      const viewPicker = new picker.DocumentViewPicker(shellContext)
+      const opt = new picker.DocumentSelectOptions()
+      opt.maxSelectNumber = 50
+      opt.fileSuffixFilters = [
+        '.pdf', '.docx', '.txt', '.md', '.markdown', '.csv', '.json', '.log',
+        '.png', '.jpg', '.jpeg', '.webp', '.bmp',
+      ]
+      const uris = await viewPicker.select(opt)
+      // 先回传总数（Web 端整体进度条目标值），再分批回传文件
+      this.callbackPick(reqId, JSON.stringify({ total: (uris ?? []).length }), 'pickFiles')
+      let items: PickFileItem[] = []
+      let batchBytes = 0
+      for (const uri of uris ?? []) {
+        const it = await this.readFileItem(uri)
+        items.push(it)
+        batchBytes += it.base64 ? it.base64.length : 0
+        if (items.length >= PICK_BATCH_FILES || batchBytes >= PICK_BATCH_BYTES) {
+          this.pushPickBatch(reqId, items, 'pickFiles', false)
+          items = []
+          batchBytes = 0
+        }
+      }
+      this.pushPickBatch(reqId, items, 'pickFiles', true)
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.error(DOMAIN, TAG, 'pickFiles failed: %{public}d %{public}s', err.code, err.message)
+      this.callbackPick(reqId, JSON.stringify({ error: '文件选择失败' }), 'pickFiles')
+    }
+  }
+
+  /**
+   * 知识库文件夹导入：Web 端导航 fishnote://pickDirectory?req=…。
+   * DocumentSelectMode.FOLDER 拉起目录选择（系统能力 UserFileService.FolderSelection，2in1/平板支持）→
+   * 关键：listFileSync 仅接受「应用沙箱路径」，picker 返回的是 file://… URI，直接传会抛错
+   * 导致真机回退多选文件。先用 fileUri.FileUri(uri).path 转成真实路径再递归列出（社区通用做法）。
+   * 设备不支持目录选择时回退到多选文件。
+   */
+  private async handlePickDirectory(url: string): Promise<void> {
+    const reqId = this.parseReqId(url)
+    try {
+      if (!shellContext) {
+        throw new Error('shellContext not ready')
+      }
+      const viewPicker = new picker.DocumentViewPicker(shellContext)
+      const opt = new picker.DocumentSelectOptions()
+      opt.selectMode = picker.DocumentSelectMode.FOLDER
+      opt.maxSelectNumber = 1
+      const uris = await viewPicker.select(opt)
+      const dirUri = uris && uris.length > 0 ? uris[0] : ''
+      if (!dirUri) {
+        // 用户取消：空数组 + done 标记
+        this.pushPickBatch(reqId, [], 'pickDirectory', true)
+        return
+      }
+      const dirPath = new fileUri.FileUri(dirUri).path
+      if (!fs.statSync(dirPath).isFile()) {
+        // 目录：转沙箱路径后递归列出全部文件（跳过子目录项），分批回传防 OOM
+        const base = dirPath.replace(/\/+$/, '')
+        const listOpt: ListFileOptions = { recursion: true }
+        const rels = fs.listFileSync(dirPath, listOpt)
+        // 先统计真实文件数（递归列表可能含子目录项），作为整体进度总数回传
+        let fileCount = 0
+        for (const rel of rels ?? []) {
+          if (!rel) {
+            continue
+          }
+          const p = base + (rel.startsWith('/') ? rel : '/' + rel)
+          try {
+            if (fs.statSync(p).isFile()) {
+              fileCount++
+            }
+          } catch {
+            /* 单条目无法访问则忽略，不计数 */
+          }
+        }
+        this.callbackPick(reqId, JSON.stringify({ total: fileCount }), 'pickDirectory')
+        // 分批读取并回传
+        let items: PickFileItem[] = []
+        let batchBytes = 0
+        for (const rel of rels ?? []) {
+          if (!rel) {
+            continue
+          }
+          const fullPath = base + (rel.startsWith('/') ? rel : '/' + rel)
+          try {
+            if (!fs.statSync(fullPath).isFile()) {
+              continue
+            }
+          } catch {
+            continue
+          }
+          const it = await this.readFileItem(fullPath, rel, dirUri)
+          items.push(it)
+          batchBytes += it.base64 ? it.base64.length : 0
+          if (items.length >= PICK_BATCH_FILES || batchBytes >= PICK_BATCH_BYTES) {
+            this.pushPickBatch(reqId, items, 'pickDirectory', false)
+            items = []
+            batchBytes = 0
+          }
+        }
+        this.pushPickBatch(reqId, items, 'pickDirectory', true)
+      } else {
+        // 个别设备 FOLDER 模式未生效（selectMode 无效果），返回的是单文件 URI：按单文件导入
+        this.callbackPick(reqId, JSON.stringify({ total: 1 }), 'pickDirectory')
+        this.pushPickBatch(reqId, [await this.readFileItem(dirPath, undefined, dirUri)], 'pickDirectory', true)
+      }
+    } catch (e) {
+      // 设备不支持目录选择等失败：回退到多选文件（同一 reqId 走 pickFiles 回调）
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'pickDirectory failed, fallback to multi-file: %{public}d %{public}s', err.code, err.message)
+      await this.handlePickFiles(url.replace('pickDirectory', 'pickFiles'))
+      return
+    }
+  }
+
+  /**
+   * 打开源文件所在文件夹：startAbility 拉起系统文件管理器定位到目录。
+   * uri 来自 picker 授权；通过 ability.params.stream 将目录 URI 授权给目标应用。
+   */
+  private handleOpenFolder(url: string): void {
+    try {
+      const qs = url.split('?')[1] ?? ''
+      let raw = ''
+      for (const kv of qs.split('&')) {
+        const i = kv.indexOf('=')
+        if (i <= 0) {
+          continue
+        }
+        if (kv.slice(0, i) === 'uri') {
+          raw = kv.slice(i + 1)
+        }
+      }
+      const uri = decodeURIComponent(raw)
+      if (!uri || !shellContext) {
+        hilog.warn(DOMAIN, TAG, 'openFolder skipped: uri=%{public}s', uri)
+        return
+      }
+      const params: Record<string, Object> = { 'ability.params.stream': [uri] }
+      const want: Want = {
+        action: 'ohos.want.action.viewData',
+        uri: uri,
+        parameters: params,
+      }
+      // startAbility 在 UIAbilityContext 上（Context 基类无此方法），与 handleOpenExternal 同款强转 + 回调
+      const ctx = shellContext as common.UIAbilityContext
+      ctx.startAbility(want, (err: BusinessError) => {
+        if (err.code) {
+          hilog.warn(DOMAIN, TAG, 'openFolder failed: %{public}d %{public}s', err.code, err.message)
+        } else {
+          hilog.info(DOMAIN, TAG, 'openFolder started: %{public}s', uri)
+        }
+      })
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'openFolder threw: %{public}d %{public}s', err.code, err.message)
+    }
+  }
+
+  /** 从 file:// URI 提取文件名（DocumentViewPicker 返回 uri 格式形如 file://…/xxx.pdf） */
+  private fileNameOf(uri: string): string {
+    const idx = uri.lastIndexOf('/')
+    const raw = idx >= 0 ? uri.slice(idx + 1) : uri
+    // 壳可能返回带 URL 编码的名称，简单解码空格等
+    try {
+      return decodeURIComponent(raw)
+    } catch (_) {
+      return raw
+    }
+  }
+
+  /** 图片 OCR：字节 → PixelMap → textRecognition，返回识别文本（失败返回空串） */
+  private async ocrImage(buf: ArrayBuffer): Promise<string> {
+    try {
+      const source = image.createImageSource(buf)
+      const pixelMap = await source.createPixelMap()
+      try {
+        const visionInfo: textRecognition.VisionInfo = { pixelMap: pixelMap }
+        const config: textRecognition.TextRecognitionConfiguration = { isDirectionDetectionSupported: false }
+        const res = await textRecognition.recognizeText(visionInfo, config)
+        return res.value ?? ''
+      } finally {
+        pixelMap.release()
+        source.release()
+      }
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'ocrImage failed: %{public}d %{public}s', err.code, err.message)
+      return ''
+    }
   }
 
   /** 接管网页文件选择：拉起系统文档选择器，过滤 .json 备份 */
@@ -251,8 +651,8 @@ struct Index {
         .javaScriptProxy({
           object: this.shell,
           name: 'fishNoteShell',
-          methodList: ['saveFile', 'startMoving', 'setDarkMode'],
-          asyncMethodList: [],
+          methodList: ['startMoving', 'setDarkMode'],
+          asyncMethodList: ['saveFile'],
           controller: this.controller,
         })
         .onLoadIntercept((event) => {
@@ -260,6 +660,22 @@ struct Index {
           if (url.startsWith('fishnote://webSearch?')) {
             void this.handleWebSearch(url)
             return true // 取消导航，由壳侧接管搜索
+          }
+          if (url.startsWith('fishnote://openExternal?')) {
+            this.handleOpenExternal(url)
+            return true // 取消导航，改由壳侧调起系统默认浏览器
+          }
+          if (url.startsWith('fishnote://pickFiles?')) {
+            void this.handlePickFiles(url)
+            return true // 取消导航，由壳侧拉起系统文档选择器
+          }
+          if (url.startsWith('fishnote://pickDirectory?')) {
+            void this.handlePickDirectory(url)
+            return true // 取消导航，由壳侧拉起系统目录选择器
+          }
+          if (url.startsWith('fishnote://openFolder?')) {
+            this.handleOpenFolder(url)
+            return true // 取消导航，由壳侧在文件管理器中打开目录
           }
           return false
         })

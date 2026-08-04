@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <!-- 展开的书本 -->
+  <path d="M60 52h120v80c0 6-4 10-10 10H70c-6 0-10-4-10-10z" fill="#F4F1FE" stroke="#8B5CF6" stroke-width="2.5"/>
+  <!-- 书脊中线 -->
+  <path d="M120 52v90" stroke="#7C3AED" stroke-width="2.5"/>
+  <!-- 左页文字线 -->
+  <path d="M78 68h34M78 78h26M78 88h30" stroke="#A78BFA" stroke-width="2.5"/>
+  <!-- 右页文字线 -->
+  <path d="M128 68h34M128 78h26M128 88h30" stroke="#A78BFA" stroke-width="2.5"/>
+  <!-- 底部飘散的「知识火花」 -->
+  <path d="M120 24l3.5 7.5 7.5 3.5-7.5 3.5L120 46l-3.5-7.5-7.5-3.5 7.5-3.5z" fill="#8B5CF6" stroke="#7C3AED" stroke-width="1.5"/>
+  <!-- 点缀圆点 -->
+  <circle cx="48" cy="118" r="3" stroke="#C4B5FD" stroke-width="2"/>
+  <circle cx="192" cy="46" r="4" stroke="#C4B5FD" stroke-width="2"/>
+  <path d="M200 76q8-8 14-6" stroke="#C4B5FD" stroke-width="2" stroke-dasharray="3 6"/>
+</svg>

@@ -1,12 +1,13 @@
 import type { Note, NoteSource } from '@/types'
 
 /** 回忆书检索范围（页头 SegmentedControl / 输入条 chip 共用） */
-export type MemoryScope = 'all' | 'daily' | 'recent30'
+export type MemoryScope = 'all' | 'daily' | 'recent30' | 'knowledge'
 
 export const SCOPE_OPTIONS: Array<{ value: MemoryScope; label: string }> = [
   { value: 'all', label: '全部便签' },
   { value: 'daily', label: '仅日报' },
   { value: 'recent30', label: '近 30 天' },
+  { value: 'knowledge', label: '仅知识库' },
 ]
 
 export const scopeLabel = (scope: MemoryScope): string =>
@@ -19,6 +20,8 @@ export function noteInScope(note: Note, scope: MemoryScope): boolean {
   if (note.deletedAt) return false
   if (scope === 'daily') return note.kind === 'daily'
   if (scope === 'recent30') return Date.now() - new Date(note.createdAt).getTime() <= THIRTY_DAYS
+  // 仅知识库：只检索知识卡片；其余范围（all/recent30/daily）默认融合知识卡
+  if (scope === 'knowledge') return note.kind === 'knowledge'
   return true
 }
 

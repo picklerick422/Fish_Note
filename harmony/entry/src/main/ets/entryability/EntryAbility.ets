@@ -75,6 +75,17 @@ export default class EntryAbility extends UIAbility {
 
   onWindowStageDestroy(): void {
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onWindowStageDestroy');
+    // 注销 onWindowStageCreate 中注册的标题按钮区域变化监听，
+    // 避免 stage 反复创建/销毁（多窗口等场景）时监听器累积造成泄漏
+    try {
+      const mainWindow = AppStorage.get<window.Window>('mainWindow');
+      if (mainWindow) {
+        mainWindow.off('windowTitleButtonRectChange');
+      }
+    } catch (e) {
+      const err = e as BusinessError;
+      hilog.warn(DOMAIN, 'testTag', 'off windowTitleButtonRectChange failed: %{public}d %{public}s', err.code, err.message);
+    }
   }
 
   onForeground(): void {

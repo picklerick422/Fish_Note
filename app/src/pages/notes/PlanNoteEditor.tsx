@@ -18,6 +18,7 @@ import {
 import type { PlanItem, PlanPriority } from '@/types'
 import { cn, uid } from '@/lib/utils'
 import { useNotesStore } from '@/store/useNotesStore'
+import AutoLink from '@/components/shared/AutoLink'
 import type { Note } from '@/types'
 
 const PRIORITY_CONFIG: Record<PlanPriority, { label: string; color: string; bg: string; dot: string }> = {
@@ -156,9 +157,13 @@ function PlanRow({
       </button>
 
       <div className="min-w-0 flex-1">
-        <span className={cn('text-md leading-6 text-ink-900', item.done && 'line-through decoration-ink-300')}>
-          {item.text}
-        </span>
+        <AutoLink
+          text={item.text}
+          className={cn(
+            'block text-md leading-6 text-ink-900 [overflow-wrap:anywhere]',
+            item.done && 'line-through decoration-ink-300',
+          )}
+        />
         <div className="mt-0.5 flex items-center gap-2">
           <span
             className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
@@ -189,7 +194,7 @@ function PlanRow({
               transition={{ duration: 0.16 }}
               className="mt-1 overflow-hidden rounded-sm bg-subtle px-2.5 py-1.5 text-sm leading-5 text-ink-500"
             >
-              {item.note}
+              <AutoLink text={item.note} />
             </motion.p>
           )}
         </AnimatePresence>

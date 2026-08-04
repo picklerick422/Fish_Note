@@ -66,6 +66,7 @@ export const KIND_DOT: Record<NoteKind, string> = {
   monthly: 'var(--ai-500)',
   memo: 'var(--ink-400)',
   plan: 'var(--amber)',
+  knowledge: 'var(--ai-500)',
 }
 
 export const KIND_LABEL: Record<NoteKind, string> = {
@@ -74,6 +75,7 @@ export const KIND_LABEL: Record<NoteKind, string> = {
   monthly: '月报',
   memo: '随手记',
   plan: '计划',
+  knowledge: '知识卡',
 }
 
 /* ---------------- 笔记本图标 ---------------- */

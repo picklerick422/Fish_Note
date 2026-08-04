@@ -321,10 +321,10 @@ export default function NotebookNav({ sel, onSelect, notebooks, counts }: Notebo
         )}
       </div>
 
-      {/* 分组 3 · 分类 */}
+      {/* 分组 3 · 分类（knowledge 由独立知识库页管理，不在便签分类中展示） */}
       <GroupTitle>分类</GroupTitle>
       <div className="flex flex-col gap-0.5">
-        {(Object.keys(KIND_LABEL) as NoteKind[]).map((k) => (
+        {(Object.keys(KIND_LABEL) as NoteKind[]).filter((k) => k !== 'knowledge').map((k) => (
           <NavRow
             key={k}
             dot={KIND_DOT[k]}

@@ -11,13 +11,20 @@ export interface WebSearchResult {
   summary: string
 }
 
-/** 壳侧完成后回调的全局函数名（Index.ets 的 handleWebSearch 对应实现） */
+/** 壳侧完成后回调的全局函数名前缀（Index.ets 的 handleWebSearch 按 req 回调 __fishSearchCb_<req>） */
 const WEB_SEARCH_CB = '__fishSearchCb'
 /** 搜索整体超时（壳侧 HTTP 超时 8s/10s，留足缓冲；拦截失败时防止永久 pending） */
 const SEARCH_TIMEOUT = 15000
 
 /** 隐藏 iframe 单例：src 指向 fishnote:// 触发壳侧 onLoadIntercept */
 let probeFrame: HTMLIFrameElement | undefined
+/** 请求序号：生成唯一 reqId（仅用单词字符，保证 __fishSearchCb_<req> 是合法 JS 标识符） */
+let searchSeq = 0
+/**
+ * 串行化队列：隐藏 iframe 为单例，同一时刻只能承载一次导航。用 promise 链排队，
+ * 避免并发搜索时后一次导航打断前一次、回调互相覆盖。
+ */
+let searchChain: Promise<unknown> = Promise.resolve()
 
 /** 搜索 query 构造：剥离口语语气词/动词/修饰词（帮我、找、文章、备注…） */
 const SEARCH_STOP_WORDS =
@@ -40,24 +47,42 @@ export function buildSearchQuery(instruction: string, itemText: string): string 
   return itemText.replace(/[🔴🟡🟢]|\[.\]/g, '').trim().slice(0, 30)
 }
 
-/** 搜索一次：返回必应结果（标题/URL/摘要）。非鸿蒙壳时抛错。 */
+/** 搜索一次：返回必应结果（标题/URL/摘要）。非鸿蒙壳时抛错。并发调用自动排队串行执行。 */
 export function searchWeb(query: string, count = 8): Promise<WebSearchResult[]> {
   if (!window.fishNoteShell) {
     return Promise.reject(new Error('联网搜索仅在鸿蒙应用中可用'))
   }
+  // 前一次无论成功/失败/超时都继续执行本次；链本身用 catch 吞错以免中断后续排队
+  const result = searchChain.then(
+    () => doSearch(query, count),
+    () => doSearch(query, count),
+  )
+  searchChain = result.catch(() => {})
+  return result
+}
+
+/** 单次搜索实现：注册独立回调 → 触发 iframe 导航 → 壳侧按 req 回调 */
+function doSearch(query: string, count: number): Promise<WebSearchResult[]> {
   return new Promise<WebSearchResult[]>((resolve, reject) => {
     const w = window as unknown as Record<string, unknown>
-    const prev = w[WEB_SEARCH_CB]
+    const reqId = `r${++searchSeq}_${Date.now()}`
+    const cbName = `${WEB_SEARCH_CB}_${reqId}`
     let timer: ReturnType<typeof setTimeout> | undefined
+    const cleanup = () => {
+      if (timer) clearTimeout(timer)
+      delete w[cbName]
+      // 关键：把常驻 iframe 的 src 重置为 about:blank，避免携带 fishnote://webSearch
+      // 的克隆被 ThemeRipple 的 body.cloneNode 重新导航 → 深浅色切换时触发意外搜索
+      if (probeFrame) probeFrame.src = 'about:blank'
+    }
     timer = setTimeout(() => {
-      w[WEB_SEARCH_CB] = prev
+      cleanup()
       reject(new Error('联网搜索超时，请重试'))
     }, SEARCH_TIMEOUT)
-    // 注册回调：壳侧必应解析完成后调用一次。
+    // 注册独立回调：壳侧必应解析完成后按 reqId 精确调用本次请求的回调。
     // 正常为 [{title,url,summary}] 数组；壳侧请求失败时返回 {error: string}，透传明确原因
-    w[WEB_SEARCH_CB] = (json: unknown) => {
-      if (timer) clearTimeout(timer)
-      w[WEB_SEARCH_CB] = prev
+    w[cbName] = (json: unknown) => {
+      cleanup()
       let data: unknown
       try {
         data = JSON.parse(json as string)
@@ -82,7 +107,7 @@ export function searchWeb(query: string, count = 8): Promise<WebSearchResult[]> 
       probeFrame.setAttribute('aria-hidden', 'true')
       document.body.appendChild(probeFrame)
     }
-    // t 参数保证每次 URL 不同，强制触发新一轮 iframe 导航
-    probeFrame.src = `fishnote://webSearch?q=${encodeURIComponent(query)}&count=${count}&t=${Date.now()}`
+    // req 标识本次请求（壳侧据此回调对应函数）；t 保证 URL 唯一以触发新一轮 iframe 导航
+    probeFrame.src = `fishnote://webSearch?q=${encodeURIComponent(query)}&count=${count}&req=${reqId}&t=${Date.now()}`
   })
 }

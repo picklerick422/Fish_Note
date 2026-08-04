@@ -1,7 +1,7 @@
-import { useState, useCallback } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Sparkles, Trash2, ChevronDown, FileText, History } from 'lucide-react'
-import type { WritingEssay, WritingSuggestion } from '@/types'
+import type { WritingEssay, WritingSuggestion, WritingTopic, WritingTopicType } from '@/types'
 import { getAIProvider } from '@/ai'
 import { notify } from '@/lib/toast'
 import { useIELTSStore } from '@/store/useIELTSStore'
@@ -9,6 +9,9 @@ import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import { cn, uid } from '@/lib/utils'
 import EmptyState from '@/components/shared/EmptyState'
 import AISparkleButton from '@/components/shared/AISparkleButton'
+import SegmentedControl from '@/components/shared/SegmentedControl'
+import StreamingText from '@/components/shared/StreamingText'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
   ACCENT,
   ActionButton,
@@ -56,6 +59,8 @@ export default function WritingTab() {
   const essays = useIELTSStore((s) => s.essays)
   const addEssay = useIELTSStore((s) => s.addEssay)
   const deleteEssay = useIELTSStore((s) => s.deleteEssay)
+  const writingTopics = useIELTSStore((s) => s.writingTopics)
+  const addWritingTopic = useIELTSStore((s) => s.addWritingTopic)
   const { record } = useRecordInteraction()
 
   const [topic, setTopic] = useState('')
@@ -63,12 +68,95 @@ export default function WritingTab() {
   const [correcting, setCorrecting] = useState(false)
   const [activeEssayId, setActiveEssayId] = useState<string | null>(null)
   const [showResult, setShowResult] = useState(false)
+  // 写作辅助：题型切换、随机出题（逐字预览后插入）、范文生成（流式预览）
+  const [topicType, setTopicType] = useState<WritingTopicType>('task2')
+  const [generatingTopic, setGeneratingTopic] = useState(false)
+  // 随机出题预览：题目先在弹窗内逐字出现，完成后用户点「插入」才填进题目框并记入历史
+  const [topicDraft, setTopicDraft] = useState<WritingTopic | null>(null)
+  const [topicPreviewOpen, setTopicPreviewOpen] = useState(false)
+  const [topicRevealDone, setTopicRevealDone] = useState(false)
+  const [generatingAnswer, setGeneratingAnswer] = useState(false)
+  const [answerDraft, setAnswerDraft] = useState('')
+  const [answerOpen, setAnswerOpen] = useState(false)
 
   const activeEssay = essays.find((e) => e.id === activeEssayId) ?? null
   const wordCount = content.trim() ? content.trim().split(/\s+/).filter(Boolean).length : 0
 
+  /** 题目框多行显示：按行数与大致宽度估算行高，保证整题一次性可见 */
+  const topicRows = useMemo(() => {
+    if (!topic.trim()) return 1
+    return Math.min(8, Math.max(1, topic.split('\n').length + Math.ceil(topic.length / 48)))
+  }, [topic])
+
+  /** 随机出题：AI 生成一道 Task 1/2 题 → 打开逐字预览窗口（prompt 级避重）；
+   *  仅当用户点「插入」才写入题目框并记入历史，关闭即放弃。 */
+  const handleRandomTopic = useCallback(async () => {
+    if (generatingTopic) return
+    setGeneratingTopic(true)
+    try {
+      const ai = getAIProvider()
+      const topic = await ai.generateWritingTopic({
+        type: topicType,
+        exclude: writingTopics.map((t) => `${t.title}\n${t.description}`),
+      })
+      setTopicDraft(topic)
+      setTopicRevealDone(false)
+      setTopicPreviewOpen(true)
+    } catch {
+      notify.error('出题失败，请重试')
+    } finally {
+      setGeneratingTopic(false)
+    }
+  }, [generatingTopic, topicType, writingTopics])
+
+  /** 预览确认：插入题目框 + 记入出题历史 */
+  const insertTopic = useCallback(() => {
+    if (!topicDraft) return
+    setTopic(topicDraft.description)
+    setTopicType(topicDraft.type)
+    addWritingTopic(topicDraft)
+    setTopicPreviewOpen(false)
+    setTopicDraft(null)
+    notify.success('已插入题目，可直接开写')
+  }, [topicDraft, addWritingTopic])
+
+  /** 关闭预览：放弃本次出题，不入历史 */
+  const closeTopicPreview = useCallback(() => {
+    setTopicPreviewOpen(false)
+    setTopicDraft(null)
+    setTopicRevealDone(false)
+  }, [])
+
+  /** 生成范文：流式输出到预览 Dialog，可一键填入作文输入框 */
+  const handleGenerateAnswer = useCallback(async () => {
+    if (!topic.trim() || generatingAnswer) return
+    setGeneratingAnswer(true)
+    setAnswerDraft('')
+    setAnswerOpen(true)
+    try {
+      await getAIProvider().generateModelAnswer(
+        { type: topicType, topic: topic.trim() },
+        { onToken: (_chunk, full) => setAnswerDraft(full) },
+      )
+    } catch {
+      notify.error('范文生成失败，请重试')
+      setAnswerOpen(false)
+    } finally {
+      setGeneratingAnswer(false)
+    }
+  }, [topic, topicType, generatingAnswer])
+
+  /** 范文填入作文输入框：用户参考/改写后再批改，避免直接存历史 */
+  const applyAnswer = () => {
+    setContent(answerDraft.trim())
+    setAnswerOpen(false)
+    notify.success('范文已填入，可在此基础上修改')
+  }
+
   const handleSubmit = useCallback(async () => {
     if (!topic.trim() || !content.trim() || correcting) return
+    // 提交批改时收起范文预览，避免结果态往返后 Dialog 残留
+    setAnswerOpen(false)
     setCorrecting(true)
     try {
       const ai = getAIProvider()
@@ -174,13 +262,40 @@ export default function WritingTab() {
 
           <div className="mt-5">
             <FieldLabel htmlFor="write-topic">作文题目</FieldLabel>
-            <input
+            {/* 多行题目框：整题一次性完整显示，可拖动调节高度 */}
+            <textarea
               id="write-topic"
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
-              placeholder="输入 IELTS 写作题目…"
-              className={fieldClass(A)}
+              rows={topicRows}
+              placeholder={topicType === 'task1' ? '输入 Task 1 图表描述…' : '输入 IELTS 写作题目…'}
+              className={cn(fieldClass(A), 'resize-y leading-relaxed')}
             />
+
+            {/* 出题操作行：题型切换 + AI 随机出题（逐字预览确认后插入题目框） */}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <SegmentedControl
+                size="sm"
+                value={topicType}
+                onChange={setTopicType}
+                options={[
+                  { value: 'task1', label: 'Task 1 图表' },
+                  { value: 'task2', label: 'Task 2 议论文' },
+                ]}
+              />
+              <button
+                type="button"
+                onClick={handleRandomTopic}
+                disabled={generatingTopic}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                  'border-line-strong/70 text-ink-500 hover:border-ai-500 hover:bg-ai-500 hover:text-white disabled:opacity-50',
+                )}
+              >
+                <Sparkles size={12} className={cn(generatingTopic && 'animate-pulse')} />
+                {generatingTopic ? '出题中…' : 'AI 随机出题'}
+              </button>
+            </div>
           </div>
 
           <div className="mt-4">
@@ -213,7 +328,7 @@ export default function WritingTab() {
             />
           </div>
 
-          <div className="mt-4 flex items-center gap-3">
+          <div className="mt-4 flex flex-wrap items-center gap-3">
             <AISparkleButton
               size="md"
               loading={correcting}
@@ -222,13 +337,135 @@ export default function WritingTab() {
             >
               {correcting ? '批改中…' : 'AI 批改'}
             </AISparkleButton>
+            <button
+              type="button"
+              onClick={handleGenerateAnswer}
+              disabled={!topic.trim() || generatingAnswer}
+              className={cn(
+                'inline-flex h-9 items-center gap-1.5 rounded-sm border border-line-strong/70 px-3 text-md font-medium text-ink-600 transition-colors',
+                'hover:border-ai-500 hover:bg-ai-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-50',
+              )}
+            >
+              <FileText size={14} />
+              {generatingAnswer ? '生成中…' : 'AI 生成范文'}
+            </button>
             <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">
               评分维度：TR · CC · LR · GRA
             </span>
           </div>
+
+          {/* 出题历史：点击条目恢复题目；随机出题时自动避重 */}
+          {writingTopics.length > 0 && (
+            <details className="group mt-5 border-t border-line pt-3">
+              <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium text-ink-500 transition-colors hover:text-ink-700">
+                <span className="flex items-center gap-1.5">
+                  <History size={14} className="text-ink-400" />
+                  出题历史
+                  <span className="rounded-full bg-subtle px-1.5 py-0.5 text-xs text-ink-400">{writingTopics.length}</span>
+                </span>
+                <ChevronDown size={14} className="text-ink-400 transition-transform group-open:rotate-180" />
+              </summary>
+              <ul className="mt-2 space-y-1">
+                {writingTopics.slice(0, 12).map((t) => (
+                  <li key={`${t.createdAt}-${t.title}`}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTopic(t.description)
+                        setTopicType(t.type)
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-subtle"
+                    >
+                      <span
+                        className={cn(
+                          'shrink-0 rounded-full px-1.5 py-0.5 text-2xs font-medium',
+                          t.type === 'task1' ? 'bg-blue-soft text-blue' : 'bg-amber-soft text-amber',
+                        )}
+                      >
+                        {t.type === 'task1' ? 'T1' : 'T2'}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-sm text-ink-700">{t.title}</span>
+                      <span className="shrink-0 text-xs text-ink-300">{t.createdAt.slice(5, 10)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
         </FeatureCard>
 
         {historyCard('col-span-12 xl:col-span-4', 1)}
+
+        {/* AI 出题预览 Dialog：题目逐字出现，完成后可点「插入」填进题目框 */}
+        <Dialog open={topicPreviewOpen} onOpenChange={(o) => !o && closeTopicPreview()}>
+          <DialogContent className="sm:max-w-[600px]">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Sparkles size={15} className="text-ai-500" />
+                AI 生成的题目
+              </DialogTitle>
+            </DialogHeader>
+            {topicDraft && (
+              <div className="rounded-md border border-line bg-subtle/50 p-4">
+                <span
+                  className={cn(
+                    'inline-flex rounded-full px-2 py-0.5 text-xs font-medium',
+                    topicDraft.type === 'task1' ? 'bg-blue-soft text-blue' : 'bg-amber-soft text-amber',
+                  )}
+                >
+                  {topicDraft.type === 'task1' ? 'Task 1 图表描述' : 'Task 2 议论文'}
+                </span>
+                <h4 className="mt-2 text-lg font-semibold leading-6 text-ink-900">{topicDraft.title}</h4>
+                <p className="mt-2 text-md leading-relaxed text-ink-700">
+                  {/* key 按题目内容：换题时强制重挂载，逐字揭示进度归零 */}
+                  <StreamingText
+                    key={`${topicDraft.type}-${topicDraft.title}-${topicDraft.description}`}
+                    text={topicDraft.description}
+                    speed={40}
+                    onDone={() => setTopicRevealDone(true)}
+                  />
+                </p>
+              </div>
+            )}
+            <DialogFooter className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeTopicPreview}
+                className="rounded-sm px-3 py-1.5 text-sm text-ink-500 transition-colors hover:bg-subtle"
+              >
+                取消
+              </button>
+              <AISparkleButton size="sm" disabled={!topicRevealDone} onClick={insertTopic}>
+                插入题目
+              </AISparkleButton>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* 范文预览 Dialog：流式显示，可一键填入作文输入框 */}
+        <Dialog open={answerOpen} onOpenChange={setAnswerOpen}>
+          <DialogContent className="sm:max-w-[640px]">
+            <DialogHeader>
+              <DialogTitle>AI 范文 · {topicType === 'task1' ? 'Task 1 图表描述' : 'Task 2 议论文'}</DialogTitle>
+            </DialogHeader>
+            <div className="max-h-[420px] overflow-y-auto whitespace-pre-wrap rounded-md bg-subtle p-4 text-md leading-relaxed text-ink-700">
+              {answerDraft || '正在生成范文…'}
+            </div>
+            <DialogFooter className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setAnswerOpen(false)}
+                className="rounded-sm px-3 py-1.5 text-sm text-ink-500 transition-colors hover:bg-subtle"
+              >
+                关闭
+              </button>
+              <AISparkleButton size="sm" disabled={generatingAnswer || !answerDraft.trim()} onClick={applyAnswer}>
+                <FileText size={13} />
+                填入输入框
+              </AISparkleButton>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </>
     )
   }

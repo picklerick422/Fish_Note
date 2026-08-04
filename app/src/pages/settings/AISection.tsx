@@ -70,6 +70,32 @@ async function testConnection(draft: Draft, signal: AbortSignal): Promise<{ late
   return { latency: Math.round(performance.now() - start), model: draft.model.trim() || DEFAULT_AI_SETTINGS.model }
 }
 
+/**
+ * 校验 Base URL 安全性：API Key 会作为 Bearer token 发往该地址，必须防止明文泄漏。
+ * 允许 https；http 仅限本机回环地址（Ollama 等本地服务）；远程 http 会明文传输密钥，拒绝。
+ */
+function validateBaseUrl(url: string): { ok: boolean; message?: string } {
+  const trimmed = url.trim()
+  if (!trimmed) return { ok: false, message: '请填写 Base URL' }
+  try {
+    const u = new URL(trimmed)
+    if (u.protocol === 'https:') return { ok: true }
+    if (u.protocol === 'http:') {
+      const host = u.hostname
+      if (host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === '[::1]') {
+        return { ok: true }
+      }
+      return {
+        ok: false,
+        message: 'HTTP 仅限本机地址（如 Ollama）；远程服务请使用 HTTPS，否则 API Key 会明文传输',
+      }
+    }
+    return { ok: false, message: 'Base URL 必须以 https:// 开头' }
+  } catch {
+    return { ok: false, message: 'Base URL 格式不正确' }
+  }
+}
+
 /** 组 2 · AI 供应商（settings.md 核心）：引擎选择 + API 配置 + 测试连接 + 用量说明 */
 export default function AISection() {
   const ai = useSettingsStore((s) => s.ai)
@@ -103,12 +129,19 @@ export default function AISection() {
     [draft, ai, prefs],
   )
 
+  // Base URL 安全校验（openai 时才校验；用于内联告警与保存/测试/拉模型前拦截）
+  const baseUrlCheck = draft.provider === 'openai' ? validateBaseUrl(draft.baseURL) : { ok: true as const }
+
   // 草稿改动后旧的测试结果失效
   useEffect(() => setTest({ status: 'idle' }), [draft])
 
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }))
 
   const runTest = async () => {
+    if (!baseUrlCheck.ok) {
+      setTest({ status: 'fail', message: baseUrlCheck.message ?? 'Base URL 不正确' })
+      return
+    }
     setTest({ status: 'loading' })
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), 15000)
@@ -135,6 +168,10 @@ export default function AISection() {
       notify.error('请先填写 API Key')
       return
     }
+    if (!baseUrlCheck.ok) {
+      notify.error(baseUrlCheck.message ?? 'Base URL 不正确')
+      return
+    }
     setModelsLoading(true)
     try {
       const res = await fetch(`${draft.baseURL.replace(/\/+$/, '')}/models`, {
@@ -155,6 +192,10 @@ export default function AISection() {
   }
 
   const save = () => {
+    if (!baseUrlCheck.ok) {
+      notify.error(baseUrlCheck.message ?? 'Base URL 不正确')
+      return
+    }
     updateAI({
       provider: draft.provider,
       baseURL: draft.baseURL.trim() || DEFAULT_AI_SETTINGS.baseURL,
@@ -258,7 +299,10 @@ export default function AISection() {
               className="overflow-hidden"
             >
               <div className="mt-4 flex flex-col gap-4 border-t border-line pt-5">
-                <Field label="Base URL">
+                <Field
+                  label="Base URL"
+                  hint="需使用 HTTPS；HTTP 仅限本机（如 Ollama），以免 API Key 明文传输"
+                >
                   <input
                     value={draft.baseURL}
                     onChange={(e) => patch({ baseURL: e.target.value })}
@@ -266,6 +310,12 @@ export default function AISection() {
                     spellCheck={false}
                     className={cn(inputCls, 'font-mono')}
                   />
+                  {!baseUrlCheck.ok && (
+                    <span className="mt-1.5 flex items-center gap-1 text-sm font-medium text-red">
+                      <X size={13} />
+                      {baseUrlCheck.message}
+                    </span>
+                  )}
                 </Field>
 
                 <Field label="API Key" hint="仅存储在本机 localStorage，不会上传任何服务器">

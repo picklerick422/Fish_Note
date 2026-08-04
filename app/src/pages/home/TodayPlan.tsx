@@ -19,6 +19,7 @@ import { useNotesStore } from '@/store/useNotesStore'
 import { useAIReady } from '@/store/useSettingsStore'
 import { notify } from '@/lib/toast'
 import RefinePopover from './TodayPlanRefinePopover'
+import AutoLink from '@/components/shared/AutoLink'
 import { useClickOutside } from '@/hooks/use-click-outside'
 import { format } from 'date-fns'
 
@@ -159,8 +160,8 @@ function PlanRow({
       layout
       initial={{ opacity: 0, y: 4 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, height: 0, marginBottom: 0 }}
-      // 重排/增删走更长的让位过渡，入场保持轻快，避免列表「急动」
+      // 不做退场动画（瞬时移除）：双列各自独立 AnimatePresence，条目跨列移动时若
+      // 旧列退场 + 新列入场重叠，同一计划会短暂出现两份（「复制出多项」）且易残留幽灵行
       transition={{
         default: { duration: 0.2 },
         layout: { duration: 0.24, ease: [0.25, 0.1, 0.25, 1] },
@@ -193,15 +194,14 @@ function PlanRow({
 
       {/* Content */}
       <div className="min-w-0 flex-1">
-        <span
+        {/* 标题多行完整显示（不省略）；overflow-wrap:anywhere 保证长 URL 也能断行 */}
+        <AutoLink
+          text={item.text}
           className={cn(
-            'block truncate text-md leading-6 text-ink-900',
+            'block text-md leading-6 text-ink-900 [overflow-wrap:anywhere]',
             item.done && 'line-through decoration-ink-300',
           )}
-          title={item.text}
-        >
-          {item.text}
-        </span>
+        />
 
         <div className="mt-0.5 flex items-center gap-2">
           {/* Priority badge */}
@@ -248,7 +248,7 @@ function PlanRow({
                 exit={{ opacity: 0, y: 3, transition: { opacity: { duration: 0.1 }, y: { duration: 0.1 } } }}
                 className="mt-1 rounded-sm bg-subtle px-2.5 py-1.5 text-sm leading-5 text-ink-500"
               >
-                {item.note}
+                <AutoLink text={item.note} />
               </motion.div>
             </motion.div>
           )}

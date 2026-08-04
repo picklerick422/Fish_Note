@@ -8,6 +8,7 @@ import { PLAN_PRIORITY_UI } from '@/lib/plan'
 import { cn, uid } from '@/lib/utils'
 import { notify } from '@/lib/toast'
 import { useClickOutside } from '@/hooks/use-click-outside'
+import AutoLink from '@/components/shared/AutoLink'
 
 interface ChatMsg {
   id: string
@@ -180,7 +181,9 @@ export default function RefinePopover({
             >
               {m.role === 'assistant' ? (
                 <div className="max-w-[85%] rounded-md border border-line bg-subtle px-3 py-2">
-                  <p className="whitespace-pre-wrap text-sm leading-5 text-ink-700">{m.text}</p>
+                  <p className="whitespace-pre-wrap text-sm leading-5 text-ink-700">
+                    <AutoLink text={m.text} />
+                  </p>
                   {m.planItems && m.planItems.length > 0 && (
                     <>
                       <ul className="mt-2 space-y-1.5">
@@ -190,8 +193,12 @@ export default function RefinePopover({
                             <li key={pi.id} className="flex items-start gap-1.5 text-sm leading-5 text-ink-900">
                               <span className="mt-1 h-3.5 w-3.5 shrink-0 rounded-full border-[1.5px] border-line-strong" />
                               <span className="min-w-0 flex-1">
-                                <span className="block">{pi.text}</span>
-                                {pi.note && <span className="block text-xs text-ink-400">备注：{pi.note}</span>}
+                                <AutoLink text={pi.text} className="block" />
+                                {pi.note && (
+                                  <span className="block text-xs text-ink-400">
+                                    <AutoLink text={`备注：${pi.note}`} />
+                                  </span>
+                                )}
                               </span>
                               <span
                                 className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium"

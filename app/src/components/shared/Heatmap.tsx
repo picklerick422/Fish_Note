@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useMemo, useRef } from 'react'
 import { format } from 'date-fns'
 import { cn } from '@/lib/utils'
 
@@ -42,7 +42,26 @@ function Heatmap({
   animate = true,
   className,
 }: HeatmapProps) {
-  const [hover, setHover] = useState<{ info: CellInfo; x: number; y: number } | null>(null)
+  /* tooltip 直接操作 DOM：hover 进/出只改这一个浮层的样式与文本，
+     不再 setState，避免每次 mouseenter 重渲染全部 ~371 个格子。 */
+  const tooltipRef = useRef<HTMLDivElement>(null)
+
+  const showTooltip = (info: CellInfo, x: number, y: number) => {
+    const tip = tooltipRef.current
+    if (!tip || !info.inYear || empty) return
+    tip.textContent = `${format(new Date(info.date + 'T00:00:00'), 'M月d日')} · ${info.count} 条记录`
+    tip.style.left = `${x}px`
+    tip.style.top = `${y - 8}px`
+    tip.style.opacity = '1'
+    tip.style.visibility = 'visible'
+  }
+  const hideTooltip = () => {
+    const tip = tooltipRef.current
+    if (tip) {
+      tip.style.opacity = '0'
+      tip.style.visibility = 'hidden'
+    }
+  }
 
   const { weeks, monthLabels } = useMemo(() => {
     const first = new Date(year, 0, 1)
@@ -102,11 +121,10 @@ function Heatmap({
                 <div
                   key={info.date}
                   onMouseEnter={(e) => {
-                    const el = e.currentTarget as HTMLElement
-                    const rect = el.getBoundingClientRect()
-                    setHover({ info, x: rect.left + cell / 2, y: rect.top })
+                    const rect = e.currentTarget.getBoundingClientRect()
+                    showTooltip(info, rect.left + cell / 2, rect.top)
                   }}
-                  onMouseLeave={() => setHover(null)}
+                  onMouseLeave={hideTooltip}
                   onClick={() => info.inYear && onCellClick?.(info.date)}
                   className={cn(
                     'rounded-[3px] transition-transform hover:scale-125',
@@ -129,21 +147,18 @@ function Heatmap({
         ))}
       </div>
 
-      {/* hover tooltip */}
-      {hover && hover.info.inYear && !empty && (
-        <div
-          className="pointer-events-none fixed z-50 -translate-x-1/2 whitespace-nowrap rounded-sm px-2 py-1 text-sm leading-4 shadow-pop"
-          style={{
-            left: hover.x,
-            top: hover.y - 8,
-            transform: 'translate(-50%, -100%)',
-            background: 'var(--tooltip-bg)',
-            color: 'var(--tooltip-fg)',
-          }}
-        >
-          {format(new Date(hover.info.date + 'T00:00:00'), 'M月d日')} · {hover.info.count} 条记录
-        </div>
-      )}
+      {/* hover tooltip：常驻但默认隐藏，hover 时由 showTooltip 直接更新 DOM，避免重渲格子 */}
+      <div
+        ref={tooltipRef}
+        className="pointer-events-none fixed z-50 whitespace-nowrap rounded-sm px-2 py-1 text-sm leading-4 shadow-pop"
+        style={{
+          opacity: 0,
+          visibility: 'hidden',
+          transform: 'translate(-50%, -100%)',
+          background: 'var(--tooltip-bg)',
+          color: 'var(--tooltip-fg)',
+        }}
+      />
 
       {empty && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">

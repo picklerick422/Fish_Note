@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ExternalLink, RefreshCw, Sparkles } from 'lucide-react'
+import { AlertTriangle, ExternalLink, RefreshCw, Sparkles } from 'lucide-react'
 import type { DailyStyle, PlanScenario, PlanTimeRange } from '@/types'
 import AISparkleButton from '@/components/shared/AISparkleButton'
 import Kbd from '@/components/shared/Kbd'
@@ -48,6 +48,8 @@ export default function QuickCapture() {
   const [focused, setFocused] = useState(false)
   const [phIndex, setPhIndex] = useState(0)
   const [retryCount, setRetryCount] = useState(0)
+  /** AI 生成失败的内联错误信息（null=无错误）；用于显示带「重试」按钮的错误横幅 */
+  const [error, setError] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const planNoteIdRef = useRef<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -87,6 +89,7 @@ export default function QuickCapture() {
     setGenerating(true)
     setDone(false)
     setPreview(null)
+    setError(null)
     const t0 = Date.now()
     try {
       const md = await getAIProvider().structure(raw, {
@@ -116,7 +119,10 @@ export default function QuickCapture() {
         recordActivity()
       }
     } catch (err) {
-      if (!isAbortError(err)) notify.error('AI 整理失败，请稍后重试')
+      if (!isAbortError(err)) {
+        // 内联错误横幅 + 重试按钮，保留原始输入；比一闪而过的 toast 更利于恢复
+        setError(err instanceof Error && err.message ? err.message : 'AI 整理失败，请稍后重试')
+      }
       setPreview(null)
     } finally {
       setGenerating(false)
@@ -239,6 +245,8 @@ export default function QuickCapture() {
               setPreview(null)
               setDone(false)
             }
+            // 重新编辑后清除旧的错误提示
+            if (error) setError(null)
           }}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
@@ -373,6 +381,32 @@ export default function QuickCapture() {
           )}
         </div>
       </div>
+
+      {/* 错误横幅：AI 失败时内联展示原因 + 重试入口（原始输入保留），替代一闪而过的 toast */}
+      <AnimatePresence>
+        {error && !generating && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0, transition: { duration: 0.15 } }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            <div className="mt-4 flex items-center gap-3 rounded-md border border-red/20 bg-red-soft px-4 py-3">
+              <AlertTriangle size={15} className="shrink-0 text-red" />
+              <span className="flex-1 text-body leading-[20px] text-red">{error}</span>
+              <Button
+                variant="outline"
+                className="h-8 shrink-0 rounded-sm border-red/30 text-red hover:bg-red-soft hover:text-red"
+                onClick={() => void handleGenerate()}
+              >
+                <RefreshCw size={13} className="mr-1" />
+                重试
+              </Button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* 生成预览区 */}
       <AnimatePresence>

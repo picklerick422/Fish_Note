@@ -77,7 +77,9 @@ export default function StreamingText({
   return (
     <span className={cn('relative inline', className)}>
       {markdown ? (
-        <MarkdownRenderer>{shown}</MarkdownRenderer>
+        /* highlight={done}：流式追赶期间跳过 highlight.js 分词（最贵的部分），
+         * 追平后再启用代码高亮，避免每 50ms 重新高亮整篇文档。 */
+        <MarkdownRenderer highlight={done}>{shown}</MarkdownRenderer>
       ) : (
         <span className="whitespace-pre-wrap">{shown}</span>
       )}

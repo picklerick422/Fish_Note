@@ -3,8 +3,8 @@
  * 所有日期时间统一使用 ISO 字符串（new Date().toISOString()），便于 localStorage 持久化。
  */
 
-/** 便签类型：日报 / 周报 / 月报 / 随手记 / 计划 */
-export type NoteKind = 'daily' | 'weekly' | 'monthly' | 'memo' | 'plan'
+/** 便签类型：日报 / 周报 / 月报 / 随手记 / 计划 / 知识卡片 */
+export type NoteKind = 'daily' | 'weekly' | 'monthly' | 'memo' | 'plan' | 'knowledge'
 
 export interface Note {
   id: string
@@ -25,6 +25,10 @@ export interface Note {
   aiGenerated: boolean
   /** 计划条目列表（仅 kind='plan' 时使用） */
   planItems?: PlanItem[]
+  /** 知识分类（仅 kind='knowledge' 使用；undefined 归「未分类」） */
+  category?: string
+  /** 知识卡片来源元数据（仅 kind='knowledge' 使用） */
+  source?: KnowledgeSource
 }
 
 export interface Notebook {
@@ -33,6 +37,39 @@ export interface Notebook {
   /** lucide 图标名（如 'BookOpen'），由渲染层映射 */
   icon: string
   count: number
+}
+
+/* ===== 个人知识库（知识卡片） ===== */
+
+/** 知识卡片来源类型：手动 / 便签转卡 / 回忆书答案收藏 / 本地文件导入 */
+export type KnowledgeSourceType = 'manual' | 'note' | 'chat' | 'file'
+
+/** 知识卡片来源元数据（便于溯源与跳转） */
+export interface KnowledgeSource {
+  type: KnowledgeSourceType
+  /** 来源便签 id / 回忆书消息 id */
+  refId?: string
+  /** 来源文件名（type='file' 时使用） */
+  fileName?: string
+  /** 源文件 mime 类型 */
+  mimeType?: string
+  /** 源文件大小（字节） */
+  fileSize?: number
+  /** 源文件所在文件夹的真实 URI（壳内可跳转打开；浏览器无此能力） */
+  sourcePath?: string
+}
+
+/** 知识卡片 AI 提炼草稿（沉淀/导入时预填，用户确认可改） */
+export interface KnowledgeDraft {
+  title: string
+  /** 一句话摘要 */
+  summary: string
+  /** 核心要点（2-4 条，文件导入等不保留原文时作为卡片正文主体） */
+  points: string[]
+  /** 关键词（映射为 tags） */
+  keywords: string[]
+  /** 建议分类（可留空） */
+  category: string
 }
 
 export type ReportType = 'daily' | 'weekly' | 'monthly'
@@ -303,6 +340,35 @@ export interface CorrectWritingResult {
   suggestions: WritingSuggestion[]
   correctedContent: string
   generalFeedback: string
+}
+
+/* ===== IELTS 写作：随机出题 + 范文 ===== */
+
+/** IELTS 写作题型：Task 1 图表描述 / Task 2 议论文 */
+export type WritingTopicType = 'task1' | 'task2'
+
+/** 一道写作题目（随机出题结果；历史记录为其 + createdAt） */
+export interface WritingTopic {
+  type: WritingTopicType
+  /** 一句话标题（历史列表展示用，≤ 30 字） */
+  title: string
+  /** 完整题目：Task 2 为题干，Task 1 为图表场景文字描述 */
+  description: string
+}
+
+/** 写作出题历史记录（最新在前） */
+export type WritingTopicRecord = WritingTopic & { createdAt: string }
+
+export interface GenerateWritingTopicInput {
+  type: WritingTopicType
+  /** 已出过的题目（「标题\n完整题目」全文），出题时需避开 */
+  exclude: string[]
+}
+
+export interface GenerateModelAnswerInput {
+  type: WritingTopicType
+  /** 完整题目（用户输入或随机出题填入） */
+  topic: string
 }
 
 export interface GenerateVocabInput {

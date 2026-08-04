@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { Note, Notebook, NoteKind, PlanItem } from '@/types'
+import type { Note, Notebook, NoteKind, PlanItem, KnowledgeSource } from '@/types'
 import { uid } from '@/lib/utils'
 import { createThrottledStorage } from '@/lib/persistStorage'
 import { rebuildPlanMarkdown } from '@/lib/plan'
@@ -28,6 +28,10 @@ export interface NewNoteInput {
   pinned?: boolean
   aiGenerated?: boolean
   planItems?: PlanItem[]
+  /** 知识卡片分类（仅 kind='knowledge'） */
+  category?: string
+  /** 知识卡片来源元数据（仅 kind='knowledge'） */
+  source?: KnowledgeSource
 }
 
 interface NotesState {
@@ -66,11 +70,40 @@ interface NotesState {
   replacePlanItem: (noteId: string, itemId: string, newItems: PlanItem[]) => void
 }
 
-function withCounts(notebooks: Notebook[], notes: Note[]): Notebook[] {
-  return notebooks.map((nb) => ({
-    ...nb,
-    count: notes.filter((n) => n.notebookId === nb.id && !n.deletedAt).length,
-  }))
+/**
+ * 增量维护笔记本计数：只对有变化的笔记本套用 delta，避免旧 withCounts 在
+ * 每次 note 变更（尤其逐键 updateNote）时做 O(notebooks × notes) 全量扫描。
+ * delta 形如 { [notebookId]: ±n }；无变化时原样返回（保持引用，减少重渲染）。
+ */
+/**
+ * 历史数据兜底：旧版本 AI 完善可能把同一 id 赋给多条计划条目（模型回显重复 id），
+ * 导致多条计划共用同一 React key、首页显示复制异常。水合时统一补齐唯一 id。
+ * 幂等：无重复时原样返回（保持引用，不触发多余渲染）。
+ */
+function dedupePlanItemIds(notes: Note[]): Note[] {
+  let touched = false
+  const next = notes.map((n) => {
+    if (!n.planItems || n.planItems.length < 2) return n
+    const seen = new Set<string>()
+    const planItems = n.planItems.map((pi) => {
+      if (!pi.id || seen.has(pi.id)) {
+        touched = true
+        return { ...pi, id: uid('pi') }
+      }
+      seen.add(pi.id)
+      return pi
+    })
+    return touched ? { ...n, planItems } : n
+  })
+  return touched ? next : notes
+}
+
+function applyCountDeltas(notebooks: Notebook[], deltas: Record<string, number>): Notebook[] {
+  if (Object.keys(deltas).length === 0) return notebooks
+  return notebooks.map((nb) => {
+    const d = deltas[nb.id]
+    return d ? { ...nb, count: Math.max(0, nb.count + d) } : nb
+  })
 }
 
 function applyFilter(notes: Note[], filter?: NoteFilter): Note[] {
@@ -101,11 +134,14 @@ export const useNotesStore = create<NotesState>()(
 
       addNote: (input) => {
         const now = new Date().toISOString()
+        // 知识卡片不归属任何笔记本，也不计入笔记本计数（独立于便签体系）
+        const isKnowledge = input.kind === 'knowledge'
+        const notebookId = isKnowledge ? '' : input.notebookId ?? get().notebooks[0]?.id ?? 'nb-daily'
         const note: Note = {
           id: uid('note'),
           title: input.title.trim() || '未命名便签',
           contentMarkdown: input.contentMarkdown,
-          notebookId: input.notebookId ?? get().notebooks[0]?.id ?? 'nb-daily',
+          notebookId,
           kind: input.kind ?? 'memo',
           tags: input.tags ?? [],
           color: input.color,
@@ -115,48 +151,76 @@ export const useNotesStore = create<NotesState>()(
           deletedAt: null,
           aiGenerated: input.aiGenerated ?? false,
           planItems: input.planItems,
+          category: input.category,
+          source: input.source,
         }
         set((s) => ({
           notes: [note, ...s.notes],
-          notebooks: withCounts(s.notebooks, [note, ...s.notes]),
+          notebooks: isKnowledge ? s.notebooks : applyCountDeltas(s.notebooks, { [note.notebookId]: 1 }),
         }))
         return note
       },
 
       updateNote: (id, patch) =>
         set((s) => {
+          const target = s.notes.find((n) => n.id === id)
           const notes = s.notes.map((n) =>
             n.id === id ? { ...n, ...patch, id: n.id, createdAt: n.createdAt, updatedAt: new Date().toISOString() } : n,
           )
-          return { notes, notebooks: withCounts(s.notebooks, notes) }
+          // 逐键编辑（内容/标题/标签）极高频但不影响计数——只有 notebookId / deletedAt
+          // 变化才需增量调整计数，避免每次击键全量重算
+          if (!target) return { notes }
+          const next = notes.find((n) => n.id === id)!
+          const wasLive = !target.deletedAt
+          const isLive = !next.deletedAt
+          const deltas: Record<string, number> = {}
+          if (wasLive && !isLive) {
+            deltas[target.notebookId] = (deltas[target.notebookId] ?? 0) - 1
+          } else if (!wasLive && isLive) {
+            deltas[next.notebookId] = (deltas[next.notebookId] ?? 0) + 1
+          } else if (wasLive && isLive && target.notebookId !== next.notebookId) {
+            deltas[target.notebookId] = (deltas[target.notebookId] ?? 0) - 1
+            deltas[next.notebookId] = (deltas[next.notebookId] ?? 0) + 1
+          }
+          return { notes, notebooks: applyCountDeltas(s.notebooks, deltas) }
         }),
 
       deleteNote: (id) =>
         set((s) => {
+          const target = s.notes.find((n) => n.id === id)
           const notes = s.notes.map((n) =>
             n.id === id ? { ...n, deletedAt: new Date().toISOString(), pinned: false } : n,
           )
-          return { notes, notebooks: withCounts(s.notebooks, notes) }
+          // 仅当该便签原本活跃（未删除）时计数才减
+          const deltas = target && !target.deletedAt ? { [target.notebookId]: -1 } : {}
+          return { notes, notebooks: applyCountDeltas(s.notebooks, deltas) }
         }),
 
       restoreNote: (id) =>
         set((s) => {
+          const target = s.notes.find((n) => n.id === id)
           const notes = s.notes.map((n) => (n.id === id ? { ...n, deletedAt: null } : n))
-          return { notes, notebooks: withCounts(s.notebooks, notes) }
+          // 仅当该便签原本在回收站（已删除）时计数才加
+          const deltas = target && target.deletedAt ? { [target.notebookId]: 1 } : {}
+          return { notes, notebooks: applyCountDeltas(s.notebooks, deltas) }
         }),
 
       destroyNote: (id) =>
         set((s) => {
+          const target = s.notes.find((n) => n.id === id)
           const notes = s.notes.filter((n) => n.id !== id)
-          return { notes, notebooks: withCounts(s.notebooks, notes) }
+          // 彻底删除：仅当原本活跃时计数才减（已删除的本就不计入）
+          const deltas = target && !target.deletedAt ? { [target.notebookId]: -1 } : {}
+          return { notes, notebooks: applyCountDeltas(s.notebooks, deltas) }
         }),
 
       purgeExpired: () => {
         const CUTOFF = Date.now() - 30 * 86400000
         const prev = get().notes.length
         set((s) => {
+          // 清除的均是已删除便签，不影响活跃计数，notebooks 保持不变
           const notes = s.notes.filter((n) => !(n.deletedAt && new Date(n.deletedAt).getTime() < CUTOFF))
-          return { notes, notebooks: withCounts(s.notebooks, notes) }
+          return { notes }
         })
         return prev - get().notes.length
       },
@@ -193,11 +257,14 @@ export const useNotesStore = create<NotesState>()(
 
       deleteNotebook: (id) =>
         set((s) => {
+          const deleted = s.notebooks.find((nb) => nb.id === id)
           const rest = s.notebooks.filter((nb) => nb.id !== id)
-          if (rest.length === 0 || rest.length === s.notebooks.length) return s
+          if (!deleted || rest.length === 0 || rest.length === s.notebooks.length) return s
           const fallback = rest[0].id
           const notes = s.notes.map((n) => (n.notebookId === id ? { ...n, notebookId: fallback } : n))
-          return { notes, notebooks: withCounts(rest, notes) }
+          // 被删笔记本的活跃便签整体迁入 fallback：fallback 计数直接加上被删本已维护的活跃计数
+          const notebooks = rest.map((nb) => (nb.id === fallback ? { ...nb, count: nb.count + deleted.count } : nb))
+          return { notes, notebooks }
         }),
 
       getById: (id) => get().notes.find((n) => n.id === id),
@@ -292,9 +359,11 @@ export const useNotesStore = create<NotesState>()(
             if (n.id !== noteId || !n.planItems) return n
             const idx = n.planItems.findIndex((pi) => pi.id === itemId)
             if (idx === -1) return n
+            // AI 返回的 id 不可信（模型常回显同一 id），一律重新生成，避免多条共用
+            // 同一 key 导致首页/便签页显示复制异常、勾选/删除时多条同时生效
             const planItems = [
               ...n.planItems.slice(0, idx),
-              ...newItems.map((pi, i) => ({ ...pi, id: pi.id || uid('pi'), order: idx + i })),
+              ...newItems.map((pi, i) => ({ ...pi, id: uid('pi'), order: idx + i })),
               ...n.planItems.slice(idx + 1),
             ].map((pi, i) => ({ ...pi, order: i }))
             return {
@@ -306,7 +375,16 @@ export const useNotesStore = create<NotesState>()(
           }),
         })),
     }),
-    { name: 'sg-notes', version: 1, storage: createThrottledStorage() },
+    {
+      name: 'sg-notes',
+      version: 1,
+      storage: createThrottledStorage(),
+      // 水合时治愈历史重复 id（见 dedupePlanItemIds）；merge 保持默认浅合并语义
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<NotesState>
+        return { ...current, ...p, notes: dedupePlanItemIds(p.notes ?? current.notes) }
+      },
+    },
   ),
 )
 

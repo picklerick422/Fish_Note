@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { motion } from 'framer-motion'
 import { format } from 'date-fns'
-import { Check, Copy, Loader2, RefreshCw, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { Check, Copy, LibraryBig, Loader2, RefreshCw, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react'
 import AnswerMarkdown from './AnswerMarkdown'
 import ThinkingAccordion from '@/components/shared/ThinkingAccordion'
 import Tag from '@/components/shared/Tag'
@@ -66,6 +66,8 @@ export interface AssistantMessageProps {
   onOpenSource: (noteId: string) => void
   onRegenerate: (message: ChatMessage) => void
   onFeedback: (id: string, value: 'up' | 'down') => void
+  /** 将 AI 回答收藏为知识卡片 */
+  onSaveToKnowledge?: (message: ChatMessage) => void
 }
 
 export default function AssistantMessage({
@@ -77,6 +79,7 @@ export default function AssistantMessage({
   onOpenSource,
   onRegenerate,
   onFeedback,
+  onSaveToKnowledge,
 }: AssistantMessageProps) {
   const [copied, setCopied] = useState(false)
   const [retryCount, setRetryCount] = useState(0)
@@ -188,6 +191,16 @@ export default function AssistantMessage({
               {copied ? <Check size={13} className="text-brand-500" /> : <Copy size={13} />}
               {copied ? '已复制' : '复制'}
             </button>
+            {onSaveToKnowledge && (
+              <button
+                type="button"
+                onClick={() => onSaveToKnowledge(message)}
+                className="flex items-center gap-1 transition-colors duration-150 hover:text-ai-600"
+              >
+                <LibraryBig size={13} />
+                收藏为知识卡
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

@@ -4,7 +4,7 @@
  */
 import type { ReactNode } from 'react'
 import { motion } from 'framer-motion'
-import { RotateCcw, Sparkles, X } from 'lucide-react'
+import { AlertTriangle, RotateCcw, Sparkles, X } from 'lucide-react'
 import StreamingText from '@/components/shared/StreamingText'
 import { Button } from '@/components/ui/button'
 import Kbd from '@/components/shared/Kbd'
@@ -16,6 +16,8 @@ interface AIPreviewBarProps {
   text: string
   /** 是否仍在生成 */
   streaming: boolean
+  /** 生成失败信息；存在时在条内内联提示，配合已保留的部分内容与重试按钮 */
+  error?: string
   onAccept?: () => void
   onRetry?: () => void
   onDiscard: () => void
@@ -28,6 +30,7 @@ export default function AIPreviewBar({
   label,
   text,
   streaming,
+  error,
   onAccept,
   onRetry,
   onDiscard,
@@ -78,6 +81,13 @@ export default function AIPreviewBar({
           </button>
         </div>
       </div>
+
+      {error && (
+        <div className="mt-2 flex items-center gap-2 rounded-sm bg-red-soft px-2.5 py-2 text-body leading-[20px] text-red">
+          <AlertTriangle size={13} className="shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
 
       {children}
 

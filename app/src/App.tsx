@@ -1,12 +1,15 @@
 import { Suspense, lazy, useCallback, useEffect } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router'
+import { MotionConfig } from 'framer-motion'
 import { Toaster } from 'sonner'
 import Layout from '@/components/Layout'
 import RouteFallback from '@/components/shared/RouteFallback'
 import ThemeRipple, { isRippling } from '@/components/ThemeRipple'
+import { notify } from '@/lib/toast'
 
 const Home = lazy(() => import('@/pages/Home'))
 const Notes = lazy(() => import('@/pages/Notes'))
+const Knowledge = lazy(() => import('@/pages/knowledge'))
 const FishAssistant = lazy(() => import('@/pages/fish-assistant'))
 const Reports = lazy(() => import('@/pages/Reports'))
 const Stats = lazy(() => import('@/pages/Stats'))
@@ -18,6 +21,9 @@ import { loadLocalPrefs, onLocalPrefsChange } from '@/pages/settings/localPrefs'
 
 type FishNoteShell = { setDarkMode?: (dark: boolean) => void }
 
+/** 存储配额告警节流：多个 store 几乎同时写满时，5 秒内只提示一次 */
+let lastQuotaToast = 0
+
 export default function App() {
   const theme = useSettingsStore((s) => s.theme)
   const setTheme = useSettingsStore((s) => s.setTheme)
@@ -25,6 +31,19 @@ export default function App() {
   // 应用启动时清理回收站中超过保留期（30 天）的便签
   useEffect(() => {
     useNotesStore.getState().purgeExpired()
+  }, [])
+
+  // 本地存储写满提示：persistStorage 写失败（配额不足）时派发该事件，
+  // 提醒用户清理旧数据或导出备份，避免后续数据静默丢失
+  useEffect(() => {
+    const onQuota = () => {
+      const now = Date.now()
+      if (now - lastQuotaToast < 5000) return
+      lastQuotaToast = now
+      notify.error('本地存储空间不足，部分内容可能无法保存，请到设置页导出备份或清理旧数据')
+    }
+    window.addEventListener('fishnote:storage-quota', onQuota)
+    return () => window.removeEventListener('fishnote:storage-quota', onQuota)
   }, [])
 
   // 深浅主题切换（涟漪动画期间跳过 CSS 过渡，因为克隆 DOM + mask 本身就是过渡）
@@ -77,40 +96,43 @@ export default function App() {
   }, [setTheme])
 
   return (
-    <HashRouter>
-      <Suspense fallback={<RouteFallback />}>
-        <Routes>
-          <Route element={<Layout />}>
-            <Route index element={<Home />} />
-            <Route path="notes" element={<Notes />} />
-            <Route path="memory" element={<Navigate to="/fish-assistant" replace />} />
-            <Route path="fish-assistant" element={<FishAssistant />} />
-            <Route path="reports" element={<Reports />} />
-            <Route path="stats" element={<Stats />} />
-            <Route path="settings" element={<Settings />} />
-            <Route path="history" element={<History />} />
-          </Route>
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Suspense>
-      <ThemeRipple onImmediateSwitch={handleImmediateSwitch} />
-      {/* Toast 走设计令牌：浅色主题下不再固定黑底白字（原写死 rgba(16,20,24,.92)） */}
-      <Toaster
-        position="top-center"
-        theme={theme}
-        gap={8}
-        offset={16}
-        toastOptions={{
-          style: {
-            background: 'var(--toast-bg)',
-            color: 'var(--toast-fg)',
-            border: '1px solid var(--toast-border)',
-            boxShadow: 'var(--shadow-pop)',
-            borderRadius: '12px',
-            fontSize: '14px',
-          },
-        }}
-      />
-    </HashRouter>
+    <MotionConfig reducedMotion="user">
+      <HashRouter>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route index element={<Home />} />
+              <Route path="notes" element={<Notes />} />
+              <Route path="knowledge" element={<Knowledge />} />
+              <Route path="memory" element={<Navigate to="/fish-assistant" replace />} />
+              <Route path="fish-assistant" element={<FishAssistant />} />
+              <Route path="reports" element={<Reports />} />
+              <Route path="stats" element={<Stats />} />
+              <Route path="settings" element={<Settings />} />
+              <Route path="history" element={<History />} />
+            </Route>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+        <ThemeRipple onImmediateSwitch={handleImmediateSwitch} />
+        {/* Toast 走设计令牌：浅色主题下不再固定黑底白字（原写死 rgba(16,20,24,.92)） */}
+        <Toaster
+          position="top-center"
+          theme={theme}
+          gap={8}
+          offset={16}
+          toastOptions={{
+            style: {
+              background: 'var(--toast-bg)',
+              color: 'var(--toast-fg)',
+              border: '1px solid var(--toast-border)',
+              boxShadow: 'var(--shadow-pop)',
+              borderRadius: '12px',
+              fontSize: '14px',
+            },
+          }}
+        />
+      </HashRouter>
+    </MotionConfig>
   )
 }

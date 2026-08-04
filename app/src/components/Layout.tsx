@@ -13,6 +13,7 @@ import { MonitorX } from 'lucide-react'
 import RouteFallback from './shared/RouteFallback'
 import SidebarRail from './SidebarRail'
 import CommandPalette from './CommandPalette'
+import ImportProgressPill from './ImportProgressPill'
 
 export interface PageHeaderConfig {
   title: string
@@ -145,6 +146,8 @@ export default function Layout() {
               className="flex shrink-0 items-center gap-3"
               onPointerDown={(e) => e.stopPropagation()}
             >
+              {/* 全局导入进度：后台导入/待确认时跨页面常驻 */}
+              <ImportProgressPill />
               {header?.actions}
             </motion.div>
           </header>
