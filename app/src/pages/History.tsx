@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
 import { format } from 'date-fns'
 import {
+  ArrowLeft,
   CheckCircle,
   ChevronDown,
   Copy,
@@ -71,7 +72,24 @@ export default function History() {
 
   const addNote = useNotesStore((s) => s.addNote)
 
-  usePageHeader({ title: 'AI 交互记录', subtitle: '查看和管理所有 AI 交互历史' })
+  usePageHeader(
+    {
+      title: 'AI 交互记录',
+      subtitle: '查看和管理所有 AI 交互历史',
+      // 从设置页「AI 交互记录」跳入，提供返回入口
+      actions: (
+        <button
+          type="button"
+          onClick={() => navigate('/settings')}
+          className="flex h-7 items-center gap-1.5 rounded-sm px-3 text-sm font-medium text-ink-500 transition-colors hover:bg-subtle hover:text-ink-900"
+        >
+          <ArrowLeft size={15} />
+          返回设置
+        </button>
+      ),
+    },
+    [navigate],
+  )
 
   const [expandedId, setExpandedId] = useState<string | null>()
   const [query, setQuery] = useState('')

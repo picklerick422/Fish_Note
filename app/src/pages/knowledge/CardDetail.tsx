@@ -3,7 +3,7 @@ import { FileText, FilePlus2, FolderOpen, MessagesSquare, NotebookPen, Pin, PinO
 import type { Note } from '@/types'
 import { cn } from '@/lib/utils'
 import { relTime } from '@/lib/date'
-import { openFolderInShell } from '@/lib/external'
+import { openFileInShell, openFolderInShell } from '@/lib/external'
 import MarkdownRenderer from '@/components/shared/MarkdownRenderer'
 import EmptyState from '@/components/shared/EmptyState'
 import { Button } from '@/components/ui/button'
@@ -94,6 +94,17 @@ export default function CardDetail({ card, onEdit, onDelete, onTogglePin }: Card
           <span className="inline-flex h-6 items-center rounded-full bg-subtle px-2.5 text-sm text-ink-500" title="来源文件">
             {card.source.fileName}
           </span>
+        )}
+        {card.source?.type === 'file' && card.source.fileUri && (
+          <button
+            type="button"
+            onClick={() => card.source?.fileUri && openFileInShell(card.source.fileUri)}
+            className="inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-sm text-ai-600 transition-colors hover:bg-ai-50"
+            title="用系统默认应用打开源文件"
+          >
+            <FileText size={13} />
+            打开源文件
+          </button>
         )}
         {card.source?.type === 'file' && card.source.sourcePath && (
           <button

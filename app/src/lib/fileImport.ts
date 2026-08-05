@@ -17,17 +17,29 @@ export interface ImportedFile {
   size: number
   /** 相对路径（文件夹导入时 webkitRelativePath / 壳侧 listFileSync 相对路径），用于展示来源与去重 */
   path?: string
-  /** 源文件所在文件夹的真实 URI（壳内可跳转打开），浏览器无此能力 */
+  /** 源文件真实父目录 URI（壳内「打开所在文件夹」跳转定位；嵌套目录时为最近一层，浏览器无此能力） */
   sourcePath?: string
+  /** 源文件真实 URI（壳内「打开源文件」跳转用），浏览器无此能力 */
+  fileUri?: string
 }
 
 /** 导入来源：多文件 / 整个文件夹 */
 export type ImportSource = 'files' | 'folder'
 
+/** 导入文件夹元信息（文件夹导入时，用于生成「导入文件夹」分类条目） */
+export interface ImportFolderMeta {
+  /** 文件夹名（壳侧取目录 URI 末段；浏览器从 webkitRelativePath 首段推断） */
+  folderName?: string
+  /** 文件夹真实 URI（壳内可跳转；浏览器无此能力） */
+  folderUri?: string
+}
+
 /** 读取进度回调：壳侧分批回传时逐批推送（供导入列表流式追加行） */
 export interface ImportProgress {
   onTotal?: (total: number) => void
   onFiles?: (files: ImportedFile[]) => void
+  /** 文件夹导入元信息（读取开始时回传一次） */
+  onFolderMeta?: (meta: ImportFolderMeta) => void
 }
 
 const TEXT_EXT = /\.(txt|md|markdown|csv|json|log)$/i
@@ -77,8 +89,10 @@ interface ShellPickFile {
   text?: string
   /** 文件夹导入时的相对路径（listFileSync 返回，以 / 开头） */
   path?: string
-  /** 源文件所在文件夹的 URI（壳内可跳转打开） */
+  /** 源文件真实父目录的 URI（壳内可跳转打开；文件夹导入时为嵌套最近一层） */
   dirUri?: string
+  /** 源文件真实 URI（壳内「打开源文件」跳转用） */
+  uri?: string
 }
 
 async function readViaShellUrlChannel(source: ImportSource, progress?: ImportProgress): Promise<ImportedFile[]> {
@@ -117,7 +131,7 @@ function doPick(source: ImportSource, progress?: ImportProgress): Promise<Import
       pending += 1
       void Promise.all(
         items.map(async (f): Promise<ImportedFile> => {
-          const base = { path: f.path, sourcePath: f.dirUri }
+          const base = { path: f.path, sourcePath: f.dirUri, fileUri: f.uri }
           try {
             if (typeof f.text === 'string' && f.text.length > 0) {
               return { name: f.name, text: f.text, mimeType: f.mimeType, size: f.size, ...base }
@@ -151,7 +165,9 @@ function doPick(source: ImportSource, progress?: ImportProgress): Promise<Import
         return
       }
       if (data !== null && typeof data === 'object' && 'total' in data) {
-        progress?.onTotal?.((data as { total: number }).total)
+        const meta = data as { total: number; folderName?: string; folderUri?: string }
+        progress?.onTotal?.(meta.total)
+        if (meta.folderName) progress?.onFolderMeta?.({ folderName: meta.folderName, folderUri: meta.folderUri })
         return
       }
       if (data !== null && typeof data === 'object' && 'error' in data) {
@@ -190,6 +206,14 @@ function readViaInput(source: ImportSource, progress?: ImportProgress): Promise<
     input.onchange = async () => {
       const files = Array.from(input.files ?? [])
       progress?.onTotal?.(files.length)
+      // 文件夹导入：从 webkitRelativePath 首段推断文件夹名（如 "MyFolder/sub/a.md" → "MyFolder"）
+      if (source === 'folder') {
+        const first = files.find((f) => f.webkitRelativePath && f.webkitRelativePath.includes('/'))
+        if (first) {
+          const name = first.webkitRelativePath.split('/')[0]
+          if (name) progress?.onFolderMeta?.({ folderName: name })
+        }
+      }
       const parsed = await parseFilesFromFileList(files, source === 'folder')
       progress?.onFiles?.(parsed)
       resolve(parsed)

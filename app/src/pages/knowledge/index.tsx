@@ -8,7 +8,7 @@ import RollingNumber from '@/components/shared/RollingNumber'
 import { useNotesStore } from '@/store/useNotesStore'
 import { useImportStore } from '@/store/useImportStore'
 import { notify } from '@/lib/toast'
-import CategoryTree, { type CategorySel } from './CategoryTree'
+import CategoryTree, { type CategorySel, type FolderGroupEntry } from './CategoryTree'
 import CardList from './CardList'
 import CardDetail, { CardDetailEmpty } from './CardDetail'
 import CardEditor, { type CardEditorSave } from './CardEditor'
@@ -52,6 +52,31 @@ export default function KnowledgePage() {
     return { list: [...map.entries()].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count })), uncat }
   }, [knowledgeNotes])
 
+  // 导入文件夹分组：按来源文件夹（folderUri 顶层目录 || folderName）聚合，最新导入在前
+  const folderGroups = useMemo<FolderGroupEntry[]>(() => {
+    const map = new Map<string, FolderGroupEntry>()
+    for (const n of knowledgeNotes) {
+      const s = n.source
+      if (s?.type !== 'file' || !s.folderName) continue
+      const key = s.folderUri || s.folderName
+      const g = map.get(key)
+      if (g) {
+        g.count += 1
+        if (s.folderImportedAt && s.folderImportedAt > g.importedAt) g.importedAt = s.folderImportedAt
+        g.folderName = s.folderName
+      } else {
+        map.set(key, {
+          key,
+          folderName: s.folderName,
+          folderUri: s.folderUri,
+          importedAt: s.folderImportedAt ?? n.createdAt,
+          count: 1,
+        })
+      }
+    }
+    return [...map.values()].sort((a, b) => b.importedAt.localeCompare(a.importedAt))
+  }, [knowledgeNotes])
+
   // 统计条：来源分布 / 置顶数
   const sourceCounts = useMemo(() => {
     const c = { manual: 0, note: 0, chat: 0, file: 0 }
@@ -61,7 +86,7 @@ export default function KnowledgePage() {
   const pinnedCount = useMemo(() => knowledgeNotes.filter((n) => n.pinned).length, [knowledgeNotes])
 
   /* ---------------- 页面状态 ---------------- */
-  const [categorySel, setCategorySel] = useState<CategorySel>('all')
+  const [categorySel, setCategorySel] = useState<CategorySel>({ type: 'all' })
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | undefined>()
   const [editing, setEditing] = useState(false)
@@ -81,10 +106,15 @@ export default function KnowledgePage() {
   /* ---------------- 派生数据 ---------------- */
   const filtered = useMemo(() => {
     let list = knowledgeNotes
-    if (categorySel === 'uncat') list = list.filter((n) => !n.category?.trim())
-    else if (categorySel !== 'all') list = list.filter((n) => n.category?.trim() === categorySel)
+    if (categorySel.type === 'uncat') list = list.filter((n) => !n.category?.trim())
+    else if (categorySel.type === 'cat') list = list.filter((n) => n.category?.trim() === categorySel.name)
+    else if (categorySel.type === 'folder')
+      list = list.filter((n) => n.source?.type === 'file' && !!n.source.folderName && (n.source.folderUri || n.source.folderName) === categorySel.key)
     const q = query.trim().toLowerCase()
-    if (q) list = list.filter((n) => `${n.title}\n${n.contentMarkdown}\n${n.tags.join(' ')}`.toLowerCase().includes(q))
+    if (q)
+      list = list.filter((n) =>
+        `${n.title}\n${n.source?.fileName ?? ''}\n${n.contentMarkdown}\n${n.tags.join(' ')}`.toLowerCase().includes(q),
+      )
     return [...list].sort((a, b) => (a.pinned !== b.pinned ? (a.pinned ? -1 : 1) : b.updatedAt.localeCompare(a.updatedAt)))
   }, [knowledgeNotes, categorySel, query])
 
@@ -92,7 +122,12 @@ export default function KnowledgePage() {
 
   /* ---------------- 操作 ---------------- */
   const createCard = useCallback(() => {
-    const card = addNote({ title: '', contentMarkdown: '', kind: 'knowledge', category: categorySel !== 'all' && categorySel !== 'uncat' ? categorySel : undefined })
+    const card = addNote({
+      title: '',
+      contentMarkdown: '',
+      kind: 'knowledge',
+      category: categorySel.type === 'cat' ? categorySel.name : undefined,
+    })
     setSelectedId(card.id)
     setEditing(true)
     setFlashId(card.id)
@@ -138,7 +173,7 @@ export default function KnowledgePage() {
       for (const n of knowledgeNotes) {
         if (n.category?.trim() === oldName) updateNote(n.id, { category: newName })
       }
-      if (categorySel === oldName) setCategorySel(newName)
+      if (categorySel.type === 'cat' && categorySel.name === oldName) setCategorySel({ type: 'cat', name: newName })
       notify.success(`分类已重命名为「${newName}」`)
     },
     [knowledgeNotes, updateNote, categorySel],
@@ -148,8 +183,41 @@ export default function KnowledgePage() {
       for (const n of knowledgeNotes) {
         if (n.category?.trim() === name) updateNote(n.id, { category: undefined })
       }
-      if (categorySel === name) setCategorySel('uncat')
+      if (categorySel.type === 'cat' && categorySel.name === name) setCategorySel({ type: 'uncat' })
       notify.success(`分类「${name}」已删除，卡片归入未分类`)
+    },
+    [knowledgeNotes, updateNote, categorySel],
+  )
+
+  // 导入文件夹管理：重命名仅改展示名（同步组内所有卡片）；删除仅解除关联，卡片保留
+  const renameFolder = useCallback(
+    (key: string, newName: string) => {
+      for (const n of knowledgeNotes) {
+        const s = n.source
+        if (s?.type === 'file' && !!s.folderName && (s.folderUri || s.folderName) === key) {
+          updateNote(n.id, { source: { ...s, folderName: newName } })
+        }
+      }
+      if (categorySel.type === 'folder' && categorySel.key === key) {
+        setCategorySel({ type: 'folder', key })
+      }
+      notify.success(`文件夹已重命名为「${newName}」`)
+    },
+    [knowledgeNotes, updateNote, categorySel],
+  )
+  const deleteFolder = useCallback(
+    (key: string) => {
+      for (const n of knowledgeNotes) {
+        const s = n.source
+        if (s?.type === 'file' && !!s.folderName && (s.folderUri || s.folderName) === key) {
+          const next = { ...s }
+          delete next.folderName
+          delete next.folderImportedAt
+          updateNote(n.id, { source: next })
+        }
+      }
+      if (categorySel.type === 'folder' && categorySel.key === key) setCategorySel({ type: 'all' })
+      notify.success('已解除文件夹关联，卡片保留为普通卡片')
     },
     [knowledgeNotes, updateNote, categorySel],
   )
@@ -249,6 +317,7 @@ export default function KnowledgePage() {
         <motion.div {...colIn(0)} className="hidden h-full w-[240px] shrink-0 border-r border-line lg:block">
           <CategoryTree
             categories={categories.list}
+            folders={folderGroups}
             total={knowledgeNotes.length}
             uncatCount={categories.uncat}
             selected={categorySel}
@@ -256,10 +325,12 @@ export default function KnowledgePage() {
             onAdd={addCategory}
             onRename={renameCategory}
             onDelete={deleteCategory}
+            onRenameFolder={renameFolder}
+            onDeleteFolder={deleteFolder}
           />
         </motion.div>
 
-        {/* 二、卡片列表 */}
+        {/* 二、卡片列表（文件夹分类下用文件管理器样式） */}
         <motion.div {...colIn(1)} className="hidden h-full w-[280px] shrink-0 border-r border-line lg:block">
           <CardList
             cards={filtered}
@@ -272,6 +343,8 @@ export default function KnowledgePage() {
             onDelete={removeCard}
             onNew={createCard}
             flashId={flashId}
+            variant={categorySel.type === 'folder' ? 'file' : 'card'}
+            viewKey={categorySel.type === 'cat' ? `cat:${categorySel.name}` : categorySel.type === 'folder' ? `folder:${categorySel.key}` : categorySel.type}
           />
         </motion.div>
 
@@ -343,6 +416,7 @@ export default function KnowledgePage() {
               <div className="max-h-[38vh] shrink-0 overflow-y-auto border-b border-line">
                 <CategoryTree
                   categories={categories.list}
+                  folders={folderGroups}
                   total={knowledgeNotes.length}
                   uncatCount={categories.uncat}
                   selected={categorySel}
@@ -350,6 +424,8 @@ export default function KnowledgePage() {
                   onAdd={addCategory}
                   onRename={renameCategory}
                   onDelete={deleteCategory}
+                  onRenameFolder={renameFolder}
+                  onDeleteFolder={deleteFolder}
                 />
               </div>
               <div className="min-h-0 flex-1 overflow-hidden">
@@ -364,6 +440,8 @@ export default function KnowledgePage() {
                   onDelete={removeCard}
                   onNew={() => { createCard(); setListOpen(false) }}
                   flashId={flashId}
+                  variant={categorySel.type === 'folder' ? 'file' : 'card'}
+                  viewKey={categorySel.type === 'cat' ? `cat:${categorySel.name}` : categorySel.type === 'folder' ? `folder:${categorySel.key}` : categorySel.type}
                 />
               </div>
             </motion.div>

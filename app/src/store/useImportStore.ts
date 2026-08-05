@@ -14,6 +14,7 @@ import {
   parseFilesFromFileList,
   readFilesForImport,
   type ImportedFile,
+  type ImportFolderMeta,
   type ImportSource,
 } from '@/lib/fileImport'
 import { useNotesStore } from './useNotesStore'
@@ -31,6 +32,8 @@ export interface ImportRow {
   path?: string
   /** 源文件所在文件夹真实 URI（卡片跳转源位置用） */
   sourcePath?: string
+  /** 源文件真实 URI（卡片「打开源文件」用） */
+  fileUri?: string
   mimeType: string
   size: number
   /** 提取的纯文本（AI 提炼输入） */
@@ -59,6 +62,8 @@ export interface ImportJob {
   failCount: number
   /** 是否被最小化到后台（弹窗关闭，进程继续） */
   minimized: boolean
+  /** 本次导入的文件夹元信息（文件夹导入时才有；用于生成「导入文件夹」分类与卡片去重） */
+  folderMeta?: ImportFolderMeta
 }
 
 interface ImportStoreState {
@@ -93,6 +98,7 @@ function toRow(f: ImportedFile): ImportRow {
     fileName: f.name,
     path: f.path,
     sourcePath: f.sourcePath,
+    fileUri: f.fileUri,
     mimeType: f.mimeType,
     size: f.size,
     text: f.text,
@@ -230,6 +236,11 @@ export const useImportStore = create<ImportStoreState>((set, get) => ({
           const j = get().job
           if (j) set({ job: { ...j, total: n } })
         },
+        onFolderMeta: (meta) => {
+          if (req !== reqSeq) return
+          const j = get().job
+          if (j) set({ job: { ...j, folderMeta: meta } })
+        },
         onFiles: (batch) => {
           if (req !== reqSeq) return
           const j = get().job
@@ -256,12 +267,16 @@ export const useImportStore = create<ImportStoreState>((set, get) => ({
       modalOpen: true,
     })
     try {
-      const parsed = await parseFilesFromFileList(files)
+      const parsed = await parseFilesFromFileList(files, true)
       if (req !== reqSeq) return
       const rows = parsed.map(toRow)
       const j = get().job
       if (!j) return
-      set({ job: { ...j, rows, phase: 'extracting', total: rows.length, doneCount: 0, failCount: 0 } })
+      // 拖拽整个文件夹：所有文件 webkitRelativePath 首段一致才推断文件夹名（多文件夹混拖时不做分类）
+      let folderMeta: ImportFolderMeta | undefined
+      const firstSegs = new Set(parsed.filter((f) => f.path?.includes('/')).map((f) => f.path!.split('/')[0]))
+      if (firstSegs.size === 1) folderMeta = { folderName: [...firstSegs][0] }
+      set({ job: { ...j, rows, phase: 'extracting', total: rows.length, doneCount: 0, failCount: 0, folderMeta } })
       await runExtraction(req)
     } catch {
       if (req === reqSeq) set({ job: null })
@@ -294,30 +309,63 @@ export const useImportStore = create<ImportStoreState>((set, get) => ({
   commitImport: () => {
     const j = get().job
     if (!j || j.phase !== 'ready') return
-    const cards = j.rows
-      .filter((r) => r.included && r.ok)
-      .map((r) => ({
-        title: r.title.trim() || baseName(r.fileName),
-        category: r.category.trim(),
-        tags: r.tags,
-        contentMarkdown: buildImportContent(r.summary, r.points, r.tags),
-        source: { type: 'file' as const, fileName: r.fileName, mimeType: r.mimeType, fileSize: r.size, sourcePath: r.sourcePath },
-      }))
-    if (cards.length === 0) {
-      notify.error('没有可导入的卡片（文件未能提取到文字）')
+    // 文件夹导入：卡片挂上 folderName/folderImportedAt/folderUri，供「导入文件夹」分类分组
+    // 同文件夹重复导入去重：同一 folderKey（folderUri 顶层目录 URI || folderName）下已有同名文件卡片则跳过
+    const folderKey = j.folderMeta?.folderUri || j.folderMeta?.folderName
+    const existingNotes = useNotesStore.getState().notes.filter((n) => {
+      const s = n.source
+      return n.kind === 'knowledge' && !n.deletedAt && s?.type === 'file' && (s.folderName || s.sourcePath)
+    })
+    const seen = new Set(
+      existingNotes.map((n) => {
+        const s = n.source
+        return `${s!.sourcePath || s!.folderName}|${s!.fileName}`
+      }),
+    )
+    // 同文件夹已存在时沿用旧展示名（用户可能重命名过文件夹分类）
+    const existingFolderName = folderKey
+      ? existingNotes.find((n) => {
+          const s = n.source
+          return !!s && (s.folderUri || s.folderName) === folderKey
+        })?.source?.folderName
+      : undefined
+    const folderName = j.folderMeta?.folderName ? (existingFolderName ?? j.folderMeta.folderName) : undefined
+    const importedAt = new Date().toISOString()
+    let skipped = 0
+    const cards = j.rows.filter((r) => r.included && r.ok)
+    const imported = cards.filter((r) => {
+      if (!folderKey || !r.sourcePath || !folderName) return true // 非文件夹导入不参与去重
+      if (seen.has(`${folderKey}|${r.fileName}`)) {
+        skipped++
+        return false
+      }
+      return true
+    })
+    if (imported.length === 0) {
+      notify.info(skipped > 0 ? '所选文件均已导入过，无需重复导入' : '没有可导入的卡片（文件未能提取到文字）')
       return
     }
-    for (const c of cards) {
+    for (const r of imported) {
       useNotesStore.getState().addNote({
-        title: c.title,
-        contentMarkdown: c.contentMarkdown,
+        title: r.title.trim() || baseName(r.fileName),
+        contentMarkdown: buildImportContent(r.summary, r.points, r.tags),
         kind: 'knowledge',
-        category: c.category || undefined,
-        tags: c.tags,
-        source: c.source,
+        category: r.category.trim() || undefined,
+        tags: r.tags,
+        source: {
+          type: 'file',
+          fileName: r.fileName,
+          mimeType: r.mimeType,
+          fileSize: r.size,
+          sourcePath: r.sourcePath,
+          fileUri: r.fileUri,
+          folderName,
+          folderUri: folderName ? j.folderMeta?.folderUri : undefined,
+          folderImportedAt: folderName ? importedAt : undefined,
+        },
       })
     }
-    notify.success(`已导入 ${cards.length} 张知识卡片`)
+    notify.success(skipped > 0 ? `已导入 ${imported.length} 张知识卡片（跳过 ${skipped} 张重复）` : `已导入 ${imported.length} 张知识卡片`)
     set({ job: null, modalOpen: false })
   },
 }))

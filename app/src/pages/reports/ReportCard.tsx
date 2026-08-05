@@ -140,8 +140,10 @@ function ReportCard({
         <ContextMenuTrigger asChild>
           <motion.div
             layout
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
+            // 仅 highlight（新生成）播放入场；普通卡片零入场——切换网格/列表时由容器整体淡入，
+            // 避免全部卡片同时飞入造成抽搐
+            initial={highlight ? { opacity: 0, scale: 0.8 } : false}
+            animate={highlight ? { opacity: 1, scale: 1 } : { opacity: 1 }}
             exit={{ opacity: 0, height: 0, marginBottom: -12, transition: { duration: 0.24 } }}
             transition={{ delay: Math.min(index, 8) * 0.05, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
             role="button"
@@ -181,8 +183,9 @@ function ReportCard({
       <ContextMenuTrigger asChild>
         <motion.div
           layout
-          initial={highlight ? { opacity: 0, scale: 0.8 } : { opacity: 0, y: 14 }}
-          animate={highlight ? { opacity: 1, scale: 1 } : { opacity: 1, y: 0 }}
+          // 仅 highlight（新生成）播放入场；普通卡片零入场——切换网格/列表时由容器整体淡入
+          initial={highlight ? { opacity: 0, scale: 0.8 } : false}
+          animate={highlight ? { opacity: 1, scale: 1 } : { opacity: 1 }}
           exit={{ opacity: 0, scale: 0.92, transition: { duration: 0.2 } }}
           transition={
             highlight

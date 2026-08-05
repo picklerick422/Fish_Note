@@ -253,7 +253,15 @@ function ConfirmView({
   return (
     <>
       <div className="flex shrink-0 items-center justify-between border-b border-line px-1 pb-2">
-        <span className="text-sm text-ink-500">共 {job.rows.length} 个文件，将导入 {includedCount} 张卡片</span>
+        <span className="flex min-w-0 items-center gap-2 text-sm text-ink-500">
+          {job.folderMeta?.folderName && (
+            <span className="inline-flex max-w-[180px] shrink-0 items-center gap-1 truncate rounded-full bg-ai-50 px-2 py-0.5 text-xs font-medium text-ai-600">
+              <FolderInput size={11} />
+              <span className="truncate">{job.folderMeta.folderName}</span>
+            </span>
+          )}
+          <span className="truncate">共 {job.rows.length} 个文件，将导入 {includedCount} 张卡片</span>
+        </span>
         <button
           type="button"
           onClick={() => toggleAll(includedCount < okCount)}

@@ -10,7 +10,7 @@ import { fileIo as fs, picker, fileUri, type ListFileOptions, type ReadTextOptio
 import { util } from '@kit.ArkTS'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { hilog } from '@kit.PerformanceAnalysisKit'
-import { common, Want } from '@kit.AbilityKit'
+import { common, Want, wantConstant } from '@kit.AbilityKit'
 import { window } from '@kit.ArkUI'
 import { http } from '@kit.NetworkKit'
 import { image } from '@kit.ImageKit'
@@ -66,6 +66,12 @@ interface WebSearchItem {
   summary: string
 }
 
+/** 文件管理器候选（bundle/ability 因设备而异，依序尝试） */
+interface FileManagerCandidate {
+  bundle: string
+  ability: string
+}
+
 /** 知识库文件选择回调项（pickFiles/pickDirectory 返回给 Web 端；图片走壳侧 OCR 直接给 text，其余给 base64） */
 interface PickFileItem {
   name: string
@@ -77,6 +83,8 @@ interface PickFileItem {
   path?: string
   /** 源文件所在文件夹 URI（卡片跳转源位置用） */
   dirUri?: string
+  /** 源文件真实 URI（「打开源文件」跳转用） */
+  uri?: string
 }
 
 /** 单个二进制文件读取上限：超出只读前部，避免超大文件把 base64 塞爆 ArkWeb 桥 */
@@ -96,6 +104,27 @@ const MAX_TEXT_BYTES = 1024 * 1024
 /** 是否图片类型（走系统 textRecognition OCR） */
 function isImageName(name: string): boolean {
   return /\.(png|jpe?g|webp|bmp)$/i.test(name)
+}
+
+/** 文件 URI → 父目录 URI（文本级裁剪最后一个 '/'；URI 已编码，原样保留） */
+function parentUriOf(uri: string): string {
+  const i = uri.lastIndexOf('/')
+  return i > 0 ? uri.slice(0, i) : uri
+}
+
+/**
+ * 顶层目录 URI + 相对路径（如 /B/C/file.pdf）→ 文件真实父目录 URI。
+ * rel 为 listFileSync 返回的解码后相对路径，目录段逐段 encodeURIComponent 拼回
+ * （URI 已编码体系，中文/空格文件夹名不能直接拼接）。
+ */
+function subDirUri(baseUri: string, relPath: string): string {
+  const segs = relPath.split('/').filter((s) => s.length > 0)
+  segs.pop() // 去掉文件名段
+  let u = baseUri.replace(/\/+$/, '')
+  for (const seg of segs) {
+    u += '/' + encodeURIComponent(seg)
+  }
+  return u
 }
 
 /** 扩展名 → mime 类型（壳侧补全，供 Web 端展示/解析分派） */
@@ -333,7 +362,7 @@ struct Index {
    */
   private async readFileItem(uri: string, path?: string, dirUri?: string): Promise<PickFileItem> {
     const name = this.fileNameOf(uri)
-    const item: PickFileItem = { name: name, mimeType: mimeOf(name), size: 0, path: path, dirUri: dirUri }
+    const item: PickFileItem = { name: name, mimeType: mimeOf(name), size: 0, path: path, dirUri: dirUri, uri: uri }
     try {
       const stat = fs.statSync(uri)
       item.size = stat.size
@@ -428,7 +457,8 @@ struct Index {
       let items: PickFileItem[] = []
       let batchBytes = 0
       for (const uri of uris ?? []) {
-        const it = await this.readFileItem(uri)
+        // dirUri = 文件真实父目录 URI（「打开所在文件夹」定位到最近一层）
+        const it = await this.readFileItem(uri, undefined, parentUriOf(uri))
         items.push(it)
         batchBytes += it.base64 ? it.base64.length : 0
         if (items.length >= PICK_BATCH_FILES || batchBytes >= PICK_BATCH_BYTES) {
@@ -490,7 +520,9 @@ struct Index {
             /* 单条目无法访问则忽略，不计数 */
           }
         }
-        this.callbackPick(reqId, JSON.stringify({ total: fileCount }), 'pickDirectory')
+        // 文件夹名取路径末段（Web 端「导入文件夹」分类条目用）
+        const folderName = dirPath.slice(dirPath.lastIndexOf('/') + 1)
+        this.callbackPick(reqId, JSON.stringify({ total: fileCount, folderName: folderName, folderUri: dirUri }), 'pickDirectory')
         // 分批读取并回传
         let items: PickFileItem[] = []
         let batchBytes = 0
@@ -506,7 +538,8 @@ struct Index {
           } catch {
             continue
           }
-          const it = await this.readFileItem(fullPath, rel, dirUri)
+          // dirUri 传文件真实父目录 URI（嵌套目录时为最近一层，而非导入时选中的顶层）
+          const it = await this.readFileItem(fullPath, rel, subDirUri(dirUri, rel))
           items.push(it)
           batchBytes += it.base64 ? it.base64.length : 0
           if (items.length >= PICK_BATCH_FILES || batchBytes >= PICK_BATCH_BYTES) {
@@ -518,8 +551,10 @@ struct Index {
         this.pushPickBatch(reqId, items, 'pickDirectory', true)
       } else {
         // 个别设备 FOLDER 模式未生效（selectMode 无效果），返回的是单文件 URI：按单文件导入
-        this.callbackPick(reqId, JSON.stringify({ total: 1 }), 'pickDirectory')
-        this.pushPickBatch(reqId, [await this.readFileItem(dirPath, undefined, dirUri)], 'pickDirectory', true)
+        const folderName = dirPath.slice(dirPath.lastIndexOf('/') + 1)
+        const parentUri = parentUriOf(dirUri)
+        this.callbackPick(reqId, JSON.stringify({ total: 1, folderName: folderName, folderUri: parentUri }), 'pickDirectory')
+        this.pushPickBatch(reqId, [await this.readFileItem(dirPath, undefined, parentUri)], 'pickDirectory', true)
       }
     } catch (e) {
       // 设备不支持目录选择等失败：回退到多选文件（同一 reqId 走 pickFiles 回调）
@@ -531,8 +566,12 @@ struct Index {
   }
 
   /**
-   * 打开源文件所在文件夹：startAbility 拉起系统文件管理器定位到目录。
-   * uri 来自 picker 授权；通过 ability.params.stream 将目录 URI 授权给目标应用。
+   * 打开源文件所在文件夹，直接定位到系统文件管理器的对应位置。
+   *
+   * 只走显式拉起：隐式 viewData + type='general.folder' 实测会弹系统「无合适打开方式」
+   * 提示（系统无应用声明 folder 查看能力），再兜底显式也晚了——干脆一步到位。
+   * 显式拉起华为文件管理器（候选 bundle 依序尝试），传 fileUri（目录 URI）+
+   * fileManager.start.path（目录路径）定位参数（社区通行做法）。
    */
   private handleOpenFolder(url: string): void {
     try {
@@ -552,24 +591,101 @@ struct Index {
         hilog.warn(DOMAIN, TAG, 'openFolder skipped: uri=%{public}s', uri)
         return
       }
+      this.openInFileManager(uri)
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'openFolder threw: %{public}d %{public}s', err.code, err.message)
+    }
+  }
+
+  /** 显式拉起系统文件管理器并定位目录（社区方案：bundle/ability + fileUri / fileManager.start.path 参数） */
+  private openInFileManager(dirUri: string): void {
+    if (!shellContext) {
+      hilog.error(DOMAIN, TAG, 'openInFileManager: shellContext not ready')
+      return
+    }
+    const ctx = shellContext as common.UIAbilityContext
+    // 目录 URI → 沙箱路径（文件管理器按路径定位）
+    let dirPath = ''
+    try {
+      dirPath = new fileUri.FileUri(dirUri).path
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'openInFileManager uri->path failed: %{public}d %{public}s', err.code, err.message)
+    }
+    // 候选 bundle 依序尝试（不同设备/系统版本文件管理器包名不同），首个成功即停
+    const candidates: FileManagerCandidate[] = [
+      { bundle: 'com.huawei.hmos.filemanager', ability: 'MainAbility' },
+      { bundle: 'com.ohos.filemanager', ability: 'FileManagerAbility' },
+    ]
+    let idx = 0
+    const tryNext = (): void => {
+      if (idx >= candidates.length) {
+        hilog.warn(DOMAIN, TAG, 'openInFileManager: all candidates failed')
+        return
+      }
+      const c = candidates[idx]
+      idx++
+      const want: Want = {
+        bundleName: c.bundle,
+        abilityName: c.ability,
+        parameters: { 'fileUri': dirUri, 'fileManager.start.path': dirPath },
+      }
+      ctx.startAbility(want, (err: BusinessError) => {
+        if (err.code) {
+          hilog.warn(DOMAIN, TAG, 'openInFileManager %{public}s failed: %{public}d %{public}s', c.bundle, err.code, err.message)
+          tryNext()
+        } else {
+          hilog.info(DOMAIN, TAG, 'openInFileManager started: %{public}s', c.bundle)
+        }
+      })
+    }
+    tryNext()
+  }
+
+  /**
+   * 打开源文件：viewData + stream 授权（含 flags，见 handleOpenFolder 注释），
+   * 拉起系统默认应用（文档/图片阅读器）直接查看文件。Web 端导航 fishnote://openFile?uri=…。
+   */
+  private handleOpenFile(url: string): void {
+    try {
+      const qs = url.split('?')[1] ?? ''
+      let raw = ''
+      for (const kv of qs.split('&')) {
+        const i = kv.indexOf('=')
+        if (i <= 0) {
+          continue
+        }
+        if (kv.slice(0, i) === 'uri') {
+          raw = kv.slice(i + 1)
+        }
+      }
+      const uri = decodeURIComponent(raw)
+      // 只放行 file:// 文件 URI（拒绝其他 scheme）
+      if (!uri.startsWith('file://') || !shellContext) {
+        hilog.warn(DOMAIN, TAG, 'openFile skipped: uri=%{public}s', uri)
+        return
+      }
       const params: Record<string, Object> = { 'ability.params.stream': [uri] }
+      const flags: number = wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION | wantConstant.Flags.FLAG_AUTH_WRITE_URI_PERMISSION
       const want: Want = {
         action: 'ohos.want.action.viewData',
         uri: uri,
+        type: mimeOf(uri),
         parameters: params,
+        flags: flags,
       }
-      // startAbility 在 UIAbilityContext 上（Context 基类无此方法），与 handleOpenExternal 同款强转 + 回调
       const ctx = shellContext as common.UIAbilityContext
       ctx.startAbility(want, (err: BusinessError) => {
         if (err.code) {
-          hilog.warn(DOMAIN, TAG, 'openFolder failed: %{public}d %{public}s', err.code, err.message)
+          hilog.warn(DOMAIN, TAG, 'openFile failed: %{public}d %{public}s', err.code, err.message)
         } else {
-          hilog.info(DOMAIN, TAG, 'openFolder started: %{public}s', uri)
+          hilog.info(DOMAIN, TAG, 'openFile started: %{public}s', uri)
         }
       })
     } catch (e) {
       const err = e as BusinessError
-      hilog.warn(DOMAIN, TAG, 'openFolder threw: %{public}d %{public}s', err.code, err.message)
+      hilog.warn(DOMAIN, TAG, 'openFile threw: %{public}d %{public}s', err.code, err.message)
     }
   }
 
@@ -676,6 +792,10 @@ struct Index {
           if (url.startsWith('fishnote://openFolder?')) {
             this.handleOpenFolder(url)
             return true // 取消导航，由壳侧在文件管理器中打开目录
+          }
+          if (url.startsWith('fishnote://openFile?')) {
+            this.handleOpenFile(url)
+            return true // 取消导航，由壳侧拉起系统默认应用打开文件
           }
           return false
         })

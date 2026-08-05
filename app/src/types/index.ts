@@ -55,8 +55,16 @@ export interface KnowledgeSource {
   mimeType?: string
   /** 源文件大小（字节） */
   fileSize?: number
-  /** 源文件所在文件夹的真实 URI（壳内可跳转打开；浏览器无此能力） */
+  /** 源文件所在文件夹的真实 URI（壳内可跳转打开；浏览器无此能力）——嵌套目录时为文件真实父目录 URI */
   sourcePath?: string
+  /** 文件夹导入时顶层目录 URI（「导入文件夹」分组键；与 sourcePath 不同，后者定位到文件真实位置） */
+  folderUri?: string
+  /** 源文件真实 URI（壳内「打开源文件」跳转用；浏览器无此能力） */
+  fileUri?: string
+  /** 源文件夹名（文件夹导入时使用；重命名文件夹分类仅改此展示名） */
+  folderName?: string
+  /** 文件夹导入时间（ISO；同批次共享，用于「xx 导入」副行） */
+  folderImportedAt?: string
 }
 
 /** 知识卡片 AI 提炼草稿（沉淀/导入时预填，用户确认可改） */

@@ -454,12 +454,26 @@ export default function FishAssistant() {
 
   const sourceDrawer = <SourceDrawer noteId={drawerNoteId} onClose={() => setDrawerNoteId(null)} />
 
+  const isFeature = ieltsEnabled && ieltsView === 'feature'
+
   return (
     <motion.div
       initial={{ y: 12, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-      className={`mx-auto flex h-[calc(100dvh-136px)] min-h-[420px] w-full flex-col ${ieltsEnabled && ieltsView === 'feature' ? 'max-w-none' : 'max-w-[780px]'}`}
+      className={`mx-auto flex w-full flex-col ${isFeature ? 'max-w-none' : 'h-[calc(100dvh-136px)] min-h-[420px] max-w-[780px]'}`}
+      style={
+        // 功能子页面与知识库同构：反向抵消 main 的 gutter，精确铺满整屏。
+        // 原先 h-[calc(100dvh-136px)] 硬编码比实际可用高度矮 40-70px，子页面底部露出大块空白
+        isFeature
+          ? {
+              height: 'calc(100dvh - var(--system-btn-height, 44px) - var(--gutter-y))',
+              width: 'calc(100% + var(--gutter-x) * 2)',
+              marginInline: 'calc(var(--gutter-x) * -1)',
+              marginBottom: 'calc(var(--gutter-y) * -1)',
+            }
+          : undefined
+      }
     >
       {!ieltsEnabled ? (
         /* ═══ 默认回忆书模式 ═══ */

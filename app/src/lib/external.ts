@@ -31,3 +31,13 @@ export function openFolderInShell(dirUri: string): void {
   document.body.appendChild(frame)
   setTimeout(() => frame.remove(), 1000)
 }
+
+/** 用系统默认应用打开文件（壳内 fishnote://openFile 桥；浏览器无 OS 集成，直接忽略） */
+export function openFileInShell(fileUri: string): void {
+  if (!window.fishNoteShell || !fileUri) return
+  const frame = document.createElement('iframe')
+  frame.style.display = 'none'
+  frame.src = `fishnote://openFile?uri=${encodeURIComponent(fileUri)}&t=${Date.now()}`
+  document.body.appendChild(frame)
+  setTimeout(() => frame.remove(), 1000)
+}

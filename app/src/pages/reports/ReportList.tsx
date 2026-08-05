@@ -199,28 +199,37 @@ export default function ReportList({ reports, highlightId, onOpen, onRegenerate,
           }
         />
       ) : (
-        <div
-          className={
-            view === 'grid'
-              ? 'mt-6 grid grid-cols-[repeat(auto-fill,minmax(min(340px,100%),1fr))] gap-5'
-              : 'mt-6 flex flex-col gap-3'
-          }
-        >
-          <AnimatePresence mode="popLayout">
-            {filtered.map((report, i) => (
-              <ReportCard
-                key={report.id}
-                report={report}
-                variant={view}
-                index={i}
-                highlight={report.id === highlightId}
-                onOpen={() => onOpen(report)}
-                onRegenerate={() => onRegenerate(report)}
-                onDelete={() => onDelete(report)}
-              />
-            ))}
-          </AnimatePresence>
-        </div>
+        /* 网格/列表切换：容器 key=view 整体淡入淡出，卡片零入场（避免全部卡片同时飞入/退出抽搐）。
+           单卡删除仍走内层 AnimatePresence 的高度收起 + layout 补位。 */
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={view}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className={
+              view === 'grid'
+                ? 'mt-6 grid grid-cols-[repeat(auto-fill,minmax(min(340px,100%),1fr))] gap-5'
+                : 'mt-6 flex flex-col gap-3'
+            }
+          >
+            <AnimatePresence mode="popLayout" initial={false}>
+              {filtered.map((report, i) => (
+                <ReportCard
+                  key={report.id}
+                  report={report}
+                  variant={view}
+                  index={i}
+                  highlight={report.id === highlightId}
+                  onOpen={() => onOpen(report)}
+                  onRegenerate={() => onRegenerate(report)}
+                  onDelete={() => onDelete(report)}
+                />
+              ))}
+            </AnimatePresence>
+          </motion.div>
+        </AnimatePresence>
       )}
     </div>
   )
