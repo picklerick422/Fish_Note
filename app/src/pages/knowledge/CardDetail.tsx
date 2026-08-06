@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router'
-import { FileText, FilePlus2, FolderOpen, MessagesSquare, NotebookPen, Pin, PinOff, Trash2, Pencil } from 'lucide-react'
+import { FileText, FilePlus2, FolderOpen, MessagesSquare, NotebookPen, Pin, PinOff, Sparkles, Trash2, Pencil } from 'lucide-react'
 import type { Note } from '@/types'
+import { KNOWLEDGE_LEVELS } from '@/types'
 import { cn } from '@/lib/utils'
 import { relTime } from '@/lib/date'
 import { openFileInShell, openFolderInShell } from '@/lib/external'
@@ -38,6 +39,8 @@ interface CardDetailProps {
   onEdit: () => void
   onDelete: (id: string) => void
   onTogglePin: (id: string) => void
+  /** 重新提炼（换提炼级别重跑 AI，覆盖卡片内容） */
+  onReextract: () => void
 }
 
 function fmtDate(iso: string): string {
@@ -46,7 +49,7 @@ function fmtDate(iso: string): string {
 }
 
 /** 知识卡片详情（右侧）：来源徽标 + 分类/标签 + Markdown 正文 + 操作 */
-export default function CardDetail({ card, onEdit, onDelete, onTogglePin }: CardDetailProps) {
+export default function CardDetail({ card, onEdit, onDelete, onTogglePin, onReextract }: CardDetailProps) {
   const navigate = useNavigate()
   const [confirmOpen, setConfirmOpen] = useState(false)
   const SourceIcon = card.source ? SOURCE_ICON[card.source.type] : SOURCE_ICON.manual
@@ -73,6 +76,10 @@ export default function CardDetail({ card, onEdit, onDelete, onTogglePin }: Card
         <div className="flex shrink-0 items-center gap-1">
           <Button variant="ghost" size="sm" className="h-7 gap-1.5 rounded-sm px-2 text-ink-500 hover:text-ink-900" onClick={() => onTogglePin(card.id)}>
             {card.pinned ? <PinOff size={14} /> : <Pin size={14} />}
+          </Button>
+          <Button variant="ghost" size="sm" className="h-7 gap-1.5 rounded-sm px-2 text-ai-600 hover:bg-ai-50 hover:text-ai-700" onClick={onReextract}>
+            <Sparkles size={14} />
+            重新提炼
           </Button>
           <Button variant="ghost" size="sm" className="h-7 gap-1.5 rounded-sm px-2 text-ink-500 hover:text-brand-600" onClick={onEdit}>
             <Pencil size={14} />
@@ -119,6 +126,14 @@ export default function CardDetail({ card, onEdit, onDelete, onTogglePin }: Card
         )}
         {card.category?.trim() && (
           <span className="inline-flex h-6 items-center rounded-full bg-ai-50 px-2.5 text-sm font-medium text-ai-600">{card.category}</span>
+        )}
+        {card.source?.aiLevel && (
+          <span
+            className="inline-flex h-6 items-center rounded-full bg-subtle px-2.5 text-sm text-ink-500"
+            title="AI 提炼深度（重新提炼可调整）"
+          >
+            {KNOWLEDGE_LEVELS.find((l) => l.value === card.source?.aiLevel)?.label ?? card.source.aiLevel}级
+          </span>
         )}
         {card.tags.map((t) => (
           <span key={t} className="inline-flex h-6 items-center rounded-full bg-subtle px-2.5 text-sm text-ink-500">

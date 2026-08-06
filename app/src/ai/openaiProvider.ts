@@ -3,7 +3,8 @@
  * 读取 useSettingsStore 中的 baseURL / apiKey / model / temperature。
  */
 import { format } from 'date-fns'
-import type { NoteSource, PlanScenario, PlanTimeRange, ThinkingStep, CorrectWritingInput, CorrectWritingResult, GenerateVocabInput, VocabItem, GenerateStudyPlanInput, StudyPlanGroup, PlanItem, KnowledgeDraft, WritingTopic, WritingTopicType, GenerateWritingTopicInput, GenerateModelAnswerInput } from '@/types'
+import type { NoteSource, PlanScenario, PlanTimeRange, ThinkingStep, CorrectWritingInput, CorrectWritingResult, GenerateVocabInput, VocabItem, GenerateStudyPlanInput, StudyPlanGroup, PlanItem, KnowledgeDraft, KnowledgeLevel, WritingTopic, WritingTopicType, GenerateWritingTopicInput, GenerateModelAnswerInput } from '@/types'
+import { KNOWLEDGE_LEVELS, DEFAULT_KNOWLEDGE_LEVEL } from '@/types'
 import type {
   AIChatMessage,
   AIProvider,
@@ -129,11 +130,20 @@ function buildPlanSystemPrompt(today: string, timeRange: PlanTimeRange, scenario
   }
   const timeLabel = timeLabels[timeRange]
 
+  // 各时间范围策略差异：今日可执行、本周均衡排期、本月里程碑
+  const rangePrompts: Record<PlanTimeRange, string> = {
+    today:
+      '今日计划要具体到当天能照做：每条必须填 period（morning/afternoon/evening），note 必填预估耗时（如 "预估 30 分钟"）。一天安排张弛有度，不要排太满。',
+    week:
+      '本周计划不用 period 字段。任务应在一周内均衡分布，避免头两天堆满；note 可写排期提示（如 "周三前完成"）。',
+    month:
+      '本月计划不用 period 字段。以月目标为纲，拆成关键里程碑（数量随目标复杂度而定），每条有明确交付物；note 写目标产出描述，不写单次耗时。',
+  }
+
   const scenarioPrompts: Record<PlanScenario, { label: string; extra: string }> = {
     work: {
       label: '高效工作',
-      extra:
-        '按优先级排列（高/中/低）。每条预估耗时，合理分组到上午/下午。工作计划要具体可执行，产出明确。',
+      extra: '按优先级排列（高/中/低）。工作计划要具体可执行，产出明确。',
     },
     study: {
       label: '学习充电',
@@ -148,6 +158,7 @@ function buildPlanSystemPrompt(today: string, timeRange: PlanTimeRange, scenario
   }
 
   const { label, extra } = scenarioPrompts[scenario]
+  const range = rangePrompts[timeRange]
 
   return `你是「FishNote」的计划助手。今天是${today}。根据用户的输入，生成一份${timeLabel}计划（场景：${label}）。
 
@@ -159,11 +170,15 @@ function buildPlanSystemPrompt(today: string, timeRange: PlanTimeRange, scenario
    - done: false
    - order: 序号（从 0 开始递增）
    - priority: "high" | "medium" | "low"
-   - note: 补充说明或预估耗时（可选，如 "预估 30 分钟"）
+   - period: "morning" | "afternoon" | "evening"（仅今日计划必填，本周/本月省略该字段）
+   - note: 补充说明或预估耗时（今日计划必填，如 "预估 30 分钟"）
+
+${range}
 
 ${extra}
 
-JSON 代码块中的计划项总数：3-8 条为宜，避免过多。
+计划条数由输入内容自然决定：覆盖输入中的全部要点，模糊的事项可拆成可执行的子步骤；最多补充 1~2 条与输入强相关的衍生项（如准备、复盘），严禁添加与输入无关的任务。不要为了凑数凭空添加或强行合并。
+
 只输出上述格式，不要额外解释。`
 }
 
@@ -322,18 +337,34 @@ class OpenAIProvider implements AIProvider {
   /* ---------------- 个人知识库：知识卡片提炼 ---------------- */
 
   async extractKnowledge(input: ExtractKnowledgeInput, opts?: StreamOptions): Promise<KnowledgeDraft> {
+    const level = input.level ?? DEFAULT_KNOWLEDGE_LEVEL
+    const lv = KNOWLEDGE_LEVELS.find((l) => l.value === level) ?? KNOWLEDGE_LEVELS[1]
     const src = input.sourceHint?.trim() ? `素材来源：${input.sourceHint}` : ''
+    // 深入以上生成「深入分析」，专家再生成「拓展延伸」；字段按级别决定是否要求
+    const analysisReq = lv.hasAnalysis
+      ? '- analysis：深入分析（字符串，Markdown 段落，2-4 段，用 ## 小标题组织，围绕素材做结构化剖析：原理拆解 / 因果链 / 优缺点权衡等）\n'
+      : ''
+    const expandReq = lv.hasExpand
+      ? '- expand：拓展延伸（字符串，Markdown 段落，2-3 段，用 ## 小标题组织，补充相关概念、实际应用场景、延伸阅读方向）\n'
+      : ''
+    const jsonShape = lv.hasExpand
+      ? '{"title": "...", "summary": "...", "points": ["..."], "keywords": ["..."], "category": "...", "analysis": "…\\n…", "expand": "…\\n…"}'
+      : lv.hasAnalysis
+        ? '{"title": "...", "summary": "...", "points": ["..."], "keywords": ["..."], "category": "...", "analysis": "…\\n…"}'
+        : '{"title": "...", "summary": "...", "points": ["..."], "keywords": ["..."], "category": "..."}'
     const systemPrompt =
-      '你是「FishNote」的知识整理助手。把用户提供的原始素材提炼为一张知识卡片（适合沉淀与后续检索）。\n' +
+      `你是「FishNote」的知识整理助手。把用户提供的原始素材按「${lv.label}」级别提炼为一张知识卡片（适合沉淀与后续检索）。\n` +
       '要求：\n' +
       '- title：精炼标题（30 字内）\n' +
-      '- summary：一句话摘要（50 字内）\n' +
-      '- points：2-4 条核心要点（字符串数组，每条 ≤ 30 字）\n' +
-      '- keywords：3-6 个关键词（字符串数组）\n' +
+      `- summary：${lv.summaryMax} 字内摘要（精简/标准一句话即可；深入/专家可多句成段）\n` +
+      `- points：${lv.pointsMin}-${lv.pointsMax} 条核心要点（字符串数组，每条 ≤ 40 字）\n` +
+      `- keywords：${lv.keywordMin}-${lv.keywordMax} 个关键词（字符串数组）\n` +
       '- category：1 个建议分类（2-8 字，如「学习」「产品」「生活」「技术」；不确定则返回空字符串）\n' +
+      analysisReq +
+      expandReq +
       `${src}\n` +
-      '只输出 JSON（不要代码块包裹）：\n' +
-      '{"title": "...", "summary": "...", "points": ["..."], "keywords": ["..."], "category": "..."}'
+      '只输出 JSON（不要代码块包裹）；analysis/expand 内含换行的 Markdown，字符串内的换行必须用 \\n 转义：\n' +
+      jsonShape
     const reply = await callChat(
       [
         { role: 'system', content: systemPrompt },
@@ -341,30 +372,33 @@ class OpenAIProvider implements AIProvider {
       ],
       opts,
     )
-    return this._parseKnowledgeDraft(reply)
+    return this._parseKnowledgeDraft(reply, level)
   }
 
-  private _parseKnowledgeDraft(reply: string): KnowledgeDraft {
+  private _parseKnowledgeDraft(reply: string, level: KnowledgeLevel = 'standard'): KnowledgeDraft {
+    const lv = KNOWLEDGE_LEVELS.find((l) => l.value === level) ?? KNOWLEDGE_LEVELS[1]
     try {
       const json = reply.replace(/```json\s*|```/g, '').trim()
       const obj = JSON.parse(json)
       return {
         title: String(obj.title ?? '').trim().slice(0, 30) || '未命名知识卡',
-        summary: String(obj.summary ?? '').trim(),
+        summary: String(obj.summary ?? '').trim().slice(0, lv.summaryMax),
         points: Array.isArray(obj.points)
-          ? obj.points.map((p: unknown) => String(p).trim()).filter(Boolean).slice(0, 4)
+          ? obj.points.map((p: unknown) => String(p).trim()).filter(Boolean).slice(0, lv.pointsMax)
           : [],
         keywords: Array.isArray(obj.keywords)
-          ? obj.keywords.map((k: unknown) => String(k).trim()).filter(Boolean).slice(0, 6)
+          ? obj.keywords.map((k: unknown) => String(k).trim()).filter(Boolean).slice(0, lv.keywordMax)
           : [],
         category: String(obj.category ?? '').trim().slice(0, 8),
+        analysis: lv.hasAnalysis ? String(obj.analysis ?? '').trim() || undefined : undefined,
+        expand: lv.hasExpand ? String(obj.expand ?? '').trim() || undefined : undefined,
       }
     } catch {
-      // JSON 解析失败兜底：首行作标题，回复作摘要
+      // JSON 解析失败兜底：首行作标题，回复作摘要（截断到级别字数上限）
       const firstLine = reply.split('\n').find((l) => l.trim())?.replace(/^#+\s*/, '').trim() ?? ''
       return {
         title: firstLine.slice(0, 30) || '未命名知识卡',
-        summary: reply.replace(/[#>*`\-\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100),
+        summary: reply.replace(/[#>*`\-\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, lv.summaryMax),
         points: [],
         keywords: [],
         category: '',
@@ -377,7 +411,10 @@ class OpenAIProvider implements AIProvider {
   async refinePlanItem(input: RefinePlanItemInput, opts?: StreamOptions): Promise<RefinePlanItemResult> {
     const today = format(new Date(), 'yyyy年M月d日')
     const context = input.context
-      .map((pi, i) => `${i + 1}. [${pi.priority}] ${pi.text}${pi.note ? `（备注：${pi.note}）` : ''}`)
+      .map(
+        (pi, i) =>
+          `${i + 1}. [${pi.priority}${pi.period ? `/${pi.period}` : ''}] ${pi.text}${pi.note ? `（备注：${pi.note}）` : ''}`,
+      )
       .join('\n')
     const historyText = input.history.map((m) => `${m.role === 'user' ? '用户' : 'AI'}：${m.content}`).join('\n')
     // 今日计划完整笔记（含摘要等），让 AI 对当天计划有整体认识；截断控制 token
@@ -402,7 +439,7 @@ class OpenAIProvider implements AIProvider {
       `你是「FishNote」的计划助手。今天是${today}。用户正在「今日计划」卡片中对一条计划进行对话式修改。\n` +
       `今日计划全量（供参考）：\n${context || '（空）'}\n\n` +
       (fullPlan ? `今日计划完整笔记（含摘要，供整体理解当天计划）：\n${fullPlan}\n\n` : '') +
-      `用户当前选中的条目：${input.item.text}（优先级 ${input.item.priority}${input.item.note ? `，备注：${input.item.note}` : ''}）\n\n` +
+      `用户当前选中的条目：${input.item.text}（优先级 ${input.item.priority}${input.item.period ? `，时段 ${input.item.period}` : ''}${input.item.note ? `，备注：${input.item.note}` : ''}）\n\n` +
       (input.history.length > 0 ? `对话历史（供连贯修改参考）：\n${historyText}\n\n` : '') +
       '请按用户指令修改选中条目，规则：\n' +
       '1. 先输出一句简短中文说明（50 字内，说明修改思路）\n' +
@@ -412,8 +449,9 @@ class OpenAIProvider implements AIProvider {
       '   - done: false\n' +
       '   - order: 序号（从 0 开始递增）\n' +
       '   - priority: "high" | "medium" | "low"\n' +
+      '   - period: "morning" | "afternoon" | "evening"（保留原条目的时段；拆分出的子项继承原时段）\n' +
       '   - note: 补充说明或预估耗时（可选）\n' +
-      `只修改与指令相关的条目，其余信息（备注、优先级）除非用户要求否则保持原样。${searchNote}\n只输出上述格式。`
+      `只修改与指令相关的条目，其余信息（备注、优先级、时段）除非用户要求否则保持原样。${searchNote}\n只输出上述格式。`
     const reply = await callChat(
       [
         { role: 'system', content: systemPrompt },

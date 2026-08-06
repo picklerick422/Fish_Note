@@ -4,13 +4,14 @@
  */
 import { format, addDays, getISOWeek } from 'date-fns'
 import type {
-  Note, NoteSource, PlanItem, PlanScenario, PlanTimeRange, ReportType, ThinkingStep,
+  Note, NoteSource, PlanItem, PlanPeriod, PlanScenario, PlanTimeRange, ReportType, ThinkingStep,
   CorrectWritingInput, CorrectWritingResult,
   GenerateVocabInput, VocabItem,
   GenerateStudyPlanInput, StudyPlanGroup,
   KnowledgeDraft,
   WritingTopic, GenerateWritingTopicInput, GenerateModelAnswerInput,
 } from '@/types'
+import { KNOWLEDGE_LEVELS, DEFAULT_KNOWLEDGE_LEVEL } from '@/types'
 import type {
   AIChatMessage,
   AIProvider,
@@ -172,6 +173,33 @@ ${tags.map((t) => `#${t}`).join(' ')}`
 
 /* ---------------- 计划生成 ---------------- */
 
+/** 今日计划时段分配：优先按句中时间词归位，无提示的按顺序均分到三个时段（形成连续分组，观感更像真计划） */
+function assignPlanPeriods(items: PlanItem[]): void {
+  const PERIODS: PlanPeriod[] = ['morning', 'afternoon', 'evening']
+  const cue: Array<[PlanPeriod, RegExp]> = [
+    ['morning', /上午|早上|早晨|早|晨|中午|午前|早起|起来/],
+    ['afternoon', /下午|午后|午休/],
+    ['evening', /晚上|今晚|夜间|睡前|夜里|下班/],
+  ]
+  const noCue: PlanItem[] = []
+  items.forEach((pi) => {
+    const hit = cue.find(([, re]) => re.test(pi.text))
+    if (hit) pi.period = hit[0]
+    else noCue.push(pi)
+  })
+  const bucket = Math.max(Math.ceil(noCue.length / PERIODS.length), 1)
+  noCue.forEach((pi, i) => {
+    pi.period = PERIODS[Math.min(Math.floor(i / bucket), PERIODS.length - 1)]
+  })
+}
+
+/** 今日计划耗时估算：优先复用句中已有时长表述，否则按优先级给默认值 */
+function estimateDuration(text: string, priority: PlanItem['priority']): string {
+  const m = text.match(/(\d+\s*(?:分钟|小时))/)
+  if (m) return `预估 ${m[1]}`
+  return ({ high: '预估 1 小时', medium: '预估 45 分钟', low: '预估 30 分钟' } as const)[priority]
+}
+
 function buildPlanMock(raw: string, timeRange: PlanTimeRange, scenario: PlanScenario): { markdown: string; planItems: PlanItem[] } {
   const sentences = splitSentences(raw)
   const scenarios: Record<PlanScenario, { label: string; icon: string }> = {
@@ -192,6 +220,23 @@ function buildPlanMock(raw: string, timeRange: PlanTimeRange, scenario: PlanScen
     else if (/考虑|可以|顺便|有空|或者|或许|可能/.test(s)) priority = 'low'
     return { id: `pi-${i}`, text: s, done: false, order: i, priority, note: '' }
   })
+
+  // 今日计划：按时段分组 + 每条补预估耗时 + 补充 1 条晚间复盘（镜像真实 AI 行为）
+  if (timeRange === 'today') {
+    assignPlanPeriods(items)
+    for (const pi of items) pi.note = estimateDuration(pi.text, pi.priority)
+    if (items.length > 0 && !items.some((i) => /复盘|总结|回顾|小结/.test(i.text))) {
+      items.push({
+        id: `pi-${items.length}`,
+        text: '📝 复盘今天完成的事，记下要点与明天的待办',
+        done: false,
+        order: items.length,
+        priority: 'low',
+        note: '预估 10 分钟',
+        period: 'evening',
+      })
+    }
+  }
 
   const priorityLabel = { high: '🔴 高优', medium: '🟡 中优', low: '🟢 低优' }
   const label = scenarios[scenario].label
@@ -525,26 +570,41 @@ class MockEngine implements AIProvider {
   async extractKnowledge(input: ExtractKnowledgeInput, opts?: StreamOptions): Promise<KnowledgeDraft> {
     await sleep(800)
     throwIfAborted(opts?.signal)
+    const level = input.level ?? DEFAULT_KNOWLEDGE_LEVEL
+    const lv = KNOWLEDGE_LEVELS.find((l) => l.value === level) ?? KNOWLEDGE_LEVELS[1]
     const raw = input.raw.trim()
     // 标题：首个 # 标题，否则首行
     const titleLine = raw.split('\n').find((l) => l.trim().startsWith('#'))?.replace(/^#+\s*/, '').trim()
     const firstLine = raw.split('\n').find((l) => l.trim())?.trim() ?? ''
     const title = (titleLine ?? firstLine).slice(0, 30) || '未命名知识卡'
-    // 摘要：前 1-2 个句子
+    // 摘要：句数随级别增加（精简/标准 1 句、深入 3 句、专家 5 句），截断到级别字数上限
     const plain = raw.replace(/[#>*`\-|[\]()]/g, ' ').replace(/\s+/g, ' ').trim()
     const sentences = plain.split(/(?<=[。！？!?.])/).filter((s) => s.trim().length > 4)
-    const summary = (sentences[0] || plain).slice(0, 100)
-    // 要点：优先取原有列表行，否则补后段句子（每条 ≤ 30 字，最多 4 条）
+    const sentCount = level === 'expert' ? 5 : level === 'deep' ? 3 : 1
+    const summary = sentences.slice(0, sentCount).join('').trim().slice(0, lv.summaryMax) || plain.slice(0, lv.summaryMax)
+    // 要点：优先取原有列表行，否则补后段句子（每条 ≤ 30 字，条数随级别上限）
     const bulletLines = raw
       .split('\n')
       .map((l) => l.replace(/^\s*(?:[-*+]|\d+[.、])\s*/, '').trim())
       .filter((l) => l.length >= 6 && l.length <= 30 && !l.startsWith('#'))
-    const fallback = sentences.slice(1, 4).map((s) => s.trim().slice(0, 30))
-    const points = [...new Set([...bulletLines, ...fallback])].slice(0, 4)
-    // 关键词：优先取 #标签，再补 2 字以上实词（去停用词）
+    const fallback = sentences.slice(1, 8).map((s) => s.trim().slice(0, 30))
+    const points = [...new Set([...bulletLines, ...fallback])].slice(0, lv.pointsMax)
+    // 关键词：优先取 #标签，再补 2 字以上实词（去停用词），个数随级别上限
     const tagWords = [...raw.matchAll(/#([\p{L}\p{N}]+)/gu)].map((m) => m[1]).filter((w) => w.length >= 2)
-    const keywords = [...new Set(tagWords)].slice(0, 6)
-    const draft: KnowledgeDraft = { title, summary, points, keywords, category: '' }
+    const keywords = [...new Set(tagWords)].slice(0, lv.keywordMax)
+    const draft: KnowledgeDraft = {
+      title,
+      summary,
+      points,
+      keywords,
+      category: '',
+      analysis: lv.hasAnalysis
+        ? `## 核心分析\n${sentences.slice(0, 2).join('').slice(0, 120)}（模拟：深入分析将围绕素材的因果关系、关键机制与内在逻辑展开结构化剖析。）`
+        : undefined,
+      expand: lv.hasExpand
+        ? `## 应用与延伸\n围绕该主题补充相关概念、实际应用场景与延伸阅读方向。（模拟：专家级拓展。）`
+        : undefined,
+    }
     recordTokens(raw, JSON.stringify(draft))
     return draft
   }

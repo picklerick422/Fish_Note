@@ -72,7 +72,7 @@ function ReportCard({
           <MoreHorizontal size={16} />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-44 rounded-md border-line bg-surface shadow-pop" onClick={(e) => e.stopPropagation()}>
+      <DropdownMenuContent align="end" className="w-44 rounded-md bg-surface shadow-pop" onClick={(e) => e.stopPropagation()}>
         <DropdownMenuItem className="gap-2 text-body" onClick={onOpen}>
           <Sparkles size={14} className="text-ai-500" />
           阅读报告
@@ -99,7 +99,7 @@ function ReportCard({
   )
 
   const contextMenuContent = (
-    <ContextMenuContent className="w-44 rounded-md border-line bg-surface shadow-pop" onClick={(e) => e.stopPropagation()}>
+    <ContextMenuContent className="w-44 rounded-md bg-surface shadow-pop" onClick={(e) => e.stopPropagation()}>
       <ContextMenuItem className="gap-2 text-body" onClick={onOpen}>
         <Sparkles size={14} className="text-ai-500" />
         阅读报告

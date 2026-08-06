@@ -11,6 +11,8 @@ import {
   X,
 } from 'lucide-react'
 import { useImportStore, type ImportJob, type ImportRow } from '@/store/useImportStore'
+import type { KnowledgeLevel } from '@/types'
+import { KNOWLEDGE_LEVELS, DEFAULT_KNOWLEDGE_LEVEL } from '@/types'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -45,6 +47,8 @@ export default function ImportModal({ categories }: ImportModalProps) {
   const toggleRow = useImportStore((s) => s.toggleRow)
   const toggleAll = useImportStore((s) => s.toggleAll)
   const [dragOver, setDragOver] = useState(false)
+  // 提炼级别：整批共享，导入开始前可选，任务开始后锁定
+  const [level, setLevel] = useState<KnowledgeLevel>(DEFAULT_KNOWLEDGE_LEVEL)
 
   const running = job?.phase === 'reading' || job?.phase === 'extracting'
   const includedCount = job ? job.rows.filter((r) => r.included && r.ok).length : 0
@@ -53,7 +57,7 @@ export default function ImportModal({ categories }: ImportModalProps) {
     e.preventDefault()
     setDragOver(false)
     const files = Array.from(e.dataTransfer.files ?? [])
-    if (files.length > 0) void startImportFromFiles(files)
+    if (files.length > 0) void startImportFromFiles(files, level)
   }
 
   return (
@@ -75,6 +79,28 @@ export default function ImportModal({ categories }: ImportModalProps) {
           </DialogDescription>
         </DialogHeader>
 
+        {/* 提炼级别：整批共享；导入开始后锁定（避免并发提炼中途换级别造成不一致） */}
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="shrink-0 text-sm text-ink-500">提炼深度</span>
+          <div className="flex rounded-md bg-subtle p-0.5">
+            {KNOWLEDGE_LEVELS.map((l) => (
+              <button
+                key={l.value}
+                type="button"
+                disabled={!!job}
+                onClick={() => setLevel(l.value)}
+                className={cn(
+                  'h-6 rounded-sm px-2 text-xs font-medium transition-colors',
+                  level === l.value ? 'bg-ai-500 text-white shadow-card' : 'text-ink-500 hover:text-ink-900',
+                )}
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
+          {job && <span className="shrink-0 text-xs text-ink-400">（导入中已锁定）</span>}
+        </div>
+
         {/* ── 选择来源（无任务时） ── */}
         {!job && (
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto py-2">
@@ -92,7 +118,7 @@ export default function ImportModal({ categories }: ImportModalProps) {
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
-                  onClick={() => void startImport('folder')}
+                  onClick={() => void startImport('folder', level)}
                   className="inline-flex h-8 items-center gap-1.5 rounded-sm bg-ai-500 px-3 text-sm font-medium text-white shadow-card transition-colors hover:bg-ai-600"
                 >
                   <FolderInput size={14} />
@@ -100,7 +126,7 @@ export default function ImportModal({ categories }: ImportModalProps) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void startImport('files')}
+                  onClick={() => void startImport('files', level)}
                   className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-line-strong bg-surface px-3 text-sm font-medium text-ink-600 transition-colors hover:border-ai-400 hover:bg-ai-50 hover:text-ai-600"
                 >
                   <Files size={14} />

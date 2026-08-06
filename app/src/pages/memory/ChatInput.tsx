@@ -115,7 +115,7 @@ export default function ChatInput({
                   <ChevronDown size={11} />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-40 rounded-lg border-line bg-surface shadow-pop">
+              <DropdownMenuContent align="start" className="w-40 rounded-lg bg-surface shadow-pop">
                 <DropdownMenuRadioGroup value={scope} onValueChange={(v) => onScopeChange(v as MemoryScope)}>
                   {SCOPE_OPTIONS.map((o) => (
                     <DropdownMenuRadioItem key={o.value} value={o.value} className="text-body">

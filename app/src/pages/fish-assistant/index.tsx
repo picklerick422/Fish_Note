@@ -21,6 +21,7 @@ import EmptyWelcome from '@/pages/memory/EmptyWelcome'
 import SourceDrawer from '@/pages/memory/SourceDrawer'
 import { filterSourcesByScope, noteInScope, type MemoryScope } from '@/pages/memory/scope'
 import { getAIProvider, isAbortError } from '@/ai'
+import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import AutoLink from '@/components/shared/AutoLink'
 import { notify } from '@/lib/toast'
 import { useChatStore } from '@/store/useChatStore'
@@ -28,7 +29,7 @@ import { useNotesStore } from '@/store/useNotesStore'
 import { useNoteCounts } from '@/store/useStatsStore'
 import { useAIReady } from '@/store/useSettingsStore'
 import { useIELTSStore } from '@/store/useIELTSStore'
-import type { ChatMessage } from '@/types'
+import type { ChatMessage, KnowledgeLevel } from '@/types'
 import IELTSWelcome from './IELTSWelcome'
 import FeatureShell from './FeatureShell'
 import WritingTab from './WritingTab'
@@ -140,6 +141,7 @@ export default function FishAssistant() {
   const notes = useNotesStore((s) => s.notes)
   const counts = useNoteCounts()
   const aiReady = useAIReady()
+  const { record } = useRecordInteraction()
 
   const [scope, setScope] = useState<MemoryScope>('all')
   const [input, setInput] = useState('')
@@ -289,12 +291,17 @@ export default function FishAssistant() {
       const controller = new AbortController()
       abortRef.current = controller
       try {
-        const res = await getAIProvider().ask(question, {
-          signal: controller.signal,
-          scope,
-          onToken: (_, full) => useChatStore.getState().updateMessage(aiId, { content: full }),
-          onThinking: (steps) => useChatStore.getState().updateMessage(aiId, { thinkingSteps: steps }),
-        })
+        const res = await record(
+          'memory_chat',
+          question,
+          getAIProvider().ask(question, {
+            signal: controller.signal,
+            scope,
+            onToken: (_, full) => useChatStore.getState().updateMessage(aiId, { content: full }),
+            onThinking: (steps) => useChatStore.getState().updateMessage(aiId, { thinkingSteps: steps }),
+          }),
+          { scope },
+        )
         const sources = filterSourcesByScope(res.sources, scope, (id) => useNotesStore.getState().getById(id))
         useChatStore.getState().updateMessageNow(aiId, { content: res.answer, sources, thinkingSteps: res.thinkingSteps })
       } catch (err) {
@@ -319,7 +326,7 @@ export default function FishAssistant() {
         abortRef.current = null
       }
     },
-    [scope, setPending],
+    [scope, setPending, record],
   )
 
   const send = useCallback(
@@ -402,7 +409,7 @@ export default function FishAssistant() {
 
   /* ── 收藏 AI 答案为知识卡片 ── */
   const handleSaveToKnowledgeConfirm = useCallback(
-    (title: string, category: string, tags: string[], contentMarkdown: string) => {
+    (title: string, category: string, tags: string[], contentMarkdown: string, level: KnowledgeLevel) => {
       if (!savingMsg) return
       useNotesStore.getState().addNote({
         title,
@@ -410,7 +417,13 @@ export default function FishAssistant() {
         kind: 'knowledge',
         category: category || undefined,
         tags,
-        source: { type: 'chat', refId: savingMsg.id },
+        source: {
+          type: 'chat',
+          refId: savingMsg.id,
+          aiLevel: level,
+          // 保存提炼源文本（前 4000 字），供后续「重新提炼」复用
+          draftRaw: savingMsg.content.slice(0, 4000),
+        },
       })
       setSavingMsg(null)
       notify.success('已收藏为知识卡片，可在「知识库」查看')
@@ -530,7 +543,7 @@ export default function FishAssistant() {
 
       {/* 清空对话二次确认 */}
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <AlertDialogContent className="rounded-xl border-line bg-surface">
+        <AlertDialogContent className="rounded-xl bg-surface">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-ink-900">清空当前对话？</AlertDialogTitle>
             <AlertDialogDescription>将删除本次对话的全部消息，该操作不可撤销。</AlertDialogDescription>

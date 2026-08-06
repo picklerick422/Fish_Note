@@ -7,6 +7,8 @@ import {
   FileJson,
   FilePlus2,
   FileText,
+  FolderOpen,
+  LayoutGrid,
   MessagesSquare,
   MoreHorizontal,
   NotebookPen,
@@ -15,6 +17,7 @@ import {
   PinOff,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react'
@@ -23,6 +26,7 @@ import { cn } from '@/lib/utils'
 import { relTime } from '@/lib/date'
 import EmptyState from '@/components/shared/EmptyState'
 import Kbd from '@/components/shared/Kbd'
+import { useUIStore } from '@/store/useUIStore'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -64,10 +68,10 @@ interface CardListProps {
   onDelete: (id: string) => void
   /** 空态「新建知识卡」入口 */
   onNew: () => void
+  /** 重新提炼（换提炼级别重跑 AI，覆盖卡片内容） */
+  onReextract: (id: string) => void
   /** 新建卡片高亮闪烁 */
   flashId?: string
-  /** 文件管理器样式（导入文件夹分类下显示文件名/格式/大小，而非标题/摘要） */
-  variant?: 'card' | 'file'
   /**
    * 视图标识：分类切换（全部/未分类/分类/文件夹）时整体交叉淡入淡出；
    * 只含分类维度，不含搜索词（搜索过滤仍走行级动画，避免整块闪烁）。
@@ -104,11 +108,13 @@ function DropdownMenuItems({
   onTogglePin,
   onEdit,
   onDelete,
+  onReextract,
 }: {
   card: Note
   onTogglePin: () => void
   onEdit: () => void
   onDelete: () => void
+  onReextract: () => void
 }) {
   return (
     <>
@@ -119,6 +125,10 @@ function DropdownMenuItems({
       <DropdownMenuItem onClick={onEdit} className="gap-2 text-body">
         <Pencil size={14} />
         编辑
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={onReextract} className="gap-2 text-body text-ai-600">
+        <Sparkles size={14} />
+        重新提炼
       </DropdownMenuItem>
       <DropdownMenuItem onClick={onDelete} className="gap-2 text-body text-red focus:text-red">
         <Trash2 size={14} />
@@ -133,11 +143,13 @@ function ContextMenuItems({
   onTogglePin,
   onEdit,
   onDelete,
+  onReextract,
 }: {
   card: Note
   onTogglePin: () => void
   onEdit: () => void
   onDelete: () => void
+  onReextract: () => void
 }) {
   return (
     <>
@@ -148,6 +160,10 @@ function ContextMenuItems({
       <ContextMenuItem onClick={onEdit} className="gap-2 text-body">
         <Pencil size={14} />
         编辑
+      </ContextMenuItem>
+      <ContextMenuItem onClick={onReextract} className="gap-2 text-body text-ai-600">
+        <Sparkles size={14} />
+        重新提炼
       </ContextMenuItem>
       <ContextMenuSeparator />
       <ContextMenuItem variant="destructive" onClick={onDelete} className="gap-2 text-body">
@@ -170,12 +186,13 @@ interface RowProps {
   onTogglePin: () => void
   onEdit: () => void
   onDelete: () => void
+  onReextract: () => void
 }
 
 /** 切换分类后逐条入场（60ms stagger）；删除单卡时高度收起退出 */
 const ROW_TRANSITION = { duration: 0.28, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] }
 
-function CardRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit, onDelete }: RowProps) {
+function CardRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit, onDelete, onReextract }: RowProps) {
   const excerpt = card.contentMarkdown
     .replace(/[#>*`\-\n]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -234,7 +251,7 @@ function CardRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-36 rounded-md" onClick={(e) => e.stopPropagation()}>
-                <DropdownMenuItems card={card} onTogglePin={onTogglePin} onEdit={onEdit} onDelete={onDelete} />
+                <DropdownMenuItems card={card} onTogglePin={onTogglePin} onEdit={onEdit} onDelete={onDelete} onReextract={onReextract} />
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -266,7 +283,7 @@ function CardRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit
         </motion.div>
       </ContextMenuTrigger>
       <ContextMenuContent className="w-36 rounded-md" onClick={(e) => e.stopPropagation()}>
-        <ContextMenuItems card={card} onTogglePin={onTogglePin} onEdit={onEdit} onDelete={onDelete} />
+        <ContextMenuItems card={card} onTogglePin={onTogglePin} onEdit={onEdit} onDelete={onDelete} onReextract={onReextract} />
       </ContextMenuContent>
     </ContextMenu>
   )
@@ -276,7 +293,7 @@ const CardRowMemo = memo(CardRow)
 
 /* ================= 文件管理样式行（文件夹分类） ================= */
 
-function FileRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit, onDelete }: RowProps) {
+function FileRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit, onDelete, onReextract }: RowProps) {
   const fileName = card.source?.fileName ?? card.title
   const meta = fileMetaOf(fileName)
 
@@ -340,13 +357,13 @@ function FileRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-36 rounded-md" onClick={(e) => e.stopPropagation()}>
-              <DropdownMenuItems card={card} onTogglePin={onTogglePin} onEdit={onEdit} onDelete={onDelete} />
+              <DropdownMenuItems card={card} onTogglePin={onTogglePin} onEdit={onEdit} onDelete={onDelete} onReextract={onReextract} />
             </DropdownMenuContent>
           </DropdownMenu>
         </motion.div>
       </ContextMenuTrigger>
       <ContextMenuContent className="w-36 rounded-md" onClick={(e) => e.stopPropagation()}>
-        <ContextMenuItems card={card} onTogglePin={onTogglePin} onEdit={onEdit} onDelete={onDelete} />
+        <ContextMenuItems card={card} onTogglePin={onTogglePin} onEdit={onEdit} onDelete={onDelete} onReextract={onReextract} />
       </ContextMenuContent>
     </ContextMenu>
   )
@@ -356,7 +373,7 @@ const FileRowMemo = memo(FileRow)
 
 /* ================= 列表主体 ================= */
 
-/** 知识库中间列：搜索 + 排序 + 卡片/文件列表（分类筛选后按 variant 渲染样式） */
+/** 知识库中间列：搜索 + 卡片/文件模式切换 + 排序 + 列表（按全局 mode 渲染卡片或文件行样式） */
 export default function CardList({
   cards,
   selectedId,
@@ -367,11 +384,14 @@ export default function CardList({
   onEdit,
   onDelete,
   onNew,
+  onReextract,
   flashId,
-  variant = 'card',
   viewKey = 'all',
 }: CardListProps) {
   const [sortBy, setSortBy] = useState<SortBy>('new')
+  // 卡片/文件显示模式：手动切换、全局持久化（不再按选中分类自动推断）
+  const mode = useUIStore((s) => s.knowledgeCardMode)
+  const setMode = useUIStore((s) => s.setKnowledgeCardMode)
 
   const sorted = useMemo(() => {
     const list = [...cards]
@@ -394,7 +414,7 @@ export default function CardList({
           <input
             value={query}
             onChange={(e) => onQueryChange(e.target.value)}
-            placeholder={variant === 'file' ? '搜索文件名…' : '搜索知识卡片…'}
+            placeholder={mode === 'file' ? '搜索文件名…' : '搜索知识卡片…'}
             className="min-w-0 flex-1 bg-transparent text-body text-ink-900 outline-none placeholder:text-ink-400"
           />
           {query && (
@@ -405,10 +425,39 @@ export default function CardList({
         </div>
       </div>
 
-      {/* 计数 + 排序 */}
+      {/* 计数 + 显示模式切换 + 排序 */}
       <div className="flex items-center justify-between px-3 pb-1.5">
-        <span className="text-sm text-ink-400">{cards.length} 个{variant === 'file' ? '文件' : '卡片'}</span>
+        <span className="text-sm text-ink-400">{cards.length} 个{mode === 'file' ? '文件' : '卡片'}</span>
         <div className="flex items-center gap-1">
+          {/* 卡片 / 文件显示模式（手动切换，全局持久化） */}
+          <div className="mr-0.5 flex rounded-md bg-subtle p-0.5">
+            <button
+              type="button"
+              onClick={() => setMode('card')}
+              aria-pressed={mode === 'card'}
+              title="卡片模式"
+              className={cn(
+                'flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs font-medium transition-colors',
+                mode === 'card' ? 'bg-ai-500 text-white shadow-card' : 'text-ink-500 hover:text-ink-900',
+              )}
+            >
+              <LayoutGrid size={12} />
+              卡片
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('file')}
+              aria-pressed={mode === 'file'}
+              title="文件模式"
+              className={cn(
+                'flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs font-medium transition-colors',
+                mode === 'file' ? 'bg-ai-500 text-white shadow-card' : 'text-ink-500 hover:text-ink-900',
+              )}
+            >
+              <FolderOpen size={12} />
+              文件
+            </button>
+          </div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
@@ -445,7 +494,7 @@ export default function CardList({
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
-            key={viewKey}
+            key={`${viewKey}|${mode}`}
             initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
@@ -454,7 +503,7 @@ export default function CardList({
           >
             <AnimatePresence initial={false}>
               {sorted.map((card, i) =>
-                variant === 'file' ? (
+                mode === 'file' ? (
                   <FileRowMemo
                     key={card.id}
                     card={card}
@@ -465,6 +514,7 @@ export default function CardList({
                     onTogglePin={() => onTogglePin(card.id)}
                     onEdit={() => onEdit(card.id)}
                     onDelete={() => onDelete(card.id)}
+                    onReextract={() => onReextract(card.id)}
                   />
                 ) : (
                   <CardRowMemo
@@ -477,6 +527,7 @@ export default function CardList({
                     onTogglePin={() => onTogglePin(card.id)}
                     onEdit={() => onEdit(card.id)}
                     onDelete={() => onDelete(card.id)}
+                    onReextract={() => onReextract(card.id)}
                   />
                 ),
               )}

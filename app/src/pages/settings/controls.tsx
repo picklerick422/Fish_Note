@@ -140,7 +140,7 @@ export function SgSelect<T extends string>({
       >
         <SelectValue />
       </SelectTrigger>
-      <SelectContent className="z-50 min-w-[120px] rounded-md border-line bg-surface text-body shadow-pop">
+      <SelectContent className="z-50 min-w-[120px] rounded-md bg-surface text-body shadow-pop">
         {options.map((o) => (
           <SelectItem key={o.value} value={o.value} className="cursor-pointer">
             {o.label}

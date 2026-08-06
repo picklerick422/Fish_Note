@@ -274,6 +274,49 @@ export default function CategoryTree({
         <GroupTitle>快速入口</GroupTitle>
         <Row icon={LibraryBig} active={selected.type === 'all'} label="全部" count={total} onClick={() => onSelect({ type: 'all' })} />
         <Row icon={Inbox} active={selected.type === 'uncat'} label="未分类" count={uncatCount} onClick={() => onSelect({ type: 'uncat' })} />
+
+        {/* ── 导入文件夹分组（仅文件夹导入的卡片存在时显示） ── */}
+        {folders.length > 0 && (
+          <>
+            <GroupTitle>导入文件夹</GroupTitle>
+            {folders.map((f) =>
+              renamingFolder === f.key ? (
+                <div key={f.key} className="flex h-9 items-center gap-1.5 px-1">
+                  <input
+                    autoFocus
+                    value={renameFolderValue}
+                    onChange={(e) => setRenameFolderValue(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') commitRenameFolder()
+                      if (e.key === 'Escape') setRenamingFolder(null)
+                    }}
+                    placeholder="文件夹名称"
+                    className="h-6 min-w-0 flex-1 rounded-sm border border-line-strong bg-surface px-1.5 text-body outline-none focus:border-ai-500"
+                  />
+                  <button type="button" onClick={commitRenameFolder} className="text-ink-400 hover:text-ai-500" aria-label="确认重命名">
+                    <Check size={14} />
+                  </button>
+                  <button type="button" onClick={() => setRenamingFolder(null)} className="text-ink-400 hover:text-ink-700" aria-label="取消">
+                    <X size={14} />
+                  </button>
+                </div>
+              ) : (
+                <FolderRow
+                  key={f.key}
+                  folder={f}
+                  active={selected.type === 'folder' && selected.key === f.key}
+                  onSelect={() => onSelect({ type: 'folder', key: f.key })}
+                  onRename={() => {
+                    setRenamingFolder(f.key)
+                    setRenameFolderValue(f.folderName)
+                  }}
+                  onDelete={() => setDeletingFolder(f)}
+                />
+              ),
+            )}
+          </>
+        )}
+
         <GroupTitle>分类</GroupTitle>
 
         {categories.map((c) =>
@@ -387,48 +430,6 @@ export default function CategoryTree({
             <FolderPlus size={14} />
             新建分类
           </button>
-        )}
-
-        {/* ── 导入文件夹分组（仅文件夹导入的卡片存在时显示） ── */}
-        {folders.length > 0 && (
-          <>
-            <GroupTitle>导入文件夹</GroupTitle>
-            {folders.map((f) =>
-              renamingFolder === f.key ? (
-                <div key={f.key} className="flex h-9 items-center gap-1.5 px-1">
-                  <input
-                    autoFocus
-                    value={renameFolderValue}
-                    onChange={(e) => setRenameFolderValue(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') commitRenameFolder()
-                      if (e.key === 'Escape') setRenamingFolder(null)
-                    }}
-                    placeholder="文件夹名称"
-                    className="h-6 min-w-0 flex-1 rounded-sm border border-line-strong bg-surface px-1.5 text-body outline-none focus:border-ai-500"
-                  />
-                  <button type="button" onClick={commitRenameFolder} className="text-ink-400 hover:text-ai-500" aria-label="确认重命名">
-                    <Check size={14} />
-                  </button>
-                  <button type="button" onClick={() => setRenamingFolder(null)} className="text-ink-400 hover:text-ink-700" aria-label="取消">
-                    <X size={14} />
-                  </button>
-                </div>
-              ) : (
-                <FolderRow
-                  key={f.key}
-                  folder={f}
-                  active={selected.type === 'folder' && selected.key === f.key}
-                  onSelect={() => onSelect({ type: 'folder', key: f.key })}
-                  onRename={() => {
-                    setRenamingFolder(f.key)
-                    setRenameFolderValue(f.folderName)
-                  }}
-                  onDelete={() => setDeletingFolder(f)}
-                />
-              ),
-            )}
-          </>
         )}
       </div>
 

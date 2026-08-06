@@ -353,7 +353,7 @@ export default function AISection() {
                           <SelectTrigger className="h-[38px] w-full rounded-sm border-line-strong bg-surface text-body text-ink-700 font-mono">
                             <SelectValue />
                           </SelectTrigger>
-                          <SelectContent className="z-50 max-h-[280px] min-w-[200px] rounded-md border-line bg-surface text-body shadow-pop">
+                          <SelectContent className="z-50 max-h-[280px] min-w-[200px] rounded-md bg-surface text-body shadow-pop">
                             {models.map((m) => (
                               <SelectItem key={m} value={m} className="font-mono cursor-pointer">
                                 {m}

@@ -10,6 +10,9 @@
 import { create } from 'zustand'
 import { getAIProvider, isAIReady } from '@/ai'
 import { notify } from '@/lib/toast'
+import { useInteractionHistoryStore } from '@/store/useInteractionHistoryStore'
+import type { KnowledgeLevel } from '@/types'
+import { DEFAULT_KNOWLEDGE_LEVEL } from '@/types'
 import {
   parseFilesFromFileList,
   readFilesForImport,
@@ -47,6 +50,10 @@ export interface ImportRow {
   tags: string[]
   summary: string
   points: string[]
+  /** 深入级别以上：深入分析（Markdown，进入卡片正文） */
+  analysis?: string
+  /** 专家级别：拓展延伸（Markdown，进入卡片正文） */
+  expand?: string
   status: 'reading' | 'extracting' | 'done' | 'failed'
 }
 
@@ -64,6 +71,8 @@ export interface ImportJob {
   minimized: boolean
   /** 本次导入的文件夹元信息（文件夹导入时才有；用于生成「导入文件夹」分类与卡片去重） */
   folderMeta?: ImportFolderMeta
+  /** 本次导入的提炼级别（导入弹窗开始前选定，作用于整批；默认 standard） */
+  level: KnowledgeLevel
 }
 
 interface ImportStoreState {
@@ -72,9 +81,9 @@ interface ImportStoreState {
   openModal: () => void
   closeModal: () => void
   /** 从系统选择文件夹/文件开始导入 */
-  startImport: (source: ImportSource) => Promise<void>
+  startImport: (source: ImportSource, level?: KnowledgeLevel) => Promise<void>
   /** 拖拽上传：文件已就绪，直接解析 + 提炼 */
-  startImportFromFiles: (files: File[]) => Promise<void>
+  startImportFromFiles: (files: File[], level?: KnowledgeLevel) => Promise<void>
   /** 中止任务并丢弃 */
   cancelImport: () => void
   /** 后台进行：关弹窗，进程继续 */
@@ -119,11 +128,19 @@ function baseName(name: string): string {
   return noExt.slice(0, 30) || name
 }
 
-/** 提炼内容 → 卡片正文（摘要 + 要点 + 关键词，原文不落库，符合「只存 AI 提炼」） */
-function buildImportContent(summary: string, points: string[], keywords: string[]): string {
+/** 提炼内容 → 卡片正文（摘要 + 要点 +（深入起）深入分析 +（专家）拓展延伸 + 关键词，原文不落库，符合「只存 AI 提炼」） */
+function buildImportContent(
+  summary: string,
+  points: string[],
+  keywords: string[],
+  analysis?: string,
+  expand?: string,
+): string {
   const parts: string[] = []
   if (summary.trim()) parts.push(`> ${summary.trim()}`)
   if (points.length > 0) parts.push(`## 要点\n${points.map((p) => `- ${p}`).join('\n')}`)
+  if (analysis?.trim()) parts.push(`## 深入分析\n${analysis.trim()}`)
+  if (expand?.trim()) parts.push(`## 拓展延伸\n${expand.trim()}`)
   if (keywords.length > 0) parts.push(`## 关键词\n${keywords.map((k) => `#${k}`).join(' ')}`)
   return parts.join('\n\n')
 }
@@ -161,6 +178,7 @@ async function runExtraction(req: number): Promise<void> {
               const draft = await provider.extractKnowledge({
                 raw: row.text.slice(0, 4000),
                 sourceHint: `来源：文件导入（${row.fileName}）`,
+                level: get().job?.level ?? DEFAULT_KNOWLEDGE_LEVEL,
               })
               setRow(i, {
                 title: draft.title || row.title,
@@ -168,6 +186,8 @@ async function runExtraction(req: number): Promise<void> {
                 tags: draft.keywords,
                 summary: draft.summary,
                 points: draft.points,
+                analysis: draft.analysis,
+                expand: draft.expand,
                 status: 'done',
               })
             } else {
@@ -199,6 +219,18 @@ async function runExtraction(req: number): Promise<void> {
   if (!j) return
   set({ job: { ...j, phase: 'ready' } })
   notify.success(`已提炼 ${j.rows.length} 个文件，可编辑后导入`)
+  // 批量导入只记 1 条汇总（避免一次导入几十个文件刷屏）；无成功提炼则不记
+  const finalRows = get().job?.rows ?? []
+  const successRows = finalRows.filter((r) => r.status === 'done' && r.ok && r.title.trim())
+  if (successRows.length > 0) {
+    const list = successRows.slice(0, 20).map((r) => `- ${r.title}`).join('\n')
+    useInteractionHistoryStore.getState().addRecord({
+      category: 'knowledge',
+      input: `导入 ${j.rows.length} 个文件提炼`,
+      output: successRows.length > 20 ? `${list}\n…（共 ${successRows.length} 条）` : list,
+      metadata: { total: j.rows.length, success: successRows.length, failCount: j.failCount, source: 'import', level: j.level },
+    })
+  }
 }
 
 export const useImportStore = create<ImportStoreState>((set, get) => ({
@@ -221,12 +253,12 @@ export const useImportStore = create<ImportStoreState>((set, get) => ({
     set({ modalOpen: false })
   },
 
-  startImport: async (source) => {
+  startImport: async (source, level) => {
     const cur = get().job
     if (cur && (cur.phase === 'reading' || cur.phase === 'extracting')) return
     const req = ++reqSeq
     set({
-      job: { phase: 'reading', total: 0, rows: [], doneCount: 0, failCount: 0, minimized: false },
+      job: { phase: 'reading', total: 0, rows: [], doneCount: 0, failCount: 0, minimized: false, level: level ?? DEFAULT_KNOWLEDGE_LEVEL },
       modalOpen: true,
     })
     try {
@@ -258,12 +290,12 @@ export const useImportStore = create<ImportStoreState>((set, get) => ({
     }
   },
 
-  startImportFromFiles: async (files) => {
+  startImportFromFiles: async (files, level) => {
     const cur = get().job
     if (cur && (cur.phase === 'reading' || cur.phase === 'extracting')) return
     const req = ++reqSeq
     set({
-      job: { phase: 'reading', total: files.length, rows: [], doneCount: 0, failCount: 0, minimized: false },
+      job: { phase: 'reading', total: files.length, rows: [], doneCount: 0, failCount: 0, minimized: false, level: level ?? DEFAULT_KNOWLEDGE_LEVEL },
       modalOpen: true,
     })
     try {
@@ -348,7 +380,7 @@ export const useImportStore = create<ImportStoreState>((set, get) => ({
     for (const r of imported) {
       useNotesStore.getState().addNote({
         title: r.title.trim() || baseName(r.fileName),
-        contentMarkdown: buildImportContent(r.summary, r.points, r.tags),
+        contentMarkdown: buildImportContent(r.summary, r.points, r.tags, r.analysis, r.expand),
         kind: 'knowledge',
         category: r.category.trim() || undefined,
         tags: r.tags,
@@ -362,6 +394,9 @@ export const useImportStore = create<ImportStoreState>((set, get) => ({
           folderName,
           folderUri: folderName ? j.folderMeta?.folderUri : undefined,
           folderImportedAt: folderName ? importedAt : undefined,
+          aiLevel: j.level,
+          // 保存提炼源文本（前 4000 字），供后续「重新提炼」复用
+          draftRaw: r.text.slice(0, 4000),
         },
       })
     }

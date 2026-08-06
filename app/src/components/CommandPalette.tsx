@@ -135,7 +135,7 @@ function PalettePanel() {
         aria-modal="true"
         aria-label="命令面板"
         onKeyDown={onKeyDown}
-        className="w-[560px] max-w-[92vw] overflow-hidden rounded-lg border border-line bg-surface shadow-pop"
+        className="w-[560px] max-w-[92vw] overflow-hidden rounded-lg bg-surface shadow-pop"
         initial={{ scale: 0.96, y: 8, opacity: 0 }}
         animate={{ scale: 1, y: 0, opacity: 1 }}
         exit={{ scale: 0.97, y: 6, opacity: 0 }}

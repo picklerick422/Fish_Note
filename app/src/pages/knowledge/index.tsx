@@ -8,11 +8,13 @@ import RollingNumber from '@/components/shared/RollingNumber'
 import { useNotesStore } from '@/store/useNotesStore'
 import { useImportStore } from '@/store/useImportStore'
 import { notify } from '@/lib/toast'
+import type { Note, KnowledgeLevel } from '@/types'
 import CategoryTree, { type CategorySel, type FolderGroupEntry } from './CategoryTree'
 import CardList from './CardList'
 import CardDetail, { CardDetailEmpty } from './CardDetail'
 import CardEditor, { type CardEditorSave } from './CardEditor'
 import ImportModal from './ImportModal'
+import ConfirmCardDialog from './ConfirmCardDialog'
 
 const colIn = (i: number) => ({
   initial: { x: -16, opacity: 0 },
@@ -90,6 +92,7 @@ export default function KnowledgePage() {
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | undefined>()
   const [editing, setEditing] = useState(false)
+  const [reextractCard, setReextractCard] = useState<Note | undefined>() // 重新提炼目标卡片
   const openImport = useImportStore((s) => s.openModal)
   const [listOpen, setListOpen] = useState(false) // 移动端（<lg）列表抽屉
   const [flashId, setFlashId] = useState<string | undefined>() // 新建卡片高亮闪烁
@@ -159,6 +162,28 @@ export default function KnowledgePage() {
       notify.success('已移入回收站')
     },
     [deleteNote, selectedId],
+  )
+
+  // 重新提炼确认：以新级别重跑 AI，覆盖卡片内容与级别（提炼源文本沿用卡片已存的 draftRaw）
+  const handleReextractConfirm = useCallback(
+    (title: string, category: string, tags: string[], contentMarkdown: string, level: KnowledgeLevel) => {
+      if (!reextractCard) return
+      const raw = reextractCard.source?.draftRaw ?? reextractCard.contentMarkdown
+      const nextSource: Note['source'] = reextractCard.source
+        ? { ...reextractCard.source, aiLevel: level, draftRaw: raw.slice(0, 4000) }
+        : { type: 'manual', aiLevel: level, draftRaw: raw.slice(0, 4000) }
+      updateNote(reextractCard.id, {
+        title,
+        contentMarkdown,
+        category: category || undefined,
+        tags,
+        aiGenerated: true,
+        source: nextSource,
+      })
+      setReextractCard(undefined)
+      notify.success('知识卡片已重新提炼')
+    },
+    [reextractCard, updateNote],
   )
 
   // 分类管理：改名 / 删除（卡片归未分类）
@@ -342,8 +367,8 @@ export default function KnowledgePage() {
             onEdit={(id) => { setSelectedId(id); setEditing(true) }}
             onDelete={removeCard}
             onNew={createCard}
+            onReextract={(id) => setReextractCard(knowledgeNotes.find((n) => n.id === id))}
             flashId={flashId}
-            variant={categorySel.type === 'folder' ? 'file' : 'card'}
             viewKey={categorySel.type === 'cat' ? `cat:${categorySel.name}` : categorySel.type === 'folder' ? `folder:${categorySel.key}` : categorySel.type}
           />
         </motion.div>
@@ -373,6 +398,7 @@ export default function KnowledgePage() {
                   onEdit={() => setEditing(true)}
                   onDelete={removeCard}
                   onTogglePin={togglePin}
+                  onReextract={() => setReextractCard(selected)}
                 />
               ) : (
                 <CardDetailEmpty />
@@ -439,8 +465,8 @@ export default function KnowledgePage() {
                   onEdit={(id) => { setSelectedId(id); setEditing(true); setListOpen(false) }}
                   onDelete={removeCard}
                   onNew={() => { createCard(); setListOpen(false) }}
+                  onReextract={(id) => setReextractCard(knowledgeNotes.find((n) => n.id === id))}
                   flashId={flashId}
-                  variant={categorySel.type === 'folder' ? 'file' : 'card'}
                   viewKey={categorySel.type === 'cat' ? `cat:${categorySel.name}` : categorySel.type === 'folder' ? `folder:${categorySel.key}` : categorySel.type}
                 />
               </div>
@@ -451,6 +477,18 @@ export default function KnowledgePage() {
 
       {/* 本地文件/文件夹批量导入（任务与弹窗状态由全局 useImportStore 驱动，支持后台导入） */}
       <ImportModal categories={categories.list.map((c) => c.name)} />
+
+      {/* 重新提炼确认面板（复用沉淀面板；raw 取卡片已存的提炼源文本，默认当前级别） */}
+      <ConfirmCardDialog
+        open={reextractCard !== undefined}
+        onOpenChange={(o) => !o && setReextractCard(undefined)}
+        raw={reextractCard?.source?.draftRaw ?? reextractCard?.contentMarkdown ?? ''}
+        rawTitle={reextractCard?.title ?? ''}
+        source={reextractCard?.source ?? { type: 'manual' }}
+        categories={categories.list.map((c) => c.name)}
+        defaultLevel={reextractCard?.source?.aiLevel}
+        onConfirm={handleReextractConfirm}
+      />
     </div>
   )
 }

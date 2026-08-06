@@ -8,7 +8,7 @@ import type {
   CorrectWritingInput, CorrectWritingResult,
   GenerateVocabInput, VocabItem,
   GenerateStudyPlanInput, StudyPlanGroup,
-  KnowledgeDraft,
+  KnowledgeDraft, KnowledgeLevel,
   WritingTopic, GenerateWritingTopicInput, GenerateModelAnswerInput,
 } from '@/types'
 import type { MemoryScope } from '@/pages/memory/scope'
@@ -62,6 +62,8 @@ export interface ExtractKnowledgeInput {
   raw: string
   /** 来源提示（如来源类型、文件名），帮助 AI 生成更贴切的提炼 */
   sourceHint?: string
+  /** 提炼级别（默认 standard）：精简 / 标准 / 深入 / 专家，决定产出深度 */
+  level?: KnowledgeLevel
 }
 
 /** 今日计划单条 AI 完善输入（多轮对话） */

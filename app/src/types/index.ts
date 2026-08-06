@@ -65,19 +65,51 @@ export interface KnowledgeSource {
   folderName?: string
   /** 文件夹导入时间（ISO；同批次共享，用于「xx 导入」副行） */
   folderImportedAt?: string
+  /** AI 提炼级别（沉淀/导入/重新提炼时记录，用于展示与再次提炼） */
+  aiLevel?: KnowledgeLevel
+  /** 提炼源文本（原始素材前 4000 字；重新提炼时复用，不随卡片正文变化） */
+  draftRaw?: string
 }
+
+/** 知识卡片提炼级别：精简 → 标准 → 深入 → 专家（由简入深） */
+export type KnowledgeLevel = 'concise' | 'standard' | 'deep' | 'expert'
+
+/** 提炼级别配置：各级别产出规模（摘要字数上限 / 要点条数 / 关键词个数）与是否生成「深入分析」「拓展延伸」 */
+export const KNOWLEDGE_LEVELS: Array<{
+  value: KnowledgeLevel
+  label: string
+  summaryMax: number
+  pointsMin: number
+  pointsMax: number
+  keywordMin: number
+  keywordMax: number
+  hasAnalysis: boolean
+  hasExpand: boolean
+}> = [
+  { value: 'concise', label: '精简', summaryMax: 50, pointsMin: 1, pointsMax: 3, keywordMin: 2, keywordMax: 5, hasAnalysis: false, hasExpand: false },
+  { value: 'standard', label: '标准', summaryMax: 100, pointsMin: 2, pointsMax: 4, keywordMin: 3, keywordMax: 6, hasAnalysis: false, hasExpand: false },
+  { value: 'deep', label: '深入', summaryMax: 300, pointsMin: 3, pointsMax: 5, keywordMin: 4, keywordMax: 7, hasAnalysis: true, hasExpand: false },
+  { value: 'expert', label: '专家', summaryMax: 500, pointsMin: 4, pointsMax: 6, keywordMin: 5, keywordMax: 8, hasAnalysis: true, hasExpand: true },
+]
+
+/** 默认提炼级别 */
+export const DEFAULT_KNOWLEDGE_LEVEL: KnowledgeLevel = 'standard'
 
 /** 知识卡片 AI 提炼草稿（沉淀/导入时预填，用户确认可改） */
 export interface KnowledgeDraft {
   title: string
-  /** 一句话摘要 */
+  /** 摘要（字数上限随提炼级别：精简 50 / 标准 100 / 深入 300 / 专家 500） */
   summary: string
-  /** 核心要点（2-4 条，文件导入等不保留原文时作为卡片正文主体） */
+  /** 核心要点（条数随级别：1-3 / 2-4 / 3-5 / 4-6；文件导入等不保留原文时作为卡片正文主体） */
   points: string[]
-  /** 关键词（映射为 tags） */
+  /** 关键词（映射为 tags，个数随级别：2-5 / 3-6 / 4-7 / 5-8） */
   keywords: string[]
   /** 建议分类（可留空） */
   category: string
+  /** 深入级别以上：对素材本身的深入分析（Markdown 段落，渲染为「## 深入分析」） */
+  analysis?: string
+  /** 专家级别：拓展到相关概念/应用场景/延伸阅读（Markdown 段落，渲染为「## 拓展延伸」） */
+  expand?: string
 }
 
 export type ReportType = 'daily' | 'weekly' | 'monthly'
@@ -180,6 +212,9 @@ export type PlanTimeRange = 'today' | 'week' | 'month'
 /** 计划条目优先级 */
 export type PlanPriority = 'high' | 'medium' | 'low'
 
+/** 计划时段（仅今日计划使用，week/month 不填） */
+export type PlanPeriod = 'morning' | 'afternoon' | 'evening'
+
 /** 计划类型（统一模型） */
 export type PlanType = 'general' | 'ielts'
 
@@ -203,6 +238,8 @@ export interface PlanItem {
   // ── 统一扩展字段（全部可选，向后兼容）──
   /** 计划类型，'general' 为日常计划，'ielts' 为学习计划 */
   planType?: PlanType
+  /** 时段（今日计划按此分组展示；week/month 留空） */
+  period?: PlanPeriod
   /** IELTS 技能分类 */
   category?: IELTSPlanCategory
   /** 截止日期（ISO 字符串） */
@@ -318,6 +355,8 @@ export type InteractionCategory =
   | 'daily_report'
   | 'memo'
   | 'plan'
+  | 'report'
+  | 'knowledge'
   | 'ielts_write'
   | 'ielts_vocab'
   | 'ielts_plan'

@@ -17,7 +17,7 @@ import { useNoteById, useNotesStore } from '@/store/useNotesStore'
 import { useSettingsStore } from '@/store/useSettingsStore'
 import { useUIStore } from '@/store/useUIStore'
 import { notify } from '@/lib/toast'
-import type { Note, NoteKind } from '@/types'
+import type { Note, NoteKind, KnowledgeLevel } from '@/types'
 import EditorPane from './notes/EditorPane'
 import PlanNoteEditor from './notes/PlanNoteEditor'
 import NotebookNav, { type NavCounts } from './notes/NotebookNav'
@@ -84,7 +84,7 @@ export default function Notes() {
 
   /* ---------------- 沉淀为知识卡片（复制生成，原便签保留） ---------------- */
   const handleConvertConfirm = useCallback(
-    (title: string, category: string, tags: string[], contentMarkdown: string) => {
+    (title: string, category: string, tags: string[], contentMarkdown: string, level: KnowledgeLevel) => {
       if (!converting) return
       addNote({
         title,
@@ -92,7 +92,13 @@ export default function Notes() {
         kind: 'knowledge',
         category: category || undefined,
         tags,
-        source: { type: 'note', refId: converting.id },
+        source: {
+          type: 'note',
+          refId: converting.id,
+          aiLevel: level,
+          // 保存提炼源文本（前 4000 字），供后续「重新提炼」复用
+          draftRaw: converting.contentMarkdown.slice(0, 4000),
+        },
       })
       setConverting(null)
       notify.success('已沉淀为知识卡片，可在「知识库」查看')
@@ -233,6 +239,8 @@ export default function Notes() {
       )
     }
     return list
+    // searchNotes 内部经 getState() 读 store 的 notes，此处依赖不可见但语义上必须随 notes 重算
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notes, sel, query, sortBy, dateFilter])
 
   const trashNotes = useMemo(() => {

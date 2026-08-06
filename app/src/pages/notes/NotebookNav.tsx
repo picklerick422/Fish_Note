@@ -380,7 +380,7 @@ export default function NotebookNav({ sel, onSelect, notebooks, counts }: Notebo
 
       {/* 删除笔记本二次确认：明确便签去向，防误触 */}
       <AlertDialog open={deleteTarget !== null} onOpenChange={(o) => { if (!o) setDeleteTarget(null) }}>
-        <AlertDialogContent className="rounded-xl border-line bg-surface">
+        <AlertDialogContent className="rounded-xl bg-surface">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-ink-900">删除笔记本「{deleteTarget?.name ?? ''}」？</AlertDialogTitle>
             <AlertDialogDescription>

@@ -49,7 +49,7 @@ export default function HeatmapCard() {
             >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent className="z-50 min-w-[90px] rounded-md border-line bg-surface text-body shadow-pop">
+            <SelectContent className="z-50 min-w-[90px] rounded-md bg-surface text-body shadow-pop">
               {[thisYear, thisYear - 1].map((y) => (
                 <SelectItem key={y} value={String(y)} className="cursor-pointer">
                   {y}
