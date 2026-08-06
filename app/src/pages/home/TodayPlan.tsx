@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import type { PlanItem, PlanPriority } from '@/types'
+import type { PlanItem, PlanPeriod, PlanPriority } from '@/types'
 import { cn, uid } from '@/lib/utils'
 import { PLAN_PRIORITY_UI } from '@/lib/plan'
 import { useNotesStore } from '@/store/useNotesStore'
@@ -24,6 +24,13 @@ import { useClickOutside } from '@/hooks/use-click-outside'
 import { format } from 'date-fns'
 
 const PRIORITY_CONFIG = PLAN_PRIORITY_UI
+
+/* ---- 时段 tag：今日计划条目在优先级旁显示所在时段（不做分组排序） ---- */
+const PERIOD_META: Record<PlanPeriod, { label: string; icon: string }> = {
+  morning: { label: '上午', icon: '☀️' },
+  afternoon: { label: '下午', icon: '🌤' },
+  evening: { label: '晚上', icon: '🌙' },
+}
 
 /* ---- 编辑弹窗 ---- */
 function EditPopover({
@@ -212,6 +219,13 @@ function PlanRow({
             <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: p.dot }} />
             {p.label}
           </span>
+
+          {/* Period tag：紧随优先级旁，仅含 period 的条目（今日计划）显示 */}
+          {item.period && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-ink-500">
+              {PERIOD_META[item.period].icon} {PERIOD_META[item.period].label}
+            </span>
+          )}
 
           {/* Note indicator */}
           {item.note && (
@@ -488,6 +502,32 @@ export default function TodayPlan() {
     [planNote, replacePlanItem],
   )
 
+  // 单行渲染（平铺双列与分组区块共用），gIdx 为 sortedItems 中的全局索引；
+  // 仅在渲染分支（planNote 非空）中被调用，此处守卫仅为满足 TS 收窄
+  const renderRow = useCallback(
+    (item: PlanItem, gIdx: number) => {
+      if (!planNote) return null
+      return (
+        <PlanRow
+          key={item.id}
+          item={item}
+          index={gIdx}
+          total={sortedItems.length}
+          aiReady={aiReady}
+          contextItems={sortedItems}
+          fullPlanMarkdown={planNote.contentMarkdown}
+          onToggle={() => togglePlanItem(planNote.id, item.id)}
+          onEdit={(patch) => updatePlanItem(planNote.id, item.id, patch)}
+          onDelete={() => deletePlanItem(planNote.id, item.id)}
+          onMoveUp={() => handleMove(gIdx, gIdx - 1)}
+          onMoveDown={() => handleMove(gIdx, gIdx + 1)}
+          onAiApply={(newItems) => handleAiApply(item.id, newItems)}
+        />
+      )
+    },
+    [sortedItems, aiReady, planNote, togglePlanItem, updatePlanItem, deletePlanItem, handleMove, handleAiApply],
+  )
+
   const activeCount = sortedItems.filter((i) => !i.done).length
   const doneCount = sortedItems.filter((i) => i.done).length
 
@@ -545,6 +585,7 @@ export default function TodayPlan() {
           </button>
         </div>
       ) : (
+        // 平铺双列：不按时段分组（时段仅作 tag 提示），顺序由 done 沉底 + order 决定，可手动上下移动
         <div className="mt-4 grid grid-cols-1 gap-x-6 xl:grid-cols-2">
           {planColumns.map((colItems, ci) => (
             <div key={ci} className="min-w-0 divide-y divide-line">
@@ -552,23 +593,7 @@ export default function TodayPlan() {
                 {colItems.map((item, idx) => {
                   // 全局索引（用于上下移动与禁用判断）：左列为自身索引，右列接左列长度
                   const gIdx = ci === 0 ? idx : planColumns[0].length + idx
-                  return (
-                    <PlanRow
-                      key={item.id}
-                      item={item}
-                      index={gIdx}
-                      total={sortedItems.length}
-                      aiReady={aiReady}
-                      contextItems={sortedItems}
-                      fullPlanMarkdown={planNote?.contentMarkdown}
-                      onToggle={() => togglePlanItem(planNote.id, item.id)}
-                      onEdit={(patch) => updatePlanItem(planNote.id, item.id, patch)}
-                      onDelete={() => deletePlanItem(planNote.id, item.id)}
-                      onMoveUp={() => handleMove(gIdx, gIdx - 1)}
-                      onMoveDown={() => handleMove(gIdx, gIdx + 1)}
-                      onAiApply={(newItems) => handleAiApply(item.id, newItems)}
-                    />
-                  )
+                  return renderRow(item, gIdx)
                 })}
               </AnimatePresence>
             </div>

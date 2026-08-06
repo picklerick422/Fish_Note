@@ -17,6 +17,8 @@ import {
   Sparkles,
   BookOpen,
   FileText,
+  ScrollText,
+  Library,
 } from 'lucide-react'
 import { usePageHeader } from '@/components/Layout'
 import EmptyState from '@/components/shared/EmptyState'
@@ -38,6 +40,8 @@ const CATEGORY_OPTIONS: Array<{ value: InteractionCategory | 'all'; label: strin
   { value: 'daily_report', label: '日报', icon: FileClock },
   { value: 'memo', label: '随手记', icon: Edit3 },
   { value: 'plan', label: '计划', icon: ListTodo },
+  { value: 'report', label: '报告', icon: ScrollText },
+  { value: 'knowledge', label: '知识提炼', icon: Library },
   { value: 'ielts_write', label: '写作批改', icon: PenLine },
   { value: 'ielts_vocab', label: '词汇', icon: BookOpen },
   { value: 'ielts_chat', label: '雅思对话', icon: MessageSquare },
@@ -150,24 +154,18 @@ export default function History() {
   const handleDelete = (record: typeof allRecords[number]) => {
     if (record.source === 'daily') {
       deleteDailyRecord(record.id)
-      notify.undo('已删除记录', () => {
-        useDailyHistoryStore.getState().addRecord({
-          input: record.input,
-          output: record.output,
-          style: (record.metadata?.style as DailyStyle) ?? 'concise',
-        })
-      })
     } else {
       deleteInteraction(record.id)
-      notify.undo('已删除记录', () => {
-        useInteractionHistoryStore.getState().addRecord({
-          category: record.category,
-          input: record.input,
-          output: record.output,
-          metadata: record.metadata,
-        })
-      })
     }
+    // undo 恢复统一写入 interaction store（新记录不再进 legacy daily store）
+    notify.undo('已删除记录', () => {
+      useInteractionHistoryStore.getState().addRecord({
+        category: record.category,
+        input: record.input,
+        output: record.output,
+        metadata: record.metadata,
+      })
+    })
     if (expandedId === record.id) setExpandedId(null)
   }
 

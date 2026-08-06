@@ -44,7 +44,8 @@ export function buildSearchQuery(instruction: string, itemText: string): string 
   if (cleaned.length >= 2) {
     return cleaned.length > 30 ? cleaned.slice(0, 30) : cleaned
   }
-  return itemText.replace(/[🔴🟡🟢]|\[.\]/g, '').trim().slice(0, 30)
+  // u flag 使 emoji 字符类按完整码点匹配，避免匹配半个代理对产生孤儿字符
+  return itemText.replace(/[🔴🟡🟢]|\[.\]/gu, '').trim().slice(0, 30)
 }
 
 /** 搜索一次：返回必应结果（标题/URL/摘要）。非鸿蒙壳时抛错。并发调用自动排队串行执行。 */
@@ -67,7 +68,8 @@ function doSearch(query: string, count: number): Promise<WebSearchResult[]> {
     const w = window as unknown as Record<string, unknown>
     const reqId = `r${++searchSeq}_${Date.now()}`
     const cbName = `${WEB_SEARCH_CB}_${reqId}`
-    let timer: ReturnType<typeof setTimeout> | undefined
+    // 显式初始值：规避 @typescript-eslint/prefer-const 对「带类型注解、无初始化器」的 let 后续赋值的误报
+    let timer: ReturnType<typeof setTimeout> | undefined = undefined
     const cleanup = () => {
       if (timer) clearTimeout(timer)
       delete w[cbName]

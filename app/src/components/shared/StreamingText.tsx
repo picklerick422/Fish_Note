@@ -34,7 +34,11 @@ export default function StreamingText({
    * 若把它写进 effect 依赖，定时器会被反复 clear→重建；当 token 到达
    * 间隔 < 50ms 时揭示定时器永远等不到触发，文字就「卡住不动」。 */
   const targetRef = useRef(text.length)
-  targetRef.current = text.length
+  /* 不在 render 期写 ref（React 并发下 render 必须纯净）；此 effect 置于下方
+   * 定时器 effect 之前，保证后者启动时 targetRef 已是本轮最新值 */
+  useEffect(() => {
+    targetRef.current = text.length
+  })
 
   /* 已追平目标：停掉定时器，避免历史消息各自常驻一个 20Hz 心跳 */
   const caughtUp = count >= text.length

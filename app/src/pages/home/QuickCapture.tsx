@@ -15,7 +15,7 @@ import { notify } from '@/lib/toast'
 import { useAIReady, useSettingsStore } from '@/store/useSettingsStore'
 import { useNotesStore } from '@/store/useNotesStore'
 import { useStatsStore } from '@/store/useStatsStore'
-import { useDailyHistoryStore } from '@/store/useDailyHistoryStore'
+import { useInteractionHistoryStore } from '@/store/useInteractionHistoryStore'
 
 const PLACEHOLDERS = [
   '随便写点什么…比如：今天把订单模块联调完了，分页 bug 修了俩，明天要和前端对优惠券接口，别忘了问张老师要测试账号',
@@ -33,8 +33,8 @@ export default function QuickCapture() {
   const addInspiration = useStatsStore((s) => s.addInspiration)
   const recordActivity = useStatsStore((s) => s.recordActivity)
   const userName = useSettingsStore((s) => s.userName)
-  const addRecord = useDailyHistoryStore((s) => s.addRecord)
-  const markRecordSaved = useDailyHistoryStore((s) => s.markSaved)
+  const addRecord = useInteractionHistoryStore((s) => s.addRecord)
+  const markRecordSaved = useInteractionHistoryStore((s) => s.markSaved)
 
   const [text, setText] = useState('')
   const [target, setTarget] = useState<'daily' | 'memo' | 'plan'>('daily')
@@ -104,13 +104,16 @@ export default function QuickCapture() {
       setPreview(md)
       setElapsed(((Date.now() - t0) / 1000).toFixed(1))
       setDone(true)
-      // 记录到日报历史
+      // 记录 AI 交互历史：按目标分类
       if (target === 'daily') {
-        addRecord({ input: raw, output: md, style: dailyStyle })
+        addRecord({ category: 'daily_report', input: raw, output: md, metadata: { style: dailyStyle } })
+      } else if (target === 'memo') {
+        addRecord({ category: 'memo', input: raw, output: md })
       }
       // 计划模式：生成即保存，替换预览为干净的 Markdown（去除 JSON 块）
       if (target === 'plan') {
         const { planItems, contentMarkdown } = parsePlanOutput(md)
+        addRecord({ category: 'plan', input: raw, output: contentMarkdown })
         setPreview(contentMarkdown)
         const title = `📋 计划 ${new Date().toLocaleString('zh-CN', { month: 'short', day: 'numeric' })}`
         const note = addNote({ title, contentMarkdown, kind: 'plan', notebookId: 'nb-plan', tags: ['计划'], aiGenerated: true, planItems })
@@ -128,7 +131,7 @@ export default function QuickCapture() {
       setGenerating(false)
       abortRef.current = null
     }
-  }, [text, generating, target])
+  }, [text, generating, target, dailyStyle, planScenario, planTimeRange, addNote, addRecord, addXP, recordActivity])
 
   const saveDirect = useCallback(() => {
     const raw = text.trim()
@@ -180,13 +183,13 @@ export default function QuickCapture() {
     notify.success(`已保存到「${nbName}」· 灵感收益 +20`)
     // 标记最近一条日报记录为已保存
     if (target === 'daily') {
-      const records = useDailyHistoryStore.getState().records
+      const records = useInteractionHistoryStore.getState().records
       if (records.length > 0) markRecordSaved(records[0].id)
     }
     setPreview(null)
     setDone(false)
     setText('')
-  }, [preview, done, target, extractTitleAndTags, addNote, addXP, addInspiration, recordActivity, notebooks])
+  }, [preview, done, target, extractTitleAndTags, addNote, addXP, addInspiration, recordActivity, notebooks, markRecordSaved])
 
   const openInEditor = useCallback(() => {
     if (!preview || !done) return

@@ -6,7 +6,10 @@ import { useEffect, useRef, type RefObject } from 'react'
  */
 export function useClickOutside(ref: RefObject<HTMLElement | null>, onOutside: () => void) {
   const cb = useRef(onOutside)
-  cb.current = onOutside
+  // 不在 render 期写 ref（React 并发下 render 必须纯净）；每轮渲染后同步最新回调
+  useEffect(() => {
+    cb.current = onOutside
+  })
   useEffect(() => {
     // 用 click 而非 pointerdown：触发按钮自身的 onClick 在 document 之前执行，
     // 避免「pointerdown 先关、click 又 toggle 重开」的闪烁竞态

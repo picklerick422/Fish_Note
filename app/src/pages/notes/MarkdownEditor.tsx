@@ -264,7 +264,7 @@ export default function MarkdownEditor({
           )
         })}
         {/* 末尾多一行，保证与 textarea 末行滚动高度一致 */}
-        <div>​</div>
+        <div />
       </pre>
 
       {/* 行号列（40px，caption 灰，当前行加深） */}

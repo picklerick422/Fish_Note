@@ -81,7 +81,7 @@ export default function PomodoroTab() {
       }
     }, 1000)
     return () => { if (intervalRef.current) clearInterval(intervalRef.current) }
-  }, [isRunning, activeSession?.id, checkAndComplete])
+  }, [isRunning, activeSession, checkAndComplete])
 
   const handleStart = useCallback(() => {
     const name = taskName.trim() || '专注学习'

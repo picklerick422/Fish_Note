@@ -20,6 +20,7 @@ import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import { getAIProvider, isAbortError } from '@/ai'
+import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import EmptyState from '@/components/shared/EmptyState'
 import Tag from '@/components/shared/Tag'
 import { Button } from '@/components/ui/button'
@@ -131,6 +132,7 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
   const addTag = useNotesStore((s) => s.addTag)
   const removeTag = useNotesStore((s) => s.removeTag)
   const aiReady = useAIReady()
+  const { record } = useRecordInteraction()
 
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
@@ -171,9 +173,16 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
    * 因此仅当草稿确实属于当前 noteId（已由重置 effect 装载）时才更新快照。 */
   const latest = useRef({ id: '', title: '', content: '', dirty: false })
   const loadedId = useRef<string | undefined>(undefined)
-  if (loadedId.current === noteId) {
-    latest.current = { id: noteId ?? '', title, content, dirty }
-  }
+  /* 每轮渲染后同步快照（不在 render 期写 ref，React 并发下 render 必须纯净）。
+   * ⚠️ 必须声明在「切换便签的重置 effect」之前：noteId 刚变化的那次 commit 里，
+   * 重置 effect 已把 loadedId 置为新 noteId，但 title/content 仍是旧便签草稿；
+   * 本 effect 若排在它后面，会用旧草稿覆盖新快照。排在前面则本轮 guard 先失败跳过，
+   * 下一轮（重置已装载新草稿）才同步 —— 语义与原先 render 期的守卫一致。 */
+  useEffect(() => {
+    if (loadedId.current === noteId) {
+      latest.current = { id: noteId ?? '', title, content, dirty }
+    }
+  })
   const flushLatest = useCallback(() => {
     const l = latest.current
     if (l.id && l.dirty) {
@@ -350,33 +359,41 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
         switch (action) {
           case 'structure':
             setTask({ ...base, label: AI_LABEL.structure, text: '', streaming: true, applyMode: 'replace' })
-            await ai.structure(sel, { target: note?.kind === 'daily' ? 'daily' : 'memo', ...stream })
+            await record(
+              'memo',
+              sel,
+              ai.structure(sel, { target: note?.kind === 'daily' ? 'daily' : 'memo', ...stream }),
+            )
             break
           case 'continue':
             setTask({ ...base, label: AI_LABEL.continue, text: '', streaming: true, applyMode: 'cursor' })
-            await ai.complete(content.slice(0, start), stream)
+            await record('other', content.slice(0, start), ai.complete(content.slice(0, start), stream))
             break
           case 'polish':
             setTask({ ...base, label: AI_LABEL.polish, text: '', streaming: true, applyMode: 'replace' })
-            await ai.chat(
-              [
-                {
-                  role: 'system',
-                  content:
-                    '你是中文文字润色助手。润色用户给出的文本，使语句更通顺、表达更清晰，保留原意与 Markdown 结构，只输出润色后的文本。',
-                },
-                { role: 'user', content: sel },
-              ],
-              stream,
+            await record(
+              'other',
+              sel,
+              ai.chat(
+                [
+                  {
+                    role: 'system',
+                    content:
+                      '你是中文文字润色助手。润色用户给出的文本，使语句更通顺、表达更清晰，保留原意与 Markdown 结构，只输出润色后的文本。',
+                  },
+                  { role: 'user', content: sel },
+                ],
+                stream,
+              ),
             )
             break
           case 'summarize':
             setTask({ ...base, label: AI_LABEL.summarize, text: '', streaming: true, applyMode: 'append' })
-            await ai.summarize(sel, stream)
+            await record('summary', sel, ai.summarize(sel, stream))
             break
           case 'todos': {
             setTask({ ...base, label: AI_LABEL.todos, text: '', streaming: true, applyMode: 'append' })
-            const todos = await ai.extractTodos(sel)
+            const todos = await record('plan', sel, ai.extractTodos(sel))
             const text =
               todos.length > 0
                 ? `\n### ✅ 待办清单（AI 提取）\n${todos.map((t) => `- [ ] ${t}`).join('\n')}`
@@ -386,16 +403,20 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
           }
           case 'translate':
             setTask({ ...base, label: AI_LABEL.translate, text: '', streaming: true, applyMode: 'replace' })
-            await ai.chat(
-              [
-                {
-                  role: 'system',
-                  content:
-                    "Translate the user's Markdown text into natural English. Keep the Markdown structure intact. Output only the translation.",
-                },
-                { role: 'user', content: sel },
-              ],
-              stream,
+            await record(
+              'other',
+              sel,
+              ai.chat(
+                [
+                  {
+                    role: 'system',
+                    content:
+                      "Translate the user's Markdown text into natural English. Keep the Markdown structure intact. Output only the translation.",
+                  },
+                  { role: 'user', content: sel },
+                ],
+                stream,
+              ),
             )
             break
           case 'ask': {
@@ -405,7 +426,7 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
               return
             }
             setTask((t) => (t ? { ...t, text: '', streaming: true, question } : t))
-            const res = await ai.ask(question, stream)
+            const res = await record('memory_chat', question, ai.ask(question, stream))
             if (res.sources.length > 0) {
               setTask((t) =>
                 t
@@ -431,7 +452,7 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
         setTask((t) => (t ? { ...t, streaming: false, error: message } : t))
       }
     },
-    [noteId, title, content, note?.kind, note?.tags, addTag],
+    [noteId, title, content, note?.kind, note?.tags, addTag, record],
   )
 
   /** 接受 AI 建议：以 200ms 打字机效果落墨进编辑器（notes.md §3.2） */

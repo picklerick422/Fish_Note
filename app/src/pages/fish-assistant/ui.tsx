@@ -1,4 +1,3 @@
-/* eslint-disable react-refresh/only-export-components */
 // 本文件是「设计系统基元」模块：同时导出组件（FeatureCard/CardHead/...）
 // 与非组件值（ACCENT/EASE 令牌、fieldClass/focusRingStyle 工具函数）。
 // 这是有意为之的单一来源，不符合 fast-refresh「仅导出组件」约定，故整文件禁用。

@@ -94,11 +94,14 @@ export default function WritingTab() {
     if (generatingTopic) return
     setGeneratingTopic(true)
     try {
-      const ai = getAIProvider()
-      const topic = await ai.generateWritingTopic({
-        type: topicType,
-        exclude: writingTopics.map((t) => `${t.title}\n${t.description}`),
-      })
+      const topic = await record(
+        'ielts_write',
+        `生成${topicType}题目`,
+        getAIProvider().generateWritingTopic({
+          type: topicType,
+          exclude: writingTopics.map((t) => `${t.title}\n${t.description}`),
+        }),
+      )
       setTopicDraft(topic)
       setTopicRevealDone(false)
       setTopicPreviewOpen(true)
@@ -107,7 +110,7 @@ export default function WritingTab() {
     } finally {
       setGeneratingTopic(false)
     }
-  }, [generatingTopic, topicType, writingTopics])
+  }, [generatingTopic, topicType, writingTopics, record])
 
   /** 预览确认：插入题目框 + 记入出题历史 */
   const insertTopic = useCallback(() => {
@@ -134,9 +137,13 @@ export default function WritingTab() {
     setAnswerDraft('')
     setAnswerOpen(true)
     try {
-      await getAIProvider().generateModelAnswer(
-        { type: topicType, topic: topic.trim() },
-        { onToken: (_chunk, full) => setAnswerDraft(full) },
+      await record(
+        'ielts_write',
+        `生成「${topic.trim().slice(0, 30)}」范文`,
+        getAIProvider().generateModelAnswer(
+          { type: topicType, topic: topic.trim() },
+          { onToken: (_chunk, full) => setAnswerDraft(full) },
+        ),
       )
     } catch {
       notify.error('范文生成失败，请重试')
@@ -144,7 +151,7 @@ export default function WritingTab() {
     } finally {
       setGeneratingAnswer(false)
     }
-  }, [topic, topicType, generatingAnswer])
+  }, [topic, topicType, generatingAnswer, record])
 
   /** 范文填入作文输入框：用户参考/改写后再批改，避免直接存历史 */
   const applyAnswer = () => {

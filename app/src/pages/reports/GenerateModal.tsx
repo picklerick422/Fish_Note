@@ -5,6 +5,7 @@ import AISparkleButton from '@/components/shared/AISparkleButton'
 import MarkdownRenderer from '@/components/shared/MarkdownRenderer'
 import Tag from '@/components/shared/Tag'
 import { getAIProvider, isAbortError } from '@/ai'
+import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import { useFocusTrap } from '@/hooks/useFocusTrap'
 import type { Note, Report, ReportType } from '@/types'
 import { useNotesStore } from '@/store/useNotesStore'
@@ -67,6 +68,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
   const addNote = useNotesStore((s) => s.addNote)
   const recordActivity = useStatsStore((s) => s.recordActivity)
   const addXP = useStatsStore((s) => s.addXP)
+  const { record } = useRecordInteraction()
 
   const [stage, setStage] = useState<Stage>('config')
   const [type, setType] = useState<ReportType>(presetType)
@@ -89,7 +91,8 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
   const stepStartRef = useRef(0)
   const savedRef = useRef(false)
   const previewRef = useRef<HTMLDivElement>(null)
-  const gradientId = useRef(`ring-${Math.random().toString(36).slice(2, 8)}`).current
+  // 惰性初始化：随机 id 只在首次渲染生成一次（useState 初始化器是 React 允许的唯一「render 期非纯净」出口）
+  const [gradientId] = useState(() => `ring-${Math.random().toString(36).slice(2, 8)}`)
 
   const isRegen = Boolean(regenerateTarget)
 
@@ -251,15 +254,20 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
       await tweenProgress(34, 560, controller.signal)
       advanceStep(1)
       // 第 3 步：AI 撰写初稿（真实流式）
-      const md = await getAIProvider().generateReport(
-        { type, notes: selected, dateRange: range },
-        {
-          signal: controller.signal,
-          onToken: (_, full) => {
-            setStreamed(full)
-            setProgressBoth(34 + Math.min(full.length / 460, 1) * 52)
+      const md = await record(
+        'report',
+        `基于 ${selected.length} 条便签生成${TYPE_META[type].label}`,
+        getAIProvider().generateReport(
+          { type, notes: selected, dateRange: range },
+          {
+            signal: controller.signal,
+            onToken: (_, full) => {
+              setStreamed(full)
+              setProgressBoth(34 + Math.min(full.length / 460, 1) * 52)
+            },
           },
-        },
+        ),
+        { type },
       )
       setStreamed(md)
       advanceStep(2)
@@ -284,7 +292,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
     } finally {
       abortRef.current = null
     }
-  }, [enough, stage, tweenProgress, advanceStep, setProgressBoth, type, selected, range])
+  }, [enough, stage, tweenProgress, advanceStep, setProgressBoth, type, selected, range, record])
 
   /* 完成后若处于最小化：自动保存 + Toast（后台运行路径） */
   useEffect(() => {

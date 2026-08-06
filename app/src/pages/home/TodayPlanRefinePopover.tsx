@@ -4,6 +4,7 @@ import { Check, Search, Send, Sparkles, X } from 'lucide-react'
 import type { PlanItem } from '@/types'
 import type { AIChatMessage } from '@/ai/provider'
 import { getAIProvider } from '@/ai'
+import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import { PLAN_PRIORITY_UI } from '@/lib/plan'
 import { cn, uid } from '@/lib/utils'
 import { notify } from '@/lib/toast'
@@ -38,6 +39,7 @@ export default function RefinePopover({
   onApply: (newItems: PlanItem[]) => void
   onClose: () => void
 }) {
+  const { record } = useRecordInteraction()
   const [messages, setMessages] = useState<ChatMsg[]>([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
@@ -103,14 +105,18 @@ export default function RefinePopover({
     setInput('')
     setLoading(true)
     try {
-      const result = await getAIProvider().refinePlanItem({
-        item,
-        context: contextItems,
-        fullPlanMarkdown,
-        instruction: text,
-        history,
-        search: webSearchOn,
-      })
+      const result = await record(
+        'plan',
+        `${item.text}\n完善指令：${text}`,
+        getAIProvider().refinePlanItem({
+          item,
+          context: contextItems,
+          fullPlanMarkdown,
+          instruction: text,
+          history,
+          search: webSearchOn,
+        }),
+      )
       setMessages((msgs) => [
         ...msgs,
         { id: uid('cm'), role: 'assistant', text: result.reply, planItems: result.planItems },

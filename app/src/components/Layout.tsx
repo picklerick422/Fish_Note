@@ -31,7 +31,6 @@ const PageHeaderContext = createContext<SetHeader>(() => {})
  * 注意：config.actions 在 title/subtitle 或 deps 变化时重新捕获；
  * 若 actions 依赖页面内变化的状态，请把相关值放进 deps。
  */
-// eslint-disable-next-line react-refresh/only-export-components
 export function usePageHeader(config: PageHeaderConfig | null, deps: unknown[] = []) {
   const setHeader = useContext(PageHeaderContext)
   useEffect(() => {
