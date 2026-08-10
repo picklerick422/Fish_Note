@@ -3,7 +3,7 @@
  * ai 层（解析 AI 输出）、store 层（卡片操作后同步正文）、UI 层（优先级徽章）共用，
  * 独立成模块避免 ai ↔ store 循环依赖。
  */
-import type { PlanItem, PlanPriority } from '@/types'
+import type { PlanItem, PlanPriority, StudyPlanGroup } from '@/types'
 
 /** Markdown 清单中的优先级标记（与 mock 引擎输出格式一致） */
 export const PLAN_PRIORITY_LABEL: Record<PlanPriority, string> = {
@@ -25,6 +25,19 @@ export function planItemsToMarkdown(items: PlanItem[]): string {
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
     .map((pi) => `- [${pi.done ? 'x' : ' '}] ${pi.text} ${PLAN_PRIORITY_LABEL[pi.priority]}`)
     .join('\n')
+}
+
+/** 从 IELTS 计划组生成便签正文：阶段标题/描述 + 清单（按 order 排序，备注附在行尾） */
+export function studyPlanGroupsToMarkdown(groups: StudyPlanGroup[]): string {
+  return groups
+    .map(
+      (g) =>
+        `## ${g.title}\n> ${g.description}\n\n${[...g.items]
+          .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+          .map((pi) => `- [${pi.done ? 'x' : ' '}] ${pi.text} ${PLAN_PRIORITY_LABEL[pi.priority]}${pi.note ? ` _(${pi.note})_` : ''}`)
+          .join('\n')}`,
+    )
+    .join('\n\n')
 }
 
 /** 重建计划便签正文：保留原正文中清单之前的头部（标题/摘要），清单由 planItems 生成，保证正文与卡片一致 */

@@ -1,6 +1,9 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { WritingEssay, WritingTopic, WritingTopicRecord, StudyPlanGroup } from '@/types'
+import type { Note, PlanItem, WritingEssay, WritingTopic, WritingTopicRecord, StudyPlanGroup } from '@/types'
+import { uid } from '@/lib/utils'
+import { studyPlanGroupsToMarkdown } from '@/lib/plan'
+import { useNotesStore } from './useNotesStore'
 import { createThrottledStorage } from '@/lib/persistStorage'
 
 interface IELTSState {
@@ -28,6 +31,20 @@ interface IELTSState {
   /** 学习计划 */
   studyPlans: StudyPlanGroup[]
   setStudyPlans: (plans: StudyPlanGroup[]) => void
+  /** 编辑阶段（标题/描述）；变更后同步重建便签 */
+  updatePlanGroup: (groupId: string, patch: Partial<Pick<StudyPlanGroup, 'title' | 'description'>>) => void
+  /** 删除阶段（含其中全部条目）；变更后同步重建便签 */
+  deletePlanGroup: (groupId: string) => void
+  /** 编辑单条计划；变更后同步重建便签 */
+  updatePlanItem: (groupId: string, itemId: string, patch: Partial<Omit<PlanItem, 'id'>>) => void
+  /** 删除单条计划；变更后同步重建便签 */
+  deletePlanItem: (groupId: string, itemId: string) => void
+  /** 阶段内追加条目；变更后同步重建便签 */
+  addPlanItem: (groupId: string, item: PlanItem) => void
+  /** 阶段内上移/下移；变更后同步重建便签 */
+  movePlanItem: (groupId: string, itemId: string, dir: -1 | 1) => void
+  /** AI 完善：用 1~N 条新条目替换原条目（id 重新生成）；变更后同步重建便签 */
+  replacePlanItems: (groupId: string, itemId: string, newItems: PlanItem[]) => void
 
   /** 导航视图：hub（功能卡片）/ feature（子页面） */
   ieltsView: 'hub' | 'feature'
@@ -38,9 +55,31 @@ interface IELTSState {
   setActiveFeature: (feature: string | null) => void
 }
 
+/** 定位今天的 IELTS 计划便签（重新生成时覆盖、编辑时同步的目标） */
+export function findIELTSPlanNote(notes: Note[]): Note | undefined {
+  const today = new Date().toISOString().slice(0, 10)
+  return notes.find(
+    (n) =>
+      n.kind === 'plan' &&
+      !n.deletedAt &&
+      n.createdAt.slice(0, 10) === today &&
+      (n.tags?.includes('IELTS') || n.planItems?.some((pi) => pi.planType === 'ielts')),
+  )
+}
+
 export const useIELTSStore = create<IELTSState>()(
   persist(
-    (set) => ({
+    (set, get) => {
+      /** 应用计划变更后同步重建便签（planItems 平铺 + 阶段结构 Markdown），保证首页/便签页一致 */
+      const syncPlanNote = (groups: StudyPlanGroup[]) => {
+        const note = findIELTSPlanNote(useNotesStore.getState().notes)
+        if (!note) return
+        useNotesStore.getState().updateNote(note.id, {
+          planItems: groups.flatMap((g) => g.items),
+          contentMarkdown: studyPlanGroupsToMarkdown(groups),
+        })
+      }
+      return {
       enabled: false,
       setEnabled: (v) => set({ enabled: v }),
 
@@ -64,12 +103,81 @@ export const useIELTSStore = create<IELTSState>()(
       studyPlans: [],
       setStudyPlans: (plans) => set({ studyPlans: plans }),
 
+      updatePlanGroup: (groupId, patch) => {
+        const groups = get().studyPlans.map((g) => (g.id === groupId ? { ...g, ...patch, id: g.id } : g))
+        syncPlanNote(groups)
+        set({ studyPlans: groups })
+      },
+
+      deletePlanGroup: (groupId) => {
+        const groups = get().studyPlans.filter((g) => g.id !== groupId)
+        syncPlanNote(groups)
+        set({ studyPlans: groups })
+      },
+
+      updatePlanItem: (groupId, itemId, patch) => {
+        const groups = get().studyPlans.map((g) =>
+          g.id !== groupId ? g : { ...g, items: g.items.map((i) => (i.id === itemId ? { ...i, ...patch, id: i.id } : i)) },
+        )
+        syncPlanNote(groups)
+        set({ studyPlans: groups })
+      },
+
+      deletePlanItem: (groupId, itemId) => {
+        const groups = get().studyPlans.map((g) =>
+          g.id !== groupId ? g : { ...g, items: g.items.filter((i) => i.id !== itemId) },
+        )
+        syncPlanNote(groups)
+        set({ studyPlans: groups })
+      },
+
+      addPlanItem: (groupId, item) => {
+        const groups = get().studyPlans.map((g) =>
+          g.id !== groupId ? g : { ...g, items: [...g.items, { ...item, order: g.items.length }] },
+        )
+        syncPlanNote(groups)
+        set({ studyPlans: groups })
+      },
+
+      movePlanItem: (groupId, itemId, dir) => {
+        const groups = get().studyPlans.map((g) => {
+          if (g.id !== groupId) return g
+          const idx = g.items.findIndex((i) => i.id === itemId)
+          const to = idx + dir
+          if (idx < 0 || to < 0 || to >= g.items.length) return g
+          const items = [...g.items]
+          const [moved] = items.splice(idx, 1)
+          items.splice(to, 0, moved)
+          return { ...g, items: items.map((i, n) => ({ ...i, order: n })) }
+        })
+        syncPlanNote(groups)
+        set({ studyPlans: groups })
+      },
+
+      replacePlanItems: (groupId, itemId, newItems) => {
+        const groups = get().studyPlans.map((g) => {
+          if (g.id !== groupId) return g
+          const idx = g.items.findIndex((i) => i.id === itemId)
+          if (idx === -1) return g
+          // 模型回显 id 不可信，一律重新生成，避免多条共用同一 key 导致勾选/删除异常
+          const items = [
+            ...g.items.slice(0, idx),
+            ...newItems.map((pi, i) => ({ ...pi, id: uid('pi'), order: idx + i })),
+            ...g.items.slice(idx + 1),
+          ].map((i, n) => ({ ...i, order: n }))
+          return { ...g, items }
+        })
+        syncPlanNote(groups)
+        set({ studyPlans: groups })
+      },
+
       ieltsView: 'hub',
       setIELTSView: (view) => set({ ieltsView: view }),
 
       activeFeature: null,
       setActiveFeature: (feature) => set({ activeFeature: feature }),
-    }),
+      }
+    },
     { name: 'sg-ielts', version: 1, storage: createThrottledStorage() },
   ),
 )
