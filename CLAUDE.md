@@ -151,7 +151,7 @@ Web 侧 `app/src/lib/download.ts` 检测 `window.fishNoteShell`：存在则走�
 所有日期时间统一使用 ISO 字符串。详见 `app/src/types/index.ts`：
 
 核心类型：
-- **Note**：便签（id、title、contentMarkdown、notebookId、kind、tags、color、pinned、deletedAt 等）
+- **Note**：便签/知识卡片（id、title、contentMarkdown、notebookId、kind、tags、color、pinned、deletedAt、relatedIds 等；`relatedIds` 为双向关联出链，只存一份、反向查询得出，见 `app/src/lib/related.ts`）
 - **Notebook**：笔记本（id、name、icon=lucide 图标名、count）
 - **Report**：AI 报告（type=daily/weekly/monthly、contentMarkdown、dateRange、sources）
 - **ChatMessage**：回忆书对话（role、content、thinkingSteps、sources）

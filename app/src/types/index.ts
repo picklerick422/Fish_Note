@@ -29,6 +29,12 @@ export interface Note {
   category?: string
   /** 知识卡片来源元数据（仅 kind='knowledge' 使用） */
   source?: KnowledgeSource
+  /**
+   * 双向关联出链（卡片 ⇄ 便签/卡片 知识网络）。
+   * 只存出链（A→B、A→C），反向关联（B→A）由渲染时查询得出，天然双向一致。
+   * 关联目标必须存在且未删除；kind='plan' 与回收站中的对象不可被关联。
+   */
+  relatedIds?: string[]
 }
 
 export interface Notebook {

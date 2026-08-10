@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 
 // ── 配置 ────────────────────────────────────────────
-const REVEAL_DURATION = 1000 // 圆形裁切展开总时长 ms（缩短以降低感知延迟）
+const REVEAL_DURATION = 800 // 圆形裁切展开总时长 ms
 const RING_COUNT = 5 // 涟漪环层数
 const RING_GAP = 22 // 环间距 px
 const RIPPLE_COLOR = 'var(--brand-300)' // 涟漪环颜色（brand-300 比 400 更亮，深浅主题都显眼）
@@ -27,13 +27,15 @@ const THEME_CSS_VARS = [
   '--brand-50', '--brand-100', '--brand-200', '--brand-300',
   '--brand-400', '--brand-500', '--brand-600', '--brand-700',
   '--heat-0', '--heat-1', '--heat-2', '--heat-3', '--heat-4',
-  '--ai-50', '--ai-100', '--ai-400', '--ai-500', '--ai-600',
+  '--ai-50', '--ai-100', '--ai-200', '--ai-400', '--ai-500', '--ai-600', '--ai-700',
   '--amber', '--amber-soft', '--red', '--red-soft', '--blue', '--blue-soft',
   '--ok', '--ok-soft',
   '--shadow-card', '--shadow-hover', '--shadow-pop', '--shadow-ai',
   '--code-bg', '--scrollbar-thumb', '--scrollbar-thumb-hover',
   '--toast-bg', '--toast-fg', '--toast-border',
   '--overlay', '--tooltip-bg', '--tooltip-fg',
+  '--popover-bg', '--popover-border',
+  '--sel-bg', '--sel-ai-bg', '--hover-bg',
 ]
 
 /** 计算从 (x,y) 覆盖全视口所需最大半径 */
@@ -150,7 +152,8 @@ export default function ThemeRipple({ onImmediateSwitch }: ThemeRippleProps) {
       function frame(now: number) {
         const elapsed = now - t0
         const p = Math.min(elapsed / REVEAL_DURATION, 1)
-        const eased = p >= 1 ? 1 : 1 - Math.pow(2, -10 * p)
+        // 同色切换：只播环，统一用与主题揭示相同的缓出曲线
+        const eased = p >= 1 ? 1 : 1 - Math.pow(1 - p, 3)
         const r = eased * maxR
         for (let i = 0; i < RING_COUNT; i++) {
           const ringR = Math.max(0, r - i * RING_GAP)
@@ -201,7 +204,10 @@ export default function ThemeRipple({ onImmediateSwitch }: ThemeRippleProps) {
     overlay.appendChild(clone)
     root.appendChild(overlay)
 
-    // 3. 立即切换主题（被 overlay 遮住，用户看不到）
+    // 3. 立即切换主题（被 overlay 遮住，用户看不到）。
+    //    切换前挂 theme-rippling：禁用全站元素自身的 CSS 过渡，保证任何组件
+    //    （侧栏选中项等带 transition-colors 的）都不抢先过渡，严格随 mask 圆孔揭示变色。
+    document.documentElement.classList.add('theme-rippling')
     cbRef.current(target)
 
     // 4. 涟漪环
@@ -213,7 +219,9 @@ export default function ThemeRipple({ onImmediateSwitch }: ThemeRippleProps) {
     function frame(now: number) {
       const elapsed = now - t0
       const p = Math.min(elapsed / REVEAL_DURATION, 1)
-      const eased = p >= 1 ? 1 : 1 - Math.pow(2, -10 * p)
+      // easeOutCubic：均匀缓出。原 easeOutExpo 前 150ms 就揭示 65% 屏幕，
+      // 观感近似瞬时翻转。easeOutCubic 让颜色揭示与可见涟漪环同步推进。
+      const eased = p >= 1 ? 1 : 1 - Math.pow(1 - p, 3)
       const r = eased * maxR
 
       // mask 圆形孔洞（1px 过渡带防锯齿）
@@ -234,6 +242,7 @@ export default function ThemeRipple({ onImmediateSwitch }: ThemeRippleProps) {
       } else {
         overlay.remove()
         rings.forEach((rng) => rng.remove())
+        document.documentElement.classList.remove('theme-rippling')
         cancelRef.current = null
         requestAnimationFrame(() => { isRippling = false })
       }
@@ -242,6 +251,7 @@ export default function ThemeRipple({ onImmediateSwitch }: ThemeRippleProps) {
       cancelAnimationFrame(raf)
       overlay.remove()
       rings.forEach((rng) => rng.remove())
+      document.documentElement.classList.remove('theme-rippling')
       isRippling = false
     }
     raf = requestAnimationFrame(frame)

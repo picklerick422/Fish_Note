@@ -59,9 +59,11 @@
     /* AI wisteria (purple — distinct from blue brand) */
     --ai-50: #F4F1FE;
     --ai-100: #E9E3FD;
+    --ai-200: #DDD6FE;
     --ai-400: #A78BFA;
     --ai-500: #8B5CF6;
     --ai-600: #7C3AED;
+    --ai-700: #6D28D9;
     --ai-gradient: linear-gradient(135deg, #A78BFA 0%, #8B5CF6 45%, #6366F1 100%);
 
     /* semantic */
@@ -108,17 +110,20 @@
     --bg-base: #101418;
     --bg-subtle: #161B21;
     --surface: #1B212A;
-    /* 深色边框：与 surface 保持适中明度差——太暗分栏不清，太亮分界线突兀（#6 → 回调居中） */
-    --border: #262E37;
-    --border-strong: #37414D;
+    /* 深色边框：与 surface 保持适中明度差——太暗分栏不清，太亮分界线突兀。
+       从 #262E37 提到 #2B3540：卡片/搜索框/分栏边界在深色下更可辨，但仍是低饱和灰，不过度。 */
+    --border: #2B3540;
+    --border-strong: #3E4C5C;
     --ink-900: #E4E7EC;
     --ink-700: #C0C7D1;
-    --ink-500: #98A2B3;
-    --ink-400: #8A95A8;
-    --ink-300: #6D7891;
+    --ink-500: #A5AFC0;
+    --ink-400: #98A3B6;
+    --ink-300: #7B869F;
 
-    --brand-50: #1A2330;
-    --brand-100: #223046;
+    /* 浅色「雾蓝」色调在深色下普遍偏暗（选中行/tag/芯片底与 surface 几乎同色，边界看不清）。
+       整体提亮一档并微调偏蓝，让这些软色块在暗底上仍可辨。 */
+    --brand-50: #1E2B3F;
+    --brand-100: #283856;
     --brand-200: #2F4A73;
     --brand-300: #4A6FA5;
     --brand-400: #6E95C9;
@@ -132,11 +137,13 @@
     --heat-3: #4A6FA5;
     --heat-4: #7DA2D4;
 
-    --ai-50: #221D33;
-    --ai-100: #2D2647;
+    --ai-50: #282244;
+    --ai-100: #352E5A;
+    --ai-200: #3A3560;
     --ai-400: #A78BFA;
     --ai-500: #A78BFA;
     --ai-600: #BFA5FC;
+    --ai-700: #CDB9FF;
 
     --amber: #FBBF24;
     --amber-soft: #3A2E12;
@@ -147,15 +154,23 @@
     --ok: #4ADE80;
     --ok-soft: #14301F;
 
-    /* dark shadows: 黑色投影(与底色拉开距离) + 白色低透明度柔影(深色下唯一可见的抬升感) */
-    --shadow-card: 0 1px 2px rgba(0, 0, 0, .45), 0 0 16px -4px rgba(255, 255, 255, .06);
-    --shadow-hover: 0 8px 24px -8px rgba(0, 0, 0, .5), 0 0 24px -4px rgba(255, 255, 255, .09);
-    --shadow-pop: 0 16px 48px -12px rgba(0, 0, 0, .6), 0 0 40px -8px rgba(255, 255, 255, .12);
+    /* dark shadows: 黑色投影(与底色拉开距离) + 白色低透明度柔影(深色下唯一可见的抬升感)。
+       反馈：范围偏大 → 收窄 blur（18/30/48 → 12/20/30px），柔光贴边；透明度微调保持可见。 */
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, .5), 0 0 12px -3px rgba(255, 255, 255, .14);
+    --shadow-hover: 0 8px 24px -8px rgba(0, 0, 0, .5), 0 0 20px -5px rgba(255, 255, 255, .18);
+    --shadow-pop: 0 16px 48px -12px rgba(0, 0, 0, .6), 0 0 30px -7px rgba(255, 255, 255, .22);
     --shadow-ai: 0 0 0 1px rgba(167, 139, 250, .4), 0 8px 32px -8px rgba(139, 92, 246, .55);
 
     /* 浮层深色专用(HarmonyOS/macOS 风):背景比 surface 亮一档 + 1px 亮描边 */
     --popover-bg: #232B36;
     --popover-border: rgba(255, 255, 255, .09);
+
+    /* 交互态深色专用：选中底明显亮于 surface（蓝/紫 tint），悬停底同浮层亮度。
+       此前选中行用 --brand-50/--ai-50（只比 surface 亮 1~2 亮度），边界几乎不可辨；
+       独立的 sel 色保证「选中」与「普通软色块」拉开层次，又不动浅色主题。 */
+    --sel-bg: #2C3A52;
+    --sel-ai-bg: #332B52;
+    --hover-bg: #232B36;
 
     --code-bg: #161B21;
     --scrollbar-thumb: #344054;
@@ -178,6 +193,13 @@
     border: 1px solid var(--popover-border);
     box-shadow: var(--shadow-pop);
   }
+
+  /* 交互态统一外观（仅深色生效）：
+     layer-sel    —— 选中底（brand 蓝 tint），配 bg-brand-50 等浅色原值一起用
+     layer-sel-ai —— 选中底（ai 紫 tint）
+     浅色下无定义，保持原有样式零变化。悬停底用 dark:hover:bg-[var(--hover-bg)] 直接接入。 */
+  .dark .layer-sel { background: var(--sel-bg); }
+  .dark .layer-sel-ai { background: var(--sel-ai-bg); }
 
   html {
     -webkit-font-smoothing: antialiased;
@@ -206,6 +228,17 @@
     transition-property: background-color, border-color, color, fill, stroke, box-shadow !important;
     transition-duration: 200ms !important;
     transition-timing-function: cubic-bezier(.4, 0, .2, 1) !important;
+  }
+
+  /* 涟漪揭示期间关闭所有元素自身的 CSS 过渡（仅 ThemeRipple 主题切换时挂上）：
+     深浅切换的视觉过渡只由 overlay 的 mask 圆孔承担。若放行各组件自带的
+     transition-colors（侧栏选中项/导航行/卡片等），它们会在 .dark 翻转瞬间
+     自行过渡，先于涟漪到达就变成新色——即「点击瞬间变深色、涟漪经过仍深色」的闪烁。
+     挂上本类后元素在揭示边界处瞬时对齐到新旧主题，严格「涟漪经过才变色」。 */
+  html.theme-rippling *,
+  html.theme-rippling *::before,
+  html.theme-rippling *::after {
+    transition: none !important;
   }
 
   h1, h2, h3, h4, strong, b {

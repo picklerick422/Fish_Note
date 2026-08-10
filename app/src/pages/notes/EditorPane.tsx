@@ -15,7 +15,7 @@ import {
 import { useNavigate } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
 import { format } from 'date-fns'
-import { Check, ChevronDown, Loader2, Plus, X } from 'lucide-react'
+import { Check, ChevronDown, Link2, Loader2, Plus, X } from 'lucide-react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
@@ -31,6 +31,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { relTime, wordCount } from '@/lib/date'
+import { getRelatedTargets } from '@/lib/related'
 import { notify } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { useNotesStore } from '@/store/useNotesStore'
@@ -156,6 +157,10 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
   const [askInput, setAskInput] = useState('')
   const [tagInput, setTagInput] = useState<string | null>(null)
   const [ratio, setRatio] = useState(0.5)
+
+  // 被知识卡片关联回显（只读）：入链中 kind='knowledge' 的卡片；每次渲染现算，
+  // store 变更（如知识页新增关联）会触发本组件重渲染，无需 memo
+  const linkingCards = note ? getRelatedTargets(note.id).filter((n) => n.kind === 'knowledge') : []
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const previewRef = useRef<HTMLDivElement | null>(null)
@@ -720,6 +725,30 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
             </button>
           )}
         </div>
+
+        {/* 被关联回显（只读）：知识卡片关联了本条便签时，此处展示并可跳转 */}
+        {linkingCards.length > 0 && (
+          <>
+            <span className="h-3 w-px bg-line" />
+            <span className="flex items-center gap-1.5 text-xs">
+              <Link2 size={12} className="shrink-0 text-ai-500" />
+              <span className="text-ink-400">关联卡片</span>
+              {linkingCards.map((c, i) => (
+                <span key={c.id} className="flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/knowledge?open=${c.id}`)}
+                    className="max-w-40 truncate text-ai-600 transition-colors hover:text-ai-700 hover:underline"
+                    title={`知识卡片「${c.title}」`}
+                  >
+                    {c.title}
+                  </button>
+                  {i < linkingCards.length - 1 && <span className="mx-1 text-ink-300">·</span>}
+                </span>
+              ))}
+            </span>
+          </>
+        )}
       </div>
 
       {/* 3.2 工具栏 */}

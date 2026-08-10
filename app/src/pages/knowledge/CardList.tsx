@@ -213,7 +213,7 @@ function CardRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit
           onClick={onSelect}
           className={cn(
             'group relative w-full cursor-pointer rounded-md border p-3 text-left transition-colors duration-150',
-            active ? 'border-ai-400 bg-ai-50 shadow-card' : 'border-line hover:shadow-card',
+            active ? 'layer-sel-ai border-ai-400 bg-ai-50 shadow-card' : 'border-line hover:shadow-card',
           )}
         >
           {/* 选中左缘 3px 紫条（弹簧滑动） */}
@@ -309,7 +309,7 @@ function FileRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit
           onClick={onSelect}
           className={cn(
             'group relative flex w-full cursor-pointer items-center gap-2.5 rounded-md border p-2.5 text-left transition-colors duration-150',
-            active ? 'border-ai-400 bg-ai-50 shadow-card' : 'border-line hover:shadow-card',
+            active ? 'layer-sel-ai border-ai-400 bg-ai-50 shadow-card' : 'border-line hover:shadow-card',
           )}
         >
           {/* 选中左缘 3px 紫条（与卡片行共用 layoutId，切换分类时弹簧滑动） */}

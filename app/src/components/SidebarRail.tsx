@@ -105,8 +105,8 @@ export default function SidebarRail() {
                       className={cn(
                         'group relative flex h-11 w-11 items-center justify-center rounded-md transition-colors duration-150',
                         isActive
-                          ? 'border border-line bg-surface shadow-card'
-                          : 'border border-transparent hover:bg-subtle',
+                          ? 'layer-sel border border-line bg-surface shadow-card'
+                          : 'border border-transparent hover:bg-subtle dark:hover:bg-[var(--hover-bg)]',
                       )}
                     >
                       {isActive && (
@@ -148,7 +148,7 @@ export default function SidebarRail() {
                 type="button"
                 aria-label={`当前${themeLabel}，点击切换`}
                 onClick={cycleTheme}
-                className="flex h-11 w-11 items-center justify-center rounded-md text-ink-400 transition-colors duration-150 hover:bg-subtle hover:text-ink-900"
+                className="flex h-11 w-11 items-center justify-center rounded-md text-ink-400 transition-colors duration-150 hover:bg-subtle hover:text-ink-900 dark:hover:bg-[var(--hover-bg)]"
               >
                 <motion.span
                   key={themeMode}
@@ -174,7 +174,7 @@ export default function SidebarRail() {
                   <span
                     className={cn(
                       'relative flex h-11 w-11 items-center justify-center rounded-md transition-colors duration-150',
-                      isActive ? 'border border-line bg-surface shadow-card' : 'border border-transparent hover:bg-subtle',
+                      isActive ? 'layer-sel border border-line bg-surface shadow-card' : 'border border-transparent hover:bg-subtle dark:hover:bg-[var(--hover-bg)]',
                     )}
                   >
                     <Settings2 size={20} strokeWidth={1.8} className={isActive ? 'text-brand-600' : 'text-ink-400'} />

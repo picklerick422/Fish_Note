@@ -121,7 +121,7 @@ function Row({
       onKeyDown={(e) => e.key === 'Enter' && onClick()}
       className={cn(
         'group relative flex h-9 w-full cursor-pointer items-center gap-2 rounded-sm px-2.5 text-md transition-colors duration-150',
-        active ? 'bg-ai-50 font-medium text-ai-700' : 'text-ink-700 hover:bg-subtle',
+        active ? 'layer-sel-ai bg-ai-50 font-medium text-ai-600' : 'text-ink-700 hover:bg-subtle dark:hover:bg-[var(--hover-bg)]',
       )}
     >
       {/* 选中左缘 3px 紫条（layoutId 弹簧滑动，同便签导航） */}
@@ -166,7 +166,7 @@ function FolderRow({
               onKeyDown={(e) => e.key === 'Enter' && onSelect()}
               className={cn(
                 'relative flex w-full cursor-pointer flex-col justify-center gap-0.5 rounded-sm px-2.5 py-1.5 text-md transition-colors duration-150',
-                active ? 'bg-ai-50 font-medium text-ai-700' : 'text-ink-700 hover:bg-subtle',
+                active ? 'layer-sel-ai bg-ai-50 font-medium text-ai-600' : 'text-ink-700 hover:bg-subtle dark:hover:bg-[var(--hover-bg)]',
               )}
             >
               {/* 选中左缘 3px 紫条（与分类共用 layoutId，弹簧滑动） */}

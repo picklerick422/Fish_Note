@@ -86,7 +86,7 @@ function NavRow({ icon: Icon, dot, label, count, active, onClick, iconClassName,
       onKeyDown={(e) => e.key === 'Enter' && onClick()}
       className={cn(
         'group relative flex h-9 cursor-pointer items-center gap-2 rounded-sm px-2.5 text-md transition-colors duration-150',
-        active ? 'bg-brand-50 font-medium text-ink-900' : 'text-ink-700 hover:bg-subtle',
+        active ? 'layer-sel bg-brand-50 font-medium text-ink-900' : 'text-ink-700 hover:bg-subtle dark:hover:bg-[var(--hover-bg)]',
       )}
     >
       {active && (
@@ -347,7 +347,7 @@ export default function NotebookNav({ sel, onSelect, notebooks, counts }: Notebo
               type="button"
               onClick={() => onSelect(active ? { t: 'quick', k: 'all' } : { t: 'tag', tag })}
               className={cn(
-                'flex h-6 items-center gap-1 rounded-full px-2 text-sm transition-colors duration-150',
+                'flex h-6 items-center gap-1 rounded-full border border-transparent px-2 text-sm transition-colors duration-150 dark:border-[var(--popover-border)]',
                 active ? 'bg-brand-500 text-white' : 'bg-subtle text-ink-500 hover:bg-brand-50 hover:text-brand-700',
               )}
             >

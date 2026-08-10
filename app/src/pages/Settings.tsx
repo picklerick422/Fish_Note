@@ -110,7 +110,7 @@ export default function Settings() {
                   onClick={() => jump(item.id)}
                   className={cn(
                     'relative flex h-[38px] w-full items-center gap-2.5 rounded-sm px-3 text-md transition-colors duration-150',
-                    selected ? 'bg-brand-50 font-medium text-brand-700' : 'text-ink-500 hover:bg-subtle hover:text-ink-900',
+                    selected ? 'layer-sel bg-brand-50 font-medium text-brand-700' : 'text-ink-500 hover:bg-subtle dark:hover:bg-[var(--hover-bg)] hover:text-ink-900',
                   )}
                 >
                   {selected && (

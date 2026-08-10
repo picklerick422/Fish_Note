@@ -83,7 +83,7 @@ export default function NoteListCard({ note, active, flash, isDark, onClick, onC
           onClick={onClick}
           className={cn(
             'group relative cursor-pointer rounded-md border p-3 transition-shadow duration-150 hover:shadow-card',
-            active ? 'border-brand-500 bg-brand-50' : 'border-line',
+            active ? 'layer-sel border-brand-500 bg-brand-50' : 'border-line',
           )}
           style={{ background: active ? undefined : (bg ?? 'var(--surface)') }}
         >

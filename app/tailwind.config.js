@@ -67,9 +67,11 @@ module.exports = {
         ai: {
           50: "var(--ai-50)",
           100: "var(--ai-100)",
+          200: "var(--ai-200)",
           400: "var(--ai-400)",
           500: "var(--ai-500)",
           600: "var(--ai-600)",
+          700: "var(--ai-700)",
         },
         heat: {
           0: "var(--heat-0)",
