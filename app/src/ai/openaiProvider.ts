@@ -596,8 +596,20 @@ class OpenAIProvider implements AIProvider {
 
   async generateStudyPlan(input: GenerateStudyPlanInput, opts?: StreamOptions): Promise<StudyPlanGroup[]> {
     const { currentScore, targetScore, examDate, weeklyHours } = input
-    const systemPrompt = `你是 IELTS 学习规划师。用户当前 ${currentScore} 分，目标 ${targetScore} 分，考试日期 ${examDate}，每周 ${weeklyHours}h。
-按周划分学习阶段（备考时间长则 4 阶段：基础/强化/提升/冲刺，短则 3 阶段：基础夯实/强化突破/冲刺模拟），每阶段含 4-6 个 PlanItem。
+    // 必须告诉模型「今天」与剩余备考时长：LLM 不知道当前日期，否则会按
+    // 默认周期（约 15 周）规划，与用户实际考试日期脱节
+    const today = format(new Date(), 'yyyy-MM-dd')
+    const examTs = new Date(examDate).getTime()
+    const remainingDays = Number.isFinite(examTs) ? Math.max(0, Math.ceil((examTs - Date.now()) / 86400000)) : 45
+    const remainingWeeks = Math.max(1, Math.ceil(remainingDays / 7))
+    const phaseRule =
+      remainingWeeks <= 2
+        ? `仅剩约 ${remainingWeeks} 周：只安排 1-2 个冲刺阶段，以真题模拟与查漏补缺为主`
+        : remainingWeeks <= 6
+          ? `剩余约 ${remainingWeeks} 周：安排 3 个阶段（基础夯实 / 强化突破 / 冲刺模拟）`
+          : `剩余约 ${remainingWeeks} 周：安排 4 个阶段（基础 / 强化 / 提升 / 冲刺）`
+    const systemPrompt = `你是 IELTS 学习规划师。今天是 ${today}，用户考试日期 ${examDate}，距考试约 ${remainingDays} 天（约 ${remainingWeeks} 周）。用户当前 ${currentScore} 分，目标 ${targetScore} 分，每周 ${weeklyHours}h。
+${phaseRule}。各阶段标题中的周数区间必须落在 ${today} 起的剩余 ${remainingWeeks} 周内，且各阶段周数之和约等于 ${remainingWeeks} 周，不得按更长的备考周期规划。每阶段含 4-6 个 PlanItem。
 返回纯 JSON 数组（不要代码块包裹）：
 [{
   "title": "🎯 强化突破（第 3-5 周）",
