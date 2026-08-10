@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { BookOpen, ListTodo, PenLine, Timer } from 'lucide-react'
+import type { BookPhase } from './BookScene'
 
 const FEATURES = [
   { key: 'writing', icon: PenLine, iconBg: 'bg-ai-50 text-ai-500', title: '写作批改', desc: 'AI 评分 + 逐句建议，精准提升' },
@@ -10,86 +10,16 @@ const FEATURES = [
 ]
 
 interface Props {
-  /** 是否播放小鱼钻出动效（首次进入雅思模式为 true，从子页面返回为 false） */
-  showAnimation: boolean
+  /** 钻出阶段（由父组件驱动：book→emerge→ready），ready 前标题/卡片保持隐藏 */
+  phase: BookPhase
   onSelectFeature: (feature: string) => void
 }
 
-/** IELTS 模式欢迎页 — 严格基于 EmptyWelcome 的布局结构 */
-export default function IELTSWelcome({ showAnimation, onSelectFeature }: Props) {
-  const [phase, setPhase] = useState<'book' | 'emerge' | 'ready'>(showAnimation ? 'book' : 'ready')
-  const timerRef = useRef<ReturnType<typeof setTimeout>[]>([])
-
-  useEffect(() => {
-    if (!showAnimation) { setPhase('ready'); return }
-    // 阶段控制
-    const t1 = setTimeout(() => setPhase('emerge'), 400)
-    const t2 = setTimeout(() => setPhase('ready'), 2000)
-    timerRef.current = [t1, t2]
-    return () => timerRef.current.forEach(clearTimeout)
-  }, [showAnimation])
-
+/** IELTS 模式欢迎页正文 — 书场景（回忆书+小鱼）由父组件 BookScene 常驻渲染，
+ *  本组件仅负责标题与功能卡，样式严格对齐 EmptyWelcome 布局结构。 */
+export default function IELTSWelcome({ phase, onSelectFeature }: Props) {
   return (
-    <div className="flex flex-col items-center px-4 pb-12 pt-[5vh]">
-      {/* ── 书插图 + 小鱼（animate-float-breathe 在父容器上，鱼和书一起浮动）── */}
-      <motion.div
-        initial={{ y: 12, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
-      >
-        <div className="relative">
-          {/* 回忆书（与 EmptyWelcome 完全一致的浮动动画） */}
-          <div className="animate-float-breathe">
-            <img
-              src="./empty-memory.svg"
-              alt=""
-              width={240}
-              height={180}
-            />
-          </div>
-
-          {/* 小鱼 — 定位于书中央，独立浮动相位（3.2s vs 书4s = 视觉相位差）。
-              出现后常驻：不做条件挂载/退场动画，钻出动画播完即保持。
-              用 flex 居中代替 -translate-1/2 —— framer-motion 用内联 transform
-              覆盖 className 的 translate，原先会导致鱼偏移；ready 阶段显式保留
-              scale/opacity=1，保证动画放到最大最清晰后鱼不掉帧、不消失。 */}
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <motion.img
-              src="./mascot-fish-ielts.svg"
-              alt=""
-              style={{ width: 96 }}
-              initial={showAnimation ? { scale: 0, opacity: 0, y: 0, rotate: 25 } : { scale: 1, opacity: 1 }}
-              animate={
-                phase === 'emerge'
-                  ? { scale: [0, 1.3, 1.05, 1], opacity: [0, 1, 1, 1], y: [0, -36, -24, -18], rotate: [0, -14, 6, 0] }
-                  : phase === 'ready'
-                    ? { scale: 1, opacity: 1, y: [-22, -14, -22], rotate: 0 }
-                    : {}
-              }
-              transition={
-                phase === 'emerge'
-                  ? { duration: 1.4, times: [0, 0.4, 0.75, 1], ease: 'easeOut' }
-                  : phase === 'ready'
-                    ? { y: { duration: 3.2, ease: 'easeInOut', repeat: Infinity, delay: 0.6 }, scale: { duration: 0.2 }, opacity: { duration: 0.2 }, rotate: { duration: 0.2 } }
-                    : { duration: 0.2 }
-              }
-            />
-          </div>
-
-          {/* 气泡（仅动画阶段） */}
-          {phase === 'emerge' &&
-            [0, 1, 2].map((i) => (
-              <motion.span
-                key={i}
-                className="absolute left-1/2 top-1/2 h-2 w-2 rounded-full bg-ai-400/60 pointer-events-none"
-                initial={{ opacity: 0, y: 0, x: 0, scale: 0 }}
-                animate={{ opacity: [0, 0.7, 0], y: [0, -48 - i * 18], x: [0, (i - 1) * 13], scale: [0, 1, 0.3] }}
-                transition={{ delay: 0.2 + i * 0.18, duration: 1.3, ease: 'easeOut' }}
-              />
-            ))}
-        </div>
-      </motion.div>
-
+    <div className="flex flex-col items-center">
       {/* ── 标题（与 EmptyWelcome 样式完全一致）── */}
       <h1 className="mt-6 flex text-4xl font-bold leading-8 text-ink-900">
         {'雅思备考助手'.split('').map((ch, i) => (

@@ -147,11 +147,15 @@
     --ok: #4ADE80;
     --ok-soft: #14301F;
 
-    /* dark shadows: opacity ×1.6 */
-    --shadow-card: 0 1px 2px rgba(0, 0, 0, .07);
-    --shadow-hover: 0 8px 24px -8px rgba(0, 0, 0, .19);
-    --shadow-pop: 0 16px 48px -12px rgba(0, 0, 0, .29);
-    --shadow-ai: 0 0 0 1px rgba(167, 139, 250, .35), 0 8px 32px -8px rgba(139, 92, 246, .48);
+    /* dark shadows: 黑色投影(与底色拉开距离) + 白色低透明度柔影(深色下唯一可见的抬升感) */
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, .45), 0 0 16px -4px rgba(255, 255, 255, .06);
+    --shadow-hover: 0 8px 24px -8px rgba(0, 0, 0, .5), 0 0 24px -4px rgba(255, 255, 255, .09);
+    --shadow-pop: 0 16px 48px -12px rgba(0, 0, 0, .6), 0 0 40px -8px rgba(255, 255, 255, .12);
+    --shadow-ai: 0 0 0 1px rgba(167, 139, 250, .4), 0 8px 32px -8px rgba(139, 92, 246, .55);
+
+    /* 浮层深色专用(HarmonyOS/macOS 风):背景比 surface 亮一档 + 1px 亮描边 */
+    --popover-bg: #232B36;
+    --popover-border: rgba(255, 255, 255, .09);
 
     --code-bg: #161B21;
     --scrollbar-thumb: #344054;
@@ -165,6 +169,14 @@
     --overlay: rgba(0, 0, 0, .55);
     --tooltip-bg: rgba(37, 45, 56, .96);
     --tooltip-fg: #E4E7EC;
+  }
+
+  /* 浮层统一外观(HarmonyOS/macOS 风):亮底 + 1px 亮描边 + pop 阴影。
+     仅深色生效——浅色下保持各组件的原有样式,实现「深色加强、浅色零变化」。 */
+  .dark .layer-float {
+    background: var(--popover-bg);
+    border: 1px solid var(--popover-border);
+    box-shadow: var(--shadow-pop);
   }
 
   html {

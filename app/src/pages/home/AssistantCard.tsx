@@ -53,7 +53,7 @@ export default function AssistantCard() {
       initial={{ y: 14, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ delay: 0.64, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-      className="col-span-12 flex flex-col rounded-xl border border-ai-500/10 bg-ai-50 p-6 xl:col-span-4"
+      className="col-span-12 flex flex-col rounded-xl border border-line bg-surface p-6 shadow-card xl:col-span-4"
     >
       <div className="flex shrink-0 items-center gap-3">
         <img src="./mascot-fish.svg" alt="小鱼" className="h-16 w-16 animate-float-breathe" />

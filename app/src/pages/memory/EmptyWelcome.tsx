@@ -21,14 +21,15 @@ interface EmptyWelcomeProps {
   onPick: (question: string) => void
 }
 
-/** 回忆书初始空态（memory.md §2.1）：插画 + 词级 stagger 标题 + 2×2 建议问题卡 */
+/** 回忆书初始空态正文（memory.md §2.1）：词级 stagger 标题 + 2×2 建议问题卡。
+ *  回忆书插画由小鱼助手父组件的 BookScene 常驻渲染（跨模式切换不重挂）。 */
 export default function EmptyWelcome({ totalNotes, liveNotes, onPick }: EmptyWelcomeProps) {
   const navigate = useNavigate()
 
   // 无便签数据态（memory.md 状态与边界）
   if (liveNotes === 0) {
     return (
-      <div className="flex flex-col items-center pt-[10vh] text-center">
+      <div className="flex flex-col items-center text-center">
         <motion.div
           initial={{ y: 12, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
@@ -67,16 +68,7 @@ export default function EmptyWelcome({ totalNotes, liveNotes, onPick }: EmptyWel
   }
 
   return (
-    <div className="flex flex-col items-center pt-[10vh]">
-      {/* 插画：y 12→0 入场 + 4s 呼吸浮动 */}
-      <motion.div
-        initial={{ y: 12, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
-      >
-        <img src="./empty-memory.svg" alt="" width={240} height={180} className="animate-float-breathe" />
-      </motion.div>
-
+    <div className="flex flex-col items-center">
       {/* 标题：词级（逐字）stagger 60ms */}
       <h1 className="mt-6 flex text-4xl font-bold leading-8 text-ink-900" aria-label={TITLE}>
         {TITLE.split('').map((ch, i) => (

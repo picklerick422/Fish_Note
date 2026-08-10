@@ -401,7 +401,7 @@ export default function KnowledgePage() {
                   onReextract={() => setReextractCard(selected)}
                 />
               ) : (
-                <CardDetailEmpty />
+                <CardDetailEmpty onNew={createCard} />
               )}
             </motion.div>
           </AnimatePresence>

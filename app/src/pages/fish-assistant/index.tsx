@@ -31,6 +31,7 @@ import { useAIReady } from '@/store/useSettingsStore'
 import { useIELTSStore } from '@/store/useIELTSStore'
 import type { ChatMessage, KnowledgeLevel } from '@/types'
 import IELTSWelcome from './IELTSWelcome'
+import BookScene, { type BookPhase } from './BookScene'
 import FeatureShell from './FeatureShell'
 import WritingTab from './WritingTab'
 import PlanTab from './PlanTab'
@@ -177,6 +178,24 @@ export default function FishAssistant() {
 
   // 小鱼动画控制：仅手动切换开关时播放，刷新页面/子页面返回均不播放
   const [fishAnimPlayed, setFishAnimPlayed] = useState(true)
+
+  // 书场景钻出阶段（book→emerge→ready）：随 fishAnimPlayed 驱动。
+  // 书本体常驻挂载不受影响，仅小鱼按阶段钻出/悬浮
+  const [bookPhase, setBookPhase] = useState<BookPhase>('ready')
+  useEffect(() => {
+    if (!ieltsEnabled) return
+    if (fishAnimPlayed) {
+      setBookPhase('ready')
+      return
+    }
+    setBookPhase('book')
+    const t1 = setTimeout(() => setBookPhase('emerge'), 400)
+    const t2 = setTimeout(() => setBookPhase('ready'), 2000)
+    return () => {
+      clearTimeout(t1)
+      clearTimeout(t2)
+    }
+  }, [ieltsEnabled, fishAnimPlayed])
 
   const handleIELTSToggle = useCallback(
     (on: boolean) => {
@@ -474,7 +493,7 @@ export default function FishAssistant() {
       initial={{ y: 12, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-      className={`mx-auto flex w-full flex-col ${isFeature ? 'max-w-none' : 'h-[calc(100dvh-136px)] min-h-[420px] max-w-[780px]'}`}
+      className={`relative mx-auto flex w-full flex-col ${isFeature ? 'max-w-none' : 'h-[calc(100dvh-136px)] min-h-[420px] max-w-[780px]'}`}
       style={
         // 功能子页面与知识库同构：反向抵消 main 的 gutter，精确铺满整屏。
         // 原先 h-[calc(100dvh-136px)] 硬编码比实际可用高度矮 40-70px，子页面底部露出大块空白
@@ -488,45 +507,45 @@ export default function FishAssistant() {
           : undefined
       }
     >
-      {!ieltsEnabled ? (
-        /* ═══ 默认回忆书模式 ═══ */
-        <>
-          {messages.length === 0 ? (
-            <div className="flex-1 overflow-y-auto">
-              <EmptyWelcome totalNotes={counts.total} liveNotes={liveNotes} onPick={typeAndSend} />
+      {/* 常驻内容层：空态场景 / 消息列表 + 输入条。功能子页打开时隐藏但保持挂载，
+          保证回忆书浮动相位在模式切换与子页往返间不重置 */}
+      <div className={`flex min-h-0 flex-1 flex-col ${isFeature ? 'invisible' : ''}`}>
+        {messages.length === 0 ? (
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div className="flex min-h-full flex-col items-center justify-center px-4 py-6">
+              {/* 书场景：跨模式常驻（鱼仅雅思模式叠加；无便签时回忆书页不显示书） */}
+              {(ieltsEnabled || liveNotes > 0) && (
+                <BookScene
+                  showFish={ieltsEnabled}
+                  animateEmergence={!fishAnimPlayed}
+                  phase={bookPhase}
+                />
+              )}
+              {ieltsEnabled ? (
+                <IELTSWelcome phase={bookPhase} onSelectFeature={handleFeatureSelect} />
+              ) : (
+                <EmptyWelcome totalNotes={counts.total} liveNotes={liveNotes} onPick={typeAndSend} />
+              )}
             </div>
-          ) : (
-            messageList
-          )}
-          {chatInputBar}
-          {sourceDrawer}
-        </>
-      ) : ieltsView === 'hub' ? (
-        /* ═══ IELTS Hub：与默认模式结构一致，仅欢迎页不同 ═══ */
-        <>
-          {messages.length === 0 ? (
-            <div className="flex-1 overflow-y-auto">
-              <IELTSWelcome
-                showAnimation={!fishAnimPlayed}
-                onSelectFeature={handleFeatureSelect}
-              />
-            </div>
-          ) : (
-            messageList
-          )}
-          {chatInputBar}
-          {sourceDrawer}
-        </>
-      ) : (
-        /* ═══ IELTS 功能子页面 ═══ */
+          </div>
+        ) : (
+          messageList
+        )}
+        {chatInputBar}
+        {sourceDrawer}
+      </div>
+
+      {/* ═══ IELTS 功能子页面：绝对定位覆盖，常驻内容层在其下保持挂载 ═══ */}
+      {isFeature && (
         <AnimatePresence mode="wait">
-          <FeatureShell
-            key={activeFeature}
-            title={FEATURE_LABELS[activeFeature ?? ''] ?? ''}
-            onBack={handleBackToHub}
-          >
-            {renderFeature()}
-          </FeatureShell>
+          <div key={activeFeature} className="absolute inset-0 z-10 flex flex-col">
+            <FeatureShell
+              title={FEATURE_LABELS[activeFeature ?? ''] ?? ''}
+              onBack={handleBackToHub}
+            >
+              {renderFeature()}
+            </FeatureShell>
+          </div>
         </AnimatePresence>
       )}
 

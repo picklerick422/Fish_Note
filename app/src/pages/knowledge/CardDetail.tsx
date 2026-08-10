@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router'
-import { FileText, FilePlus2, FolderOpen, MessagesSquare, NotebookPen, Pin, PinOff, Sparkles, Trash2, Pencil } from 'lucide-react'
+import { FileText, FilePlus2, FolderOpen, MessagesSquare, NotebookPen, Pin, PinOff, Plus, Sparkles, Trash2, Pencil } from 'lucide-react'
 import type { Note } from '@/types'
 import { KNOWLEDGE_LEVELS } from '@/types'
 import { cn } from '@/lib/utils'
@@ -185,14 +185,23 @@ export default function CardDetail({ card, onEdit, onDelete, onTogglePin, onReex
 }
 
 /** 未选中卡片时的右侧空态 */
-export function CardDetailEmpty() {
+export function CardDetailEmpty({ onNew }: { onNew?: () => void }) {
   return (
-    <EmptyState
-      image="./empty-knowledge.svg"
-      imageWidth={180}
-      title="选择一张知识卡片"
-      description="从左侧列表选择卡片查看详情，或新建一张卡片"
-      className="py-20"
-    />
+    <div className="flex h-full items-center justify-center">
+      <EmptyState
+        image="./empty-knowledge.svg"
+        imageWidth={240}
+        title="选择一张知识卡片"
+        description="从左侧列表选择卡片查看详情，或新建一张卡片"
+        action={
+          onNew ? (
+            <Button onClick={onNew} className="rounded-sm">
+              <Plus size={16} />
+              新建卡片
+            </Button>
+          ) : undefined
+        }
+      />
+    </div>
   )
 }
