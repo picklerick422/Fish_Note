@@ -37,13 +37,14 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
+import { useNotePreview } from '@/hooks/useNotePreview'
 import { relTime, wordCount } from '@/lib/date'
 import { downloadBlob } from '@/lib/download'
 import { notify } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { useNotesStore } from '@/store/useNotesStore'
 import type { Note } from '@/types'
-import { NOTE_COLORS, colorBg, plainExcerpt } from './constants'
+import { NOTE_COLORS, noteBgVars, plainExcerpt } from './constants'
 
 /** 导出 .md 文件（统一走 lib/download：鸿蒙壳内自动切原生桥） */
 export function exportNoteMd(note: Note) {
@@ -57,24 +58,26 @@ interface NoteListCardProps {
   active: boolean
   /** 新建高亮闪烁 600ms */
   flash?: boolean
-  isDark: boolean
   onClick: () => void
   /** 沉淀为知识卡片（复制生成，原便签保留） */
   onConvert?: () => void
 }
 
-export default function NoteListCard({ note, active, flash, isDark, onClick, onConvert }: NoteListCardProps) {
+export default function NoteListCard({ note, active, flash, onClick, onConvert }: NoteListCardProps) {
   const notebooks = useNotesStore((s) => s.notebooks)
   const togglePin = useNotesStore((s) => s.togglePin)
   const updateNote = useNotesStore((s) => s.updateNote)
   const deleteNote = useNotesStore((s) => s.deleteNote)
 
-  const bg = colorBg(note.color, isDark)
+  const bgVars = noteBgVars(note.color)
+  // 悬浮预览：hover/focus 触发，见 NotePreviewLayer
+  const preview = useNotePreview(note.id)
 
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <motion.div
+          {...preview}
           layout="position"
           initial={{ y: 8, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
@@ -83,9 +86,9 @@ export default function NoteListCard({ note, active, flash, isDark, onClick, onC
           onClick={onClick}
           className={cn(
             'group relative cursor-pointer rounded-md border p-3 transition-shadow duration-150 hover:shadow-card',
-            active ? 'layer-sel border-brand-500 bg-brand-50' : 'border-line',
+            active ? 'layer-sel border-brand-500 bg-brand-50' : 'border-line note-bg',
           )}
-          style={{ background: active ? undefined : (bg ?? 'var(--surface)') }}
+          style={!active ? bgVars : undefined}
         >
           {/* 选中左缘 3px 绿条 */}
           {active && (

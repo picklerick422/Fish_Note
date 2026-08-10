@@ -9,6 +9,7 @@ import Tag from '@/components/shared/Tag'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ChatMessage, NoteSource } from '@/types'
 import { useNoteById } from '@/store/useNotesStore'
+import { useNotePreview } from '@/hooks/useNotePreview'
 import { COPY_FAIL_HINT, copyText } from '@/lib/clipboard'
 import { wordCount } from '@/lib/date'
 import { notify } from '@/lib/toast'
@@ -23,9 +24,12 @@ interface SourceCardProps {
 function SourceCard({ source, onOpenSource }: SourceCardProps) {
   const navigate = useNavigate()
   const note = useNoteById(source.noteId)
+  // 悬浮预览：hover/focus 触发，见 NotePreviewLayer
+  const preview = useNotePreview(source.noteId)
   return (
     <div className="group relative h-[88px] w-[200px] shrink-0">
       <button
+        {...preview}
         type="button"
         onClick={() => onOpenSource(source.noteId)}
         className="flex h-full w-full flex-col rounded-md border border-line bg-surface p-3 text-left shadow-card transition-all duration-150 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-hover"

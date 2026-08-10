@@ -21,6 +21,7 @@ import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import { getAIProvider, isAbortError } from '@/ai'
 import { useRecordInteraction } from '@/hooks/useRecordInteraction'
+import { useNotePreview } from '@/hooks/useNotePreview'
 import EmptyState from '@/components/shared/EmptyState'
 import Tag from '@/components/shared/Tag'
 import { Button } from '@/components/ui/button'
@@ -42,6 +43,29 @@ import MarkdownEditor from './MarkdownEditor'
 import Toolbar, { AI_ACTIONS, type AIAction, type ViewMode } from './Toolbar'
 import { KIND_LABEL, suggestTags, suggestTitle } from './constants'
 import { applyOp, type ToolbarOp } from './markdownOps'
+
+/* ---------------- 关联卡片回显 chip ---------------- */
+
+/** 被关联知识卡片 chip：悬浮预览卡片内容 + 点击跳转知识库 */
+function LinkingCardChip({ card, last }: { card: Note; last: boolean }) {
+  const navigate = useNavigate()
+  // 悬浮预览：hover/focus 触发，见 NotePreviewLayer
+  const preview = useNotePreview(card.id)
+  return (
+    <span className="flex items-center">
+      <button
+        {...preview}
+        type="button"
+        onClick={() => navigate(`/knowledge?open=${card.id}`)}
+        className="max-w-40 truncate text-ai-600 transition-colors hover:text-ai-700 hover:underline"
+        title={`知识卡片「${card.title}」`}
+      >
+        {card.title}
+      </button>
+      {!last && <span className="mx-1 text-ink-300">·</span>}
+    </span>
+  )
+}
 
 /* ---------------- AI 任务状态 ---------------- */
 
@@ -734,17 +758,7 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
               <Link2 size={12} className="shrink-0 text-ai-500" />
               <span className="text-ink-400">关联卡片</span>
               {linkingCards.map((c, i) => (
-                <span key={c.id} className="flex items-center">
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/knowledge?open=${c.id}`)}
-                    className="max-w-40 truncate text-ai-600 transition-colors hover:text-ai-700 hover:underline"
-                    title={`知识卡片「${c.title}」`}
-                  >
-                    {c.title}
-                  </button>
-                  {i < linkingCards.length - 1 && <span className="mx-1 text-ink-300">·</span>}
-                </span>
+                <LinkingCardChip key={c.id} card={c} last={i === linkingCards.length - 1} />
               ))}
             </span>
           </>

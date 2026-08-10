@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useFocusTrap } from '@/hooks/useFocusTrap'
+import { useNotePreview } from '@/hooks/useNotePreview'
 import { useNotesStore } from '@/store/useNotesStore'
 import { useUIStore } from '@/store/useUIStore'
 
@@ -27,6 +28,50 @@ interface PaletteItem {
   icon: LucideIcon
   ai?: boolean
   run: () => void
+}
+
+interface PaletteRowProps {
+  item: PaletteItem
+  flatIndex: number
+  active: boolean
+  onMouseEnter: () => void
+}
+
+/** 命令面板单行：最近打开项（open-<noteId>）悬浮预览内容 */
+function PaletteRow({ item, flatIndex, active, onMouseEnter }: PaletteRowProps) {
+  // 仅「最近打开」的便签项有预览；其余命令项不触发
+  const noteId = item.id.startsWith('open-') ? item.id.slice('open-'.length) : null
+  // 悬浮预览：hover/focus 触发，见 NotePreviewLayer
+  const preview = useNotePreview(noteId)
+  return (
+    <button
+      {...preview}
+      type="button"
+      id={`palette-opt-${flatIndex}`}
+      role="option"
+      aria-selected={active}
+      data-index={flatIndex}
+      onClick={item.run}
+      onMouseEnter={onMouseEnter}
+      className={cn(
+        'relative flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-md',
+        active ? 'bg-subtle text-ink-900' : 'text-ink-700',
+      )}
+    >
+      {active && (
+        <motion.span
+          layoutId="palette-active"
+          className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-brand-500"
+          transition={{ type: 'spring', stiffness: 500, damping: 35 }}
+        />
+      )}
+      <item.icon size={16} className={item.ai ? 'text-ai-500' : 'text-ink-400'} />
+      <span className="flex-1 truncate">{item.label}</span>
+      {item.hint && (
+        <span className="font-mono text-xs text-ink-300">{item.hint}</span>
+      )}
+    </button>
+  )
 }
 
 /** ⌘K / Ctrl+K 全局命令面板（design.md §6.3） */
@@ -173,32 +218,12 @@ function PalettePanel() {
               {showGroup && (
                 <div className="px-2.5 pb-1 pt-2.5 text-sm tracking-[0.02em] text-ink-400">{item.group}</div>
               )}
-              <button
-                type="button"
-                id={`palette-opt-${flatIndex}`}
-                role="option"
-                aria-selected={flatIndex === index}
-                data-index={flatIndex}
-                onClick={item.run}
+              <PaletteRow
+                item={item}
+                flatIndex={flatIndex}
+                active={flatIndex === index}
                 onMouseEnter={() => setIndex(flatIndex)}
-                className={cn(
-                  'relative flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-md',
-                  flatIndex === index ? 'bg-subtle text-ink-900' : 'text-ink-700',
-                )}
-              >
-                {flatIndex === index && (
-                  <motion.span
-                    layoutId="palette-active"
-                    className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-brand-500"
-                    transition={{ type: 'spring', stiffness: 500, damping: 35 }}
-                  />
-                )}
-                <item.icon size={16} className={item.ai ? 'text-ai-500' : 'text-ink-400'} />
-                <span className="flex-1 truncate">{item.label}</span>
-                {item.hint && (
-                  <span className="font-mono text-xs text-ink-300">{item.hint}</span>
-                )}
-              </button>
+              />
             </div>
           ))}
         </div>

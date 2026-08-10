@@ -1,6 +1,7 @@
 /**
  * 便签页共享常量与小工具
  */
+import type { CSSProperties } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import {
   BookOpen,
@@ -36,12 +37,19 @@ export const NOTE_COLORS: NoteColor[] = [
   { key: 'lavender', label: '薰紫', light: '#F3E8FF', dark: 'rgba(243,232,255,0.12)' },
 ]
 
-/** 用户设置的颜色存 light hex；根据主题返回卡片底色 */
-export function colorBg(hex: string | undefined, isDark: boolean): string | undefined {
-  if (!hex) return undefined
+/** 便签底色 CSS 变量：浅/深主题两套值，由 .note-bg 类消费（见 index.css）。
+    主题切换只翻转 .dark 类，不再触发 JS 按主题重算底色（避免便签多时切换主题重渲）。 */
+export interface NoteBgVars extends CSSProperties {
+  '--nc-light': string
+  '--nc-dark': string
+}
+
+/** 用户设置的颜色存 light hex；映射为浅/深两套 CSS 变量（无颜色时均回退 var(--surface)） */
+export function noteBgVars(hex: string | undefined): NoteBgVars {
+  if (!hex) return { '--nc-light': 'var(--surface)', '--nc-dark': 'var(--surface)' }
   const c = NOTE_COLORS.find((x) => x.light.toLowerCase() === hex.toLowerCase())
-  if (!c) return hex
-  return isDark ? c.dark : c.light
+  if (!c) return { '--nc-light': hex, '--nc-dark': hex }
+  return { '--nc-light': c.light, '--nc-dark': c.dark }
 }
 
 /** 便签墙默认色：按 id 稳定散列取一枚 pastel（白色除外），让墙天然多彩 */

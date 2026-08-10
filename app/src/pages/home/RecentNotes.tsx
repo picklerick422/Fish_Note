@@ -20,10 +20,120 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
+import { useNotePreview } from '@/hooks/useNotePreview'
 import { relTime, wordCount } from '@/lib/date'
 import { notify } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { useNotesStore } from '@/store/useNotesStore'
+import type { Note } from '@/types'
+
+interface RecentRowProps {
+  note: Note
+  index: number
+  onOpen: (id: string) => void
+  onTogglePin: (id: string) => void
+  onDelete: (id: string) => void
+}
+
+/** 首页最近便签单行：悬浮预览内容 + 置顶/更多操作 */
+function RecentRow({ note, index, onOpen, onTogglePin, onDelete }: RecentRowProps) {
+  // 悬浮预览：hover/focus 触发，见 NotePreviewLayer
+  const preview = useNotePreview(note.id)
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <motion.div
+          {...preview}
+          layout="position"
+          initial={{ x: -10, opacity: 0 }}
+          animate={{ x: 0, opacity: 1 }}
+          transition={{ delay: 0.4 + index * 0.07, duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+          onClick={() => onOpen(note.id)}
+          className="group relative flex h-14 cursor-pointer items-center gap-3 rounded-md px-2 transition-colors duration-150 hover:bg-subtle"
+        >
+          {note.pinned && (
+            <span className="absolute inset-x-2 top-0 h-[2px] rounded-full bg-amber" title="已置顶" />
+          )}
+          <Tag type={note.kind} />
+          <div className="min-w-0 flex-1 transition-transform duration-150 group-hover:translate-x-0.5">
+            <div className="truncate text-md font-medium leading-5 text-ink-900">
+              <AutoLink text={note.title} />
+            </div>
+            <div className="mt-0.5 text-sm leading-4 text-ink-400">
+              {relTime(note.updatedAt)} · {wordCount(note.contentMarkdown)} 字
+            </div>
+          </div>
+          <div className="flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
+            <button
+              type="button"
+              aria-label="置顶"
+              onClick={(e) => {
+                e.stopPropagation()
+                onTogglePin(note.id)
+              }}
+              className={cn(
+                'flex h-7 w-7 items-center justify-center rounded-sm transition-colors hover:bg-line',
+                note.pinned ? 'text-amber' : 'text-ink-400',
+              )}
+            >
+              <Pin size={14} fill={note.pinned ? 'currentColor' : 'none'} />
+            </button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="更多"
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex h-7 w-7 items-center justify-center rounded-sm text-ink-400 transition-colors hover:bg-line"
+                >
+                  <MoreHorizontal size={14} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-36 rounded-md" onClick={(e) => e.stopPropagation()}>
+                <DropdownMenuItem className="gap-2 text-body" onClick={() => { onOpen(note.id) }}>
+                  <ExternalLink size={14} />
+                  打开
+                </DropdownMenuItem>
+                <DropdownMenuItem className="gap-2 text-body" onClick={() => onTogglePin(note.id)}>
+                  {note.pinned ? <PinOff size={14} /> : <Pin size={14} />}
+                  {note.pinned ? '取消置顶' : '置顶'}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant="destructive"
+                  className="gap-2 text-body"
+                  onClick={() => { onDelete(note.id); notify.success('已移入回收站') }}
+                >
+                  <Trash2 size={14} />
+                  删除
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </motion.div>
+      </ContextMenuTrigger>
+      <ContextMenuContent className="w-36 rounded-md" onClick={(e) => e.stopPropagation()}>
+        <ContextMenuItem className="gap-2 text-body" onClick={() => { onOpen(note.id) }}>
+          <ExternalLink size={14} />
+          打开
+        </ContextMenuItem>
+        <ContextMenuItem className="gap-2 text-body" onClick={() => onTogglePin(note.id)}>
+          {note.pinned ? <PinOff size={14} /> : <Pin size={14} />}
+          {note.pinned ? '取消置顶' : '置顶'}
+        </ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem
+          variant="destructive"
+          className="gap-2 text-body"
+          onClick={() => { onDelete(note.id); notify.success('已移入回收站') }}
+        >
+          <Trash2 size={14} />
+          删除
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  )
+}
 
 /** R3 右 · 最近便签卡：5 行列表 + 置顶 + 空态 */
 export default function RecentNotes() {
@@ -84,97 +194,17 @@ export default function RecentNotes() {
       ) : (
         <div className="mt-3 flex flex-col gap-1">
           {recent.map((note, i) => (
-            <ContextMenu key={note.id}>
-              <ContextMenuTrigger asChild>
-                <motion.div
-                  layout="position"
-                  initial={{ x: -10, opacity: 0 }}
-                  animate={{ x: 0, opacity: 1 }}
-                  transition={{ delay: 0.4 + i * 0.07, duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-                  onClick={() => navigate(`/notes?open=${note.id}`)}
-                  className="group relative flex h-14 cursor-pointer items-center gap-3 rounded-md px-2 transition-colors duration-150 hover:bg-subtle"
-                >
-                  {note.pinned && (
-                    <span className="absolute inset-x-2 top-0 h-[2px] rounded-full bg-amber" title="已置顶" />
-                  )}
-                  <Tag type={note.kind} />
-                  <div className="min-w-0 flex-1 transition-transform duration-150 group-hover:translate-x-0.5">
-                    <div className="truncate text-md font-medium leading-5 text-ink-900">
-                      <AutoLink text={note.title} />
-                    </div>
-                    <div className="mt-0.5 text-sm leading-4 text-ink-400">
-                      {relTime(note.updatedAt)} · {wordCount(note.contentMarkdown)} 字
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
-                    <button
-                      type="button"
-                      aria-label="置顶"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        togglePin(note.id)
-                      }}
-                      className={cn(
-                        'flex h-7 w-7 items-center justify-center rounded-sm transition-colors hover:bg-line',
-                        note.pinned ? 'text-amber' : 'text-ink-400',
-                      )}
-                    >
-                      <Pin size={14} fill={note.pinned ? 'currentColor' : 'none'} />
-                    </button>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <button
-                          type="button"
-                          aria-label="更多"
-                          onClick={(e) => e.stopPropagation()}
-                          className="flex h-7 w-7 items-center justify-center rounded-sm text-ink-400 transition-colors hover:bg-line"
-                        >
-                          <MoreHorizontal size={14} />
-                        </button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-36 rounded-md" onClick={(e) => e.stopPropagation()}>
-                        <DropdownMenuItem className="gap-2 text-body" onClick={() => { navigate(`/notes?open=${note.id}`) }}>
-                          <ExternalLink size={14} />
-                          打开
-                        </DropdownMenuItem>
-                        <DropdownMenuItem className="gap-2 text-body" onClick={() => togglePin(note.id)}>
-                          {note.pinned ? <PinOff size={14} /> : <Pin size={14} />}
-                          {note.pinned ? '取消置顶' : '置顶'}
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          variant="destructive"
-                          className="gap-2 text-body"
-                          onClick={() => { deleteNote(note.id); notify.success('已移入回收站') }}
-                        >
-                          <Trash2 size={14} />
-                          删除
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                </motion.div>
-              </ContextMenuTrigger>
-              <ContextMenuContent className="w-36 rounded-md" onClick={(e) => e.stopPropagation()}>
-                <ContextMenuItem className="gap-2 text-body" onClick={() => { navigate(`/notes?open=${note.id}`) }}>
-                  <ExternalLink size={14} />
-                  打开
-                </ContextMenuItem>
-                <ContextMenuItem className="gap-2 text-body" onClick={() => togglePin(note.id)}>
-                  {note.pinned ? <PinOff size={14} /> : <Pin size={14} />}
-                  {note.pinned ? '取消置顶' : '置顶'}
-                </ContextMenuItem>
-                <ContextMenuSeparator />
-                <ContextMenuItem
-                  variant="destructive"
-                  className="gap-2 text-body"
-                  onClick={() => { deleteNote(note.id); notify.success('已移入回收站') }}
-                >
-                  <Trash2 size={14} />
-                  删除
-                </ContextMenuItem>
-              </ContextMenuContent>
-            </ContextMenu>
+            <RecentRow
+              key={note.id}
+              note={note}
+              index={i}
+              onOpen={(id) => navigate(`/notes?open=${id}`)}
+              onTogglePin={(id) => togglePin(id)}
+              onDelete={(id) => {
+                deleteNote(id)
+                notify.success('已移入回收站')
+              }}
+            />
           ))}
         </div>
       )}

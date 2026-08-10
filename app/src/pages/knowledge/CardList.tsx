@@ -24,6 +24,7 @@ import {
 import type { Note } from '@/types'
 import { cn } from '@/lib/utils'
 import { relTime } from '@/lib/date'
+import { useNotePreview } from '@/hooks/useNotePreview'
 import EmptyState from '@/components/shared/EmptyState'
 import Kbd from '@/components/shared/Kbd'
 import { useUIStore } from '@/store/useUIStore'
@@ -193,6 +194,8 @@ interface RowProps {
 const ROW_TRANSITION = { duration: 0.28, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] }
 
 function CardRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit, onDelete, onReextract }: RowProps) {
+  // 悬浮预览：hover/focus 触发，见 NotePreviewLayer
+  const preview = useNotePreview(card.id)
   const excerpt = card.contentMarkdown
     .replace(/[#>*`\-\n]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -205,6 +208,7 @@ function CardRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <motion.div
+          {...preview}
           layout="position"
           initial={{ y: 8, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
@@ -296,11 +300,14 @@ const CardRowMemo = memo(CardRow)
 function FileRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit, onDelete, onReextract }: RowProps) {
   const fileName = card.source?.fileName ?? card.title
   const meta = fileMetaOf(fileName)
+  // 悬浮预览：hover/focus 触发，见 NotePreviewLayer
+  const preview = useNotePreview(card.id)
 
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <motion.div
+          {...preview}
           layout="position"
           initial={{ y: 8, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}

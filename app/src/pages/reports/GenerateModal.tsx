@@ -7,6 +7,7 @@ import Tag from '@/components/shared/Tag'
 import { getAIProvider, isAbortError } from '@/ai'
 import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import { useFocusTrap } from '@/hooks/useFocusTrap'
+import { useNotePreview } from '@/hooks/useNotePreview'
 import type { Note, Report, ReportType } from '@/types'
 import { useNotesStore } from '@/store/useNotesStore'
 import { useReportsStore } from '@/store/useReportsStore'
@@ -22,6 +23,43 @@ const TYPE_ICONS: Record<ReportType, typeof CalendarCheck> = {
   daily: CalendarCheck,
   weekly: CalendarRange,
   monthly: CalendarDays,
+}
+
+interface SourceRowProps {
+  note: Note
+  included: boolean
+  onToggle: (id: string) => void
+}
+
+/** 报告生成数据源单行：勾选剔除 + 悬浮预览内容 */
+function SourceRow({ note, included, onToggle }: SourceRowProps) {
+  // 悬浮预览：hover/focus 触发，见 NotePreviewLayer
+  const preview = useNotePreview(note.id)
+  return (
+    <button
+      {...preview}
+      type="button"
+      onClick={() => onToggle(note.id)}
+      className={cn(
+        'flex w-full items-center gap-2.5 border-b border-line px-3 py-2 text-left transition-colors duration-150 last:border-b-0',
+        included ? 'bg-surface hover:bg-subtle' : 'bg-subtle/60 opacity-50',
+      )}
+    >
+      <span
+        className={cn(
+          'flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border-[1.5px] transition-colors duration-150',
+          included ? 'border-brand-500 bg-brand-500' : 'border-line-strong bg-surface',
+        )}
+      >
+        {included && <Check size={12} strokeWidth={3} className="text-white" />}
+      </span>
+      <Tag type={note.kind} className="h-5 px-2 text-xs" />
+      <span className="min-w-0 flex-1 truncate text-body text-ink-700">{note.title}</span>
+      <span className="shrink-0 text-xs text-ink-400">
+        {new Date(note.createdAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}
+      </span>
+    </button>
+  )
 }
 
 /** 生成仪式 4 步（task：收集素材 → 梳理脉络 → 撰写初稿 → 润色定稿） */
@@ -517,34 +555,14 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                     </div>
                   ) : (
                     <div className="max-h-[168px] overflow-y-auto rounded-sm border border-line">
-                      {sources.map((note: Note) => {
-                        const included = !excluded.has(note.id)
-                        return (
-                          <button
-                            key={note.id}
-                            type="button"
-                            onClick={() => toggleExclude(note.id)}
-                            className={cn(
-                              'flex w-full items-center gap-2.5 border-b border-line px-3 py-2 text-left transition-colors duration-150 last:border-b-0',
-                              included ? 'bg-surface hover:bg-subtle' : 'bg-subtle/60 opacity-50',
-                            )}
-                          >
-                            <span
-                              className={cn(
-                                'flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border-[1.5px] transition-colors duration-150',
-                                included ? 'border-brand-500 bg-brand-500' : 'border-line-strong bg-surface',
-                              )}
-                            >
-                              {included && <Check size={12} strokeWidth={3} className="text-white" />}
-                            </span>
-                            <Tag type={note.kind} className="h-5 px-2 text-xs" />
-                            <span className="min-w-0 flex-1 truncate text-body text-ink-700">{note.title}</span>
-                            <span className="shrink-0 text-xs text-ink-400">
-                              {new Date(note.createdAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}
-                            </span>
-                          </button>
-                        )
-                      })}
+                      {sources.map((note: Note) => (
+                        <SourceRow
+                          key={note.id}
+                          note={note}
+                          included={!excluded.has(note.id)}
+                          onToggle={toggleExclude}
+                        />
+                      ))}
                     </div>
                   )}
                 </div>

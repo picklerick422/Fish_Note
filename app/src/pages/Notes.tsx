@@ -14,7 +14,6 @@ import { Button } from '@/components/ui/button'
 import { wordCount } from '@/lib/date'
 import { cn } from '@/lib/utils'
 import { useNoteById, useNotesStore } from '@/store/useNotesStore'
-import { useSettingsStore } from '@/store/useSettingsStore'
 import { useUIStore } from '@/store/useUIStore'
 import { notify } from '@/lib/toast'
 import type { Note, NoteKind, KnowledgeLevel } from '@/types'
@@ -35,8 +34,6 @@ export default function Notes() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const togglePalette = useUIStore((s) => s.togglePalette)
-  const theme = useSettingsStore((s) => s.theme)
-  const isDark = theme === 'dark'
 
   const allNotes = useNotesStore((s) => s.notes)
   const notebooks = useNotesStore((s) => s.notebooks)
@@ -308,7 +305,6 @@ export default function Notes() {
               onNew={createNote}
               onConvert={setConverting}
               flashId={flashId}
-              isDark={isDark}
               dateFilter={dateFilter}
               onClearDateFilter={() => setDateFilter(null)}
             />
@@ -386,7 +382,6 @@ export default function Notes() {
                   onNew={() => { createNote(); setListOpen(false) }}
                   onConvert={(n) => { setConverting(n); setListOpen(false) }}
                   flashId={flashId}
-                  isDark={isDark}
                   dateFilter={dateFilter}
                   onClearDateFilter={() => setDateFilter(null)}
                 />

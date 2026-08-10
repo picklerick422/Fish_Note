@@ -14,6 +14,7 @@ import {
 import MarkdownRenderer from '@/components/shared/MarkdownRenderer'
 import Tag from '@/components/shared/Tag'
 import { useFocusTrap } from '@/hooks/useFocusTrap'
+import { useNotePreview } from '@/hooks/useNotePreview'
 import type { Note, Report } from '@/types'
 import { useNotesStore } from '@/store/useNotesStore'
 import { useSettingsStore } from '@/store/useSettingsStore'
@@ -25,6 +26,24 @@ import { TYPE_META, extractToc, fmtNum, formatRange } from './reportUtils'
 import { format } from 'date-fns'
 
 /* ---------------- 便签预览 Drawer（420，右侧滑入） ---------------- */
+
+/** 报告来源单行：悬浮预览内容 + 点击打开右侧 Drawer */
+function SourceRow({ note, onOpen }: { note: Note; onOpen: (note: Note) => void }) {
+  // 悬浮预览：hover/focus 触发，见 NotePreviewLayer
+  const preview = useNotePreview(note.id)
+  return (
+    <button
+      {...preview}
+      type="button"
+      onClick={() => onOpen(note)}
+      className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-left transition-colors duration-150 hover:bg-subtle"
+    >
+      <Tag type={note.kind} className="h-5 shrink-0 px-2 text-xs" />
+      <span className="min-w-0 flex-1 truncate text-body text-ink-700">{note.title}</span>
+      <span className="shrink-0 text-xs text-ink-400">{format(new Date(note.createdAt), 'M.d')}</span>
+    </button>
+  )
+}
 
 function NotePreviewDrawer({ note, onClose }: { note: Note | null; onClose: () => void }) {
   // 焦点陷阱：Tab 循环不逃逸到背景，关闭后焦点还给触发元素
@@ -149,16 +168,7 @@ export default function ReportReader({ report, onBack, onRegenerate, onDelete }:
       <div className="mt-2.5 flex flex-col gap-1">
         {sourceNotes.length === 0 && <p className="text-sm text-ink-400">来源便签已被删除</p>}
         {sourceNotes.map((note) => (
-          <button
-            key={note.id}
-            type="button"
-            onClick={() => setPreviewNote(note)}
-            className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-left transition-colors duration-150 hover:bg-subtle"
-          >
-            <Tag type={note.kind} className="h-5 shrink-0 px-2 text-xs" />
-            <span className="min-w-0 flex-1 truncate text-body text-ink-700">{note.title}</span>
-            <span className="shrink-0 text-xs text-ink-400">{format(new Date(note.createdAt), 'M.d')}</span>
-          </button>
+          <SourceRow key={note.id} note={note} onOpen={setPreviewNote} />
         ))}
       </div>
     </div>

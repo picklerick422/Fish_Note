@@ -8,23 +8,26 @@ import { Pin, Sparkles } from 'lucide-react'
 import Tag from '@/components/shared/Tag'
 import AutoLink from '@/components/shared/AutoLink'
 import { format } from 'date-fns'
+import { useNotePreview } from '@/hooks/useNotePreview'
 import { cn } from '@/lib/utils'
 import type { Note } from '@/types'
-import { colorBg, plainExcerpt, wallColor, wallTilt } from './constants'
+import { noteBgVars, plainExcerpt, wallColor, wallTilt } from './constants'
 
 interface StickyCardProps {
   note: Note
   index: number
   active: boolean
-  isDark: boolean
   onClick: () => void
 }
 
-function StickyCard({ note, index, active, isDark, onClick }: StickyCardProps) {
+function StickyCard({ note, index, active, onClick }: StickyCardProps) {
   const tilt = wallTilt(note.id)
-  const bg = colorBg(note.color ?? wallColor(note.id), isDark)
+  const bgVars = noteBgVars(note.color ?? wallColor(note.id))
+  // 悬浮预览：hover/focus 触发，见 NotePreviewLayer
+  const preview = useNotePreview(note.id)
   return (
     <motion.div
+      {...preview}
       layout="position"
       initial={{ scale: 0.9, rotate: 0, opacity: 0 }}
       animate={{ scale: 1, rotate: tilt, opacity: 1 }}
@@ -34,10 +37,10 @@ function StickyCard({ note, index, active, isDark, onClick }: StickyCardProps) {
       whileTap={{ scale: 0.98 }}
       onClick={onClick}
       className={cn(
-        'relative mb-4 cursor-pointer break-inside-avoid rounded-md p-4 pt-5 shadow-card',
+        'note-bg relative mb-4 cursor-pointer break-inside-avoid rounded-md p-4 pt-5 shadow-card',
         active && 'ring-2 ring-brand-500',
       )}
-      style={{ background: bg ?? 'var(--surface)' }}
+      style={bgVars}
     >
       {/* 胶带条 */}
       <span
@@ -87,11 +90,10 @@ function StickyCard({ note, index, active, isDark, onClick }: StickyCardProps) {
 interface StickyWallProps {
   notes: Note[]
   selectedId?: string
-  isDark: boolean
   onSelect: (id: string) => void
 }
 
-export default function StickyWall({ notes, selectedId, isDark, onSelect }: StickyWallProps) {
+export default function StickyWall({ notes, selectedId, onSelect }: StickyWallProps) {
   // 2 列瀑布流：按奇偶分列
   const cols: Note[][] = [[], []]
   notes.forEach((n, i) => cols[i % 2].push(n))
@@ -105,7 +107,6 @@ export default function StickyWall({ notes, selectedId, isDark, onSelect }: Stic
               note={n}
               index={ci + i * 2}
               active={n.id === selectedId}
-              isDark={isDark}
               onClick={() => onSelect(n.id)}
             />
           ))}

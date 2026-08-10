@@ -14,6 +14,7 @@ import RouteFallback from './shared/RouteFallback'
 import SidebarRail from './SidebarRail'
 import CommandPalette from './CommandPalette'
 import ImportProgressPill from './ImportProgressPill'
+import NotePreviewLayer from './NotePreviewLayer'
 
 export interface PageHeaderConfig {
   title: string
@@ -168,6 +169,9 @@ export default function Layout() {
         </div>
 
         <CommandPalette />
+
+        {/* 便签悬浮预览单例浮层（所有陈列位 hover 共用） */}
+        <NotePreviewLayer />
 
         {/* <768px 兜底提示 */}
         <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-4 bg-base px-8 text-center md:hidden">

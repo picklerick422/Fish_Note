@@ -49,7 +49,6 @@ interface NoteListPanelProps {
   /** 沉淀为知识卡片（便签列表 hover / 右键菜单） */
   onConvert?: (note: Note) => void
   flashId?: string
-  isDark: boolean
   dateFilter: string | null
   onClearDateFilter: () => void
 }
@@ -73,7 +72,6 @@ export default function NoteListPanel({
   onNew,
   onConvert,
   flashId,
-  isDark,
   dateFilter,
   onClearDateFilter,
 }: NoteListPanelProps) {
@@ -286,7 +284,6 @@ export default function NoteListPanel({
                   note={n}
                   active={n.id === selectedId}
                   flash={n.id === flashId}
-                  isDark={isDark}
                   onClick={() => onSelect(n.id)}
                   onConvert={onConvert ? () => onConvert(n) : undefined}
                 />
@@ -294,7 +291,7 @@ export default function NoteListPanel({
             </AnimatePresence>
           </div>
         ) : (
-          <StickyWall notes={notes} selectedId={selectedId} isDark={isDark} onSelect={onSelect} />
+          <StickyWall notes={notes} selectedId={selectedId} onSelect={onSelect} />
         )}
       </div>
 

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link2, NotebookPen, Search } from 'lucide-react'
 import type { Note } from '@/types'
 import { cn } from '@/lib/utils'
+import { useNotePreview } from '@/hooks/useNotePreview'
 import { getLinkableNotes } from '@/lib/related'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -21,6 +22,28 @@ const KIND_TABS: { value: KindFilter; label: string }[] = [
   { value: 'knowledge', label: '知识卡片' },
   { value: 'note', label: '便签' },
 ]
+
+interface CandidateRowProps {
+  note: Note
+  checked: boolean
+  onToggle: (id: string) => void
+}
+
+/** 关联候选单行：悬浮预览内容 + 勾选 */
+function CandidateRow({ note, checked, onToggle }: CandidateRowProps) {
+  // 悬浮预览：hover/focus 触发，见 NotePreviewLayer
+  const preview = useNotePreview(note.id)
+  return (
+    <label
+      {...preview}
+      className="flex cursor-pointer items-center gap-2.5 rounded-md border border-line bg-surface px-2 py-1.5 transition-colors hover:border-ai-400 hover:bg-ai-50/50"
+    >
+      <Checkbox checked={checked} onCheckedChange={() => onToggle(note.id)} className="size-4" />
+      <KindBadge kind={note.kind} />
+      <span className="min-w-0 flex-1 truncate text-sm text-ink-800">{note.title}</span>
+    </label>
+  )
+}
 
 /** 类型徽标：知识卡片紫 / 便签蓝 */
 export function KindBadge({ kind, className }: { kind: Note['kind']; className?: string }) {
@@ -131,14 +154,7 @@ export default function LinkPickerDialog({ open, onOpenChange, currentId, alread
             ) : (
               <div className="space-y-0.5">
                 {candidates.map((n) => (
-                  <label
-                    key={n.id}
-                    className="flex cursor-pointer items-center gap-2.5 rounded-md border border-line bg-surface px-2 py-1.5 transition-colors hover:border-ai-400 hover:bg-ai-50/50"
-                  >
-                    <Checkbox checked={selected.has(n.id)} onCheckedChange={() => toggle(n.id)} className="size-4" />
-                    <KindBadge kind={n.kind} />
-                    <span className="min-w-0 flex-1 truncate text-sm text-ink-800">{n.title}</span>
-                  </label>
+                  <CandidateRow key={n.id} note={n} checked={selected.has(n.id)} onToggle={toggle} />
                 ))}
               </div>
             )}
