@@ -16,6 +16,7 @@ import type { PlanItem, PlanPeriod, PlanPriority } from '@/types'
 import { cn, uid } from '@/lib/utils'
 import { PLAN_PRIORITY_UI } from '@/lib/plan'
 import { useNotesStore } from '@/store/useNotesStore'
+import { useIELTSStore, findIELTSPlanNote, findIELTSGroupByItemId } from '@/store/useIELTSStore'
 import { useAIReady } from '@/store/useSettingsStore'
 import { notify } from '@/lib/toast'
 import RefinePopover from './TodayPlanRefinePopover'
@@ -44,6 +45,7 @@ function EditPopover({
 }) {
   const [text, setText] = useState(item.text)
   const [priority, setPriority] = useState<PlanPriority>(item.priority)
+  const [dueDate, setDueDate] = useState(item.dueDate ?? '')
   const [note, setNote] = useState(item.note)
   const boxRef = useRef<HTMLDivElement>(null)
 
@@ -106,6 +108,14 @@ function EditPopover({
         className="mb-3 w-full rounded-sm border border-line bg-surface px-2.5 py-1.5 text-body text-ink-900 outline-none placeholder:text-ink-300 focus:border-ai-500"
       />
 
+      <label className="mb-1.5 block text-sm text-ink-400">到期日（可选，IELTS 任务填了会在当天出现在「雅思 · 今日任务」组）</label>
+      <input
+        type="date"
+        value={dueDate}
+        onChange={(e) => setDueDate(e.target.value)}
+        className="mb-3 w-full rounded-sm border border-line bg-surface px-2.5 py-1.5 text-body text-ink-900 outline-none placeholder:text-ink-300 focus:border-ai-500"
+      />
+
       <div className="flex justify-end gap-2">
         <button
           onClick={onClose}
@@ -115,7 +125,7 @@ function EditPopover({
         </button>
         <button
           onClick={() => {
-            onSave({ text: text.trim() || item.text, priority, note: note.trim() })
+            onSave({ text: text.trim() || item.text, priority, note: note.trim(), dueDate: dueDate || undefined })
             onClose()
           }}
           className="rounded-sm bg-ai-500 px-4 py-1.5 text-sm font-medium text-white hover:bg-ai-600"
@@ -135,6 +145,7 @@ function PlanRow({
   aiReady,
   contextItems,
   fullPlanMarkdown,
+  overdue,
   onToggle,
   onEdit,
   onDelete,
@@ -149,6 +160,8 @@ function PlanRow({
   contextItems: PlanItem[]
   /** 今日计划完整笔记 Markdown（供 AI 整体理解当天计划） */
   fullPlanMarkdown?: string
+  /** 已过期标记（仅 IELTS 到期条目显示：dueDate 早于今天且未完成） */
+  overdue?: boolean
   onToggle: () => void
   onEdit: (patch: Partial<Omit<PlanItem, 'id'>>) => void
   onDelete: () => void
@@ -224,6 +237,26 @@ function PlanRow({
           {item.period && (
             <span className="inline-flex items-center gap-1 rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-ink-500">
               {PERIOD_META[item.period].icon} {PERIOD_META[item.period].label}
+            </span>
+          )}
+
+          {/* IELTS 标记：区分「雅思 · 今日任务」组条目与每日计划条目 */}
+          {item.planType === 'ielts' && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
+              style={{ backgroundColor: 'var(--ai-50)', color: 'var(--ai-600)' }}
+            >
+              雅思
+            </span>
+          )}
+
+          {/* 已过期标记：dueDate 早于今天且未完成 */}
+          {overdue && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
+              style={{ backgroundColor: 'var(--red-soft)', color: 'var(--red)' }}
+            >
+              已过期
             </span>
           )}
 
@@ -450,25 +483,46 @@ export default function TodayPlan() {
   const replacePlanItem = useNotesStore((s) => s.replacePlanItem)
   const aiReady = useAIReady()
 
-  // 查找今日计划 Note
-  const planNote = useMemo(() => {
-    const today = format(new Date(), 'yyyy-MM-dd')
+  // IELTS 计划 store：今日任务组条目的操作全量桥接回 studyPlans（权威数据），保证与雅思中心一致
+  const studyPlans = useIELTSStore((s) => s.studyPlans)
+  const updateIeltsItem = useIELTSStore((s) => s.updatePlanItem)
+  const deleteIeltsItem = useIELTSStore((s) => s.deletePlanItem)
+  const moveIeltsItem = useIELTSStore((s) => s.movePlanItem)
+  const replaceIeltsItems = useIELTSStore((s) => s.replacePlanItems)
+
+  const todayStr = useMemo(() => format(new Date(), 'yyyy-MM-dd'), [])
+
+  // 每日计划便签：今天创建的 plan 便签，排除 IELTS 计划便签（长周期计划另设「雅思 · 今日任务」组）
+  const dailyNote = useMemo(() => {
+    const ieltsId = findIELTSPlanNote(notes)?.id
     return notes.find(
       (n) =>
         n.kind === 'plan' &&
         !n.deletedAt &&
-        format(new Date(n.createdAt), 'yyyy-MM-dd') === today,
+        format(new Date(n.createdAt), 'yyyy-MM-dd') === todayStr &&
+        n.id !== ieltsId,
     )
-  }, [notes])
+  }, [notes, todayStr])
+
+  // IELTS 计划便签：最近一张（不限今天创建，跨天后过期任务仍可见）
+  const ieltsNote = useMemo(() => findIELTSPlanNote(notes), [notes])
+
+  // 今日 IELTS 任务：dueDate <= 今天 且未完成（勾选完成即消失），按 order 排序
+  const ieltsDueItems = useMemo(() => {
+    if (!ieltsNote?.planItems) return []
+    return [...ieltsNote.planItems]
+      .filter((pi) => pi.planType === 'ielts' && !!pi.dueDate && pi.dueDate <= todayStr && !pi.done)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+  }, [ieltsNote?.planItems, todayStr])
 
   // 排序：done 的沉底，按 order 正序
   const sortedItems = useMemo(() => {
-    if (!planNote?.planItems) return []
-    return [...planNote.planItems].sort((a, b) => {
+    if (!dailyNote?.planItems) return []
+    return [...dailyNote.planItems].sort((a, b) => {
       if (a.done !== b.done) return a.done ? 1 : -1
       return a.order - b.order
     })
-  }, [planNote?.planItems])
+  }, [dailyNote?.planItems])
 
   // 双列按列填充（左列从上到下排完，再排右列），而非逐行左右交替；
   // 手动切片而不是 CSS columns：multi-column 会等高分栏且与 layout 动画不兼容
@@ -479,34 +533,34 @@ export default function TodayPlan() {
 
   const handleAdd = useCallback(
     (item: PlanItem) => {
-      if (!planNote) return
-      addPlanItem(planNote.id, { ...item, order: planNote.planItems?.length ?? 0 })
+      if (!dailyNote) return
+      addPlanItem(dailyNote.id, { ...item, order: dailyNote.planItems?.length ?? 0 })
     },
-    [planNote, addPlanItem],
+    [dailyNote, addPlanItem],
   )
 
   const handleMove = useCallback(
     (fromIdx: number, toIdx: number) => {
-      if (!planNote) return
-      reorderPlanItems(planNote.id, fromIdx, toIdx)
+      if (!dailyNote) return
+      reorderPlanItems(dailyNote.id, fromIdx, toIdx)
     },
-    [planNote, reorderPlanItems],
+    [dailyNote, reorderPlanItems],
   )
 
   const handleAiApply = useCallback(
     (itemId: string, newItems: PlanItem[]) => {
-      if (!planNote) return
-      replacePlanItem(planNote.id, itemId, newItems)
+      if (!dailyNote) return
+      replacePlanItem(dailyNote.id, itemId, newItems)
       notify.success('计划已更新')
     },
-    [planNote, replacePlanItem],
+    [dailyNote, replacePlanItem],
   )
 
   // 单行渲染（平铺双列与分组区块共用），gIdx 为 sortedItems 中的全局索引；
-  // 仅在渲染分支（planNote 非空）中被调用，此处守卫仅为满足 TS 收窄
+  // 仅在渲染分支（dailyNote 非空）中被调用，此处守卫仅为满足 TS 收窄
   const renderRow = useCallback(
     (item: PlanItem, gIdx: number) => {
-      if (!planNote) return null
+      if (!dailyNote) return null
       return (
         <PlanRow
           key={item.id}
@@ -515,21 +569,54 @@ export default function TodayPlan() {
           total={sortedItems.length}
           aiReady={aiReady}
           contextItems={sortedItems}
-          fullPlanMarkdown={planNote.contentMarkdown}
-          onToggle={() => togglePlanItem(planNote.id, item.id)}
-          onEdit={(patch) => updatePlanItem(planNote.id, item.id, patch)}
-          onDelete={() => deletePlanItem(planNote.id, item.id)}
+          fullPlanMarkdown={dailyNote.contentMarkdown}
+          onToggle={() => togglePlanItem(dailyNote.id, item.id)}
+          onEdit={(patch) => updatePlanItem(dailyNote.id, item.id, patch)}
+          onDelete={() => deletePlanItem(dailyNote.id, item.id)}
           onMoveUp={() => handleMove(gIdx, gIdx - 1)}
           onMoveDown={() => handleMove(gIdx, gIdx + 1)}
           onAiApply={(newItems) => handleAiApply(item.id, newItems)}
         />
       )
     },
-    [sortedItems, aiReady, planNote, togglePlanItem, updatePlanItem, deletePlanItem, handleMove, handleAiApply],
+    [sortedItems, aiReady, dailyNote, togglePlanItem, updatePlanItem, deletePlanItem, handleMove, handleAiApply],
+  )
+
+  // IELTS 任务行：操作桥接回 useIELTSStore（studyPlans 是权威数据，卡片操作后雅思中心同步）；
+  // 组内顺序是「到期/已过期」过滤视图，上下移按 itemId 作用于 store 数组，与雅思中心顺序联动
+  const renderIeltsRow = useCallback(
+    (item: PlanItem, idx: number) => {
+      const group = findIELTSGroupByItemId(studyPlans, item.id)
+      if (!group) return null
+      return (
+        <PlanRow
+          key={item.id}
+          item={item}
+          index={idx}
+          total={ieltsDueItems.length}
+          aiReady={aiReady}
+          contextItems={ieltsDueItems}
+          fullPlanMarkdown={ieltsNote?.contentMarkdown}
+          overdue={item.dueDate ? item.dueDate < todayStr : false}
+          onToggle={() => updateIeltsItem(group.id, item.id, { done: !item.done })}
+          onEdit={(patch) => updateIeltsItem(group.id, item.id, patch)}
+          onDelete={() => deleteIeltsItem(group.id, item.id)}
+          onMoveUp={() => moveIeltsItem(group.id, item.id, -1)}
+          onMoveDown={() => moveIeltsItem(group.id, item.id, 1)}
+          onAiApply={(newItems) => {
+            // 新条目继承原条目到期日，避免完善后从今日任务组消失
+            replaceIeltsItems(group.id, item.id, newItems.map((pi) => ({ ...pi, dueDate: item.dueDate })))
+            notify.success('计划已更新')
+          }}
+        />
+      )
+    },
+    [studyPlans, ieltsDueItems, ieltsNote, aiReady, todayStr, updateIeltsItem, deleteIeltsItem, moveIeltsItem, replaceIeltsItems],
   )
 
   const activeCount = sortedItems.filter((i) => !i.done).length
   const doneCount = sortedItems.filter((i) => i.done).length
+  const dailyHasItems = dailyNote ? sortedItems.length > 0 : false
 
   return (
     <motion.section
@@ -564,8 +651,8 @@ export default function TodayPlan() {
         </div>
       </div>
 
-      {/* Plan items */}
-      {!planNote || sortedItems.length === 0 ? (
+      {/* Plan items：整卡空态仅在两组都空时出现 */}
+      {!dailyHasItems && ieltsDueItems.length === 0 ? (
         <div className="mt-6 flex flex-col items-center gap-3 py-8">
           <span className="flex h-12 w-12 items-center justify-center rounded-full border border-dashed border-line-strong">
             <Flag size={20} className="text-ink-300" />
@@ -585,24 +672,47 @@ export default function TodayPlan() {
           </button>
         </div>
       ) : (
-        // 平铺双列：不按时段分组（时段仅作 tag 提示），顺序由 done 沉底 + order 决定，可手动上下移动
-        <div className="mt-4 grid grid-cols-1 gap-x-6 xl:grid-cols-2">
-          {planColumns.map((colItems, ci) => (
-            <div key={ci} className="min-w-0 divide-y divide-line">
-              <AnimatePresence initial={false}>
-                {colItems.map((item, idx) => {
-                  // 全局索引（用于上下移动与禁用判断）：左列为自身索引，右列接左列长度
-                  const gIdx = ci === 0 ? idx : planColumns[0].length + idx
-                  return renderRow(item, gIdx)
-                })}
-              </AnimatePresence>
+        <>
+          {/* 每日计划组：平铺双列（时段仅作 tag 提示），顺序由 done 沉底 + order 决定，可手动上下移动 */}
+          {dailyHasItems && (
+            <div className="mt-4 grid grid-cols-1 gap-x-6 xl:grid-cols-2">
+              {planColumns.map((colItems, ci) => (
+                <div key={ci} className="min-w-0 divide-y divide-line">
+                  <AnimatePresence initial={false}>
+                    {colItems.map((item, idx) => {
+                      // 全局索引（用于上下移动与禁用判断）：左列为自身索引，右列接左列长度
+                      const gIdx = ci === 0 ? idx : planColumns[0].length + idx
+                      return renderRow(item, gIdx)
+                    })}
+                  </AnimatePresence>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          )}
+
+          {/* 雅思 · 今日任务组：最近一张 IELTS 计划便签中到期/已过期未完成的条目；操作桥接雅思中心 */}
+          {ieltsNote && (
+            <div className="mt-5 border-t border-line pt-4">
+              <div className="mb-1 flex items-baseline gap-2">
+                <span className="text-body font-medium text-ink-700">雅思 · 今日任务</span>
+                {ieltsDueItems.length === 0 ? (
+                  <span className="text-sm text-ink-400">今日无到期任务</span>
+                ) : (
+                  <span className="text-sm text-ink-400">{ieltsDueItems.length} 项</span>
+                )}
+              </div>
+              {ieltsDueItems.length > 0 && (
+                <div className="divide-y divide-line">
+                  {ieltsDueItems.map((item, idx) => renderIeltsRow(item, idx))}
+                </div>
+              )}
+            </div>
+          )}
+        </>
       )}
 
-      {/* Add new item */}
-      {planNote && (
+      {/* Add new item（仅每日计划便签存在时，IELTS 任务在雅思中心添加） */}
+      {dailyNote && (
         <div className="mt-2 border-t border-line pt-1">
           <AddPlanRow onAdd={handleAdd} />
         </div>

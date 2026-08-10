@@ -338,6 +338,7 @@ function EditItemPopover({
   const [priority, setPriority] = useState<PlanPriority>(item.priority)
   const [category, setCategory] = useState(item.category)
   const [duration, setDuration] = useState(item.durationMinutes ? String(item.durationMinutes) : '')
+  const [dueDate, setDueDate] = useState(item.dueDate ?? '')
   const [note, setNote] = useState(item.note)
   const boxRef = useRef<HTMLDivElement>(null)
   useClickOutside(boxRef, onClose)
@@ -348,6 +349,7 @@ function EditItemPopover({
       priority,
       category,
       durationMinutes: duration ? Math.max(1, Number(duration)) : undefined,
+      dueDate: dueDate || undefined,
       note: note.trim(),
     })
     onClose()
@@ -412,6 +414,16 @@ function EditItemPopover({
           value={note}
           onChange={(e) => setNote(e.target.value)}
           placeholder="预估耗时、补充说明…"
+          className={cn(fieldClass('brand'), 'h-9 text-sm')}
+        />
+      </div>
+      <div className="mt-3">
+        <FieldLabel htmlFor="item-due">到期日（可选，填了会出现在首页「今日计划」）</FieldLabel>
+        <input
+          id="item-due"
+          type="date"
+          value={dueDate}
+          onChange={(e) => setDueDate(e.target.value)}
           className={cn(fieldClass('brand'), 'h-9 text-sm')}
         />
       </div>
@@ -599,7 +611,8 @@ function PlanGroupCard({
               onDelete={() => deletePlanItem(group.id, item.id)}
               onMove={(dir) => movePlanItem(group.id, item.id, dir)}
               onAiApply={(newItems) => {
-                replacePlanItems(group.id, item.id, newItems)
+                // 新条目继承原条目的到期日，避免完善后从首页「今日计划」消失
+                replacePlanItems(group.id, item.id, newItems.map((pi) => ({ ...pi, dueDate: item.dueDate })))
                 notify.success('计划已更新')
               }}
             />

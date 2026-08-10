@@ -610,13 +610,14 @@ class OpenAIProvider implements AIProvider {
           : `剩余约 ${remainingWeeks} 周：安排 4 个阶段（基础 / 强化 / 提升 / 冲刺）`
     const systemPrompt = `你是 IELTS 学习规划师。今天是 ${today}，用户考试日期 ${examDate}，距考试约 ${remainingDays} 天（约 ${remainingWeeks} 周）。用户当前 ${currentScore} 分，目标 ${targetScore} 分，每周 ${weeklyHours}h。
 ${phaseRule}。各阶段标题中的周数区间必须落在 ${today} 起的剩余 ${remainingWeeks} 周内，且各阶段周数之和约等于 ${remainingWeeks} 周，不得按更长的备考周期规划。每阶段含 4-6 个 PlanItem。
+每条 item 必须填 dueDate（ISO 格式 yyyy-MM-dd，今天及以后，最晚不超过考试前一天）：按所属阶段标题中的周数区间分配日期，第 1 周从 ${today} 起算，同一阶段内的条目分散到该阶段内不同的日期，不要全部挤在同一天。
 返回纯 JSON 数组（不要代码块包裹）：
 [{
   "title": "🎯 强化突破（第 3-5 周）",
   "description": "当前 6.0 → 目标 7.5，每周 10h，持续 3 周",
   "items": [{
     "id": "sp-0", "text": "每日听力练习 30 分钟", "done": false, "order": 0, "priority": "high",
-    "note": "BBC / Cambridge 真题", "planType": "ielts",
+    "note": "BBC / Cambridge 真题", "planType": "ielts", "dueDate": "2026-08-17",
     "category": "listening", "durationMinutes": 30, "description": "重点训练 Section 3-4"
   }]
 }]`
@@ -644,6 +645,7 @@ ${phaseRule}。各阶段标题中的周数区间必须落在 ${today} 起的剩�
             priority: (item.priority as PlanItem['priority']) || 'medium',
             note: (item.note as string) || '',
             planType: (item.planType as PlanItem['planType']) || 'ielts',
+            dueDate: (item.dueDate as string) || undefined,
             category: (item.category as PlanItem['category']),
             durationMinutes: (item.durationMinutes as number),
             description: (item.description as string),

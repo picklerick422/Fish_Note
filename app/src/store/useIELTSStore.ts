@@ -55,16 +55,21 @@ interface IELTSState {
   setActiveFeature: (feature: string | null) => void
 }
 
-/** 定位今天的 IELTS 计划便签（重新生成时覆盖、编辑时同步的目标） */
+/** 定位最近一张未删除的 IELTS 计划便签（重新生成时覆盖、编辑时同步、首页取今日任务的目标）。
+ *  不限「今天创建」：跨天后编辑/查看过期任务仍能定位到当前生效的计划。 */
 export function findIELTSPlanNote(notes: Note[]): Note | undefined {
-  const today = new Date().toISOString().slice(0, 10)
+  // notes 数组新在前，首个匹配即最近一张
   return notes.find(
-    (n) =>
-      n.kind === 'plan' &&
-      !n.deletedAt &&
-      n.createdAt.slice(0, 10) === today &&
-      (n.tags?.includes('IELTS') || n.planItems?.some((pi) => pi.planType === 'ielts')),
-  )
+      (n) =>
+        n.kind === 'plan' &&
+        !n.deletedAt &&
+        (n.tags?.includes('IELTS') || n.planItems?.some((pi) => pi.planType === 'ielts')),
+    )
+}
+
+/** 从 IELTS 计划条目 id 反查所属阶段组（首页今日计划桥接编辑操作时定位） */
+export function findIELTSGroupByItemId(plans: StudyPlanGroup[], itemId: string): StudyPlanGroup | undefined {
+  return plans.find((g) => g.items.some((i) => i.id === itemId))
 }
 
 export const useIELTSStore = create<IELTSState>()(

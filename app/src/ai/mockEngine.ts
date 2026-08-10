@@ -742,12 +742,14 @@ class MockEngine implements AIProvider {
     let order = 0
     const groups: StudyPlanGroup[] = []
     for (const phase of phases) {
+      // 条目在阶段内均匀分散到各周的工作日（第 1 周从今天起算），供首页今日计划按 dueDate 取当天任务
+      const due = (i: number) => format(addDays(new Date(), order * 7 + Math.floor(((phase.w * 7) / 5) * i)), 'yyyy-MM-dd')
       const items: PlanItem[] = [
-        { id: `sp-${order}-1`, text: `每日听力练习 ${Math.round(weeklyHours * 0.25)} 分钟`, done: false, order: order * 10, priority: 'high', note: 'BBC / Cambridge 真题 Section 3-4', planType: 'ielts', category: 'listening', durationMinutes: Math.round(weeklyHours * 0.25 * 60 / 7) },
-        { id: `sp-${order}-2`, text: `阅读真题训练 ${Math.round(weeklyHours * 0.2)} 套/周`, done: false, order: order * 10 + 1, priority: 'high', note: '计时 20 分钟/篇', planType: 'ielts', category: 'reading', durationMinutes: Math.round(weeklyHours * 0.2 * 60 / 7) },
-        { id: `sp-${order}-3`, text: `Task 2 写作 ${Math.ceil(weeklyHours * 0.2)} 篇/周`, done: false, order: order * 10 + 2, priority: 'medium', note: `当前约 ${currentScore} 分，重点提升逻辑和词汇`, planType: 'ielts', category: 'writing', durationMinutes: Math.round(weeklyHours * 0.2 * 60 / 7) },
-        { id: `sp-${order}-4`, text: '口语话题练习 Part 2', done: false, order: order * 10 + 3, priority: 'medium', note: '每天 2 个话题，录音自评', planType: 'ielts', category: 'speaking', durationMinutes: 15 },
-        { id: `sp-${order}-5`, text: `词汇积累 ${Math.round(weeklyHours * 1.5)} 个/天`, done: false, order: order * 10 + 4, priority: 'medium', note: '闪卡复习搭配和例句', planType: 'ielts', category: 'vocabulary', durationMinutes: 15 },
+        { id: `sp-${order}-1`, text: `每日听力练习 ${Math.round(weeklyHours * 0.25)} 分钟`, done: false, order: order * 10, priority: 'high', note: 'BBC / Cambridge 真题 Section 3-4', planType: 'ielts', dueDate: due(0), category: 'listening', durationMinutes: Math.round(weeklyHours * 0.25 * 60 / 7) },
+        { id: `sp-${order}-2`, text: `阅读真题训练 ${Math.round(weeklyHours * 0.2)} 套/周`, done: false, order: order * 10 + 1, priority: 'high', note: '计时 20 分钟/篇', planType: 'ielts', dueDate: due(1), category: 'reading', durationMinutes: Math.round(weeklyHours * 0.2 * 60 / 7) },
+        { id: `sp-${order}-3`, text: `Task 2 写作 ${Math.ceil(weeklyHours * 0.2)} 篇/周`, done: false, order: order * 10 + 2, priority: 'medium', note: `当前约 ${currentScore} 分，重点提升逻辑和词汇`, planType: 'ielts', dueDate: due(2), category: 'writing', durationMinutes: Math.round(weeklyHours * 0.2 * 60 / 7) },
+        { id: `sp-${order}-4`, text: '口语话题练习 Part 2', done: false, order: order * 10 + 3, priority: 'medium', note: '每天 2 个话题，录音自评', planType: 'ielts', dueDate: due(3), category: 'speaking', durationMinutes: 15 },
+        { id: `sp-${order}-5`, text: `词汇积累 ${Math.round(weeklyHours * 1.5)} 个/天`, done: false, order: order * 10 + 4, priority: 'medium', note: '闪卡复习搭配和例句', planType: 'ielts', dueDate: due(4), category: 'vocabulary', durationMinutes: 15 },
       ]
       groups.push({
         id: `spg-${order}`, title: `${phase.icon} ${phase.name}（第 ${order + 1}-${Math.min(order + phase.w, weeks)} 周）`,
