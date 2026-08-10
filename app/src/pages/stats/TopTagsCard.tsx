@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import { motion } from 'framer-motion'
 import { useNotesStore } from '@/store/useNotesStore'
+import { scopeIncludesNote, useStatsStore } from '@/store/useStatsStore'
 import type { DateRange } from './range'
 
 interface TopTagsCardProps {
@@ -12,19 +13,20 @@ interface TopTagsCardProps {
 /** R4 右 · 高频标签 Top 8（渐变横条，点击跳便签页过滤，stats.md R4） */
 export default function TopTagsCard({ range, baseDelay = 0.36 }: TopTagsCardProps) {
   const navigate = useNavigate()
+  const scope = useStatsStore((s) => s.statsScope)
   const notes = useNotesStore((s) => s.notes)
 
   const tags = useMemo(() => {
     const freq = new Map<string, number>()
     for (const note of notes) {
-      if (note.deletedAt) continue
+      if (note.deletedAt || !scopeIncludesNote(scope, note)) continue
       const day = note.createdAt.slice(0, 10)
       if (range.start && day < range.start) continue
       if (range.end && day > range.end) continue
       for (const t of note.tags) freq.set(t, (freq.get(t) ?? 0) + 1)
     }
     return [...freq.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)
-  }, [notes, range])
+  }, [notes, scope, range])
 
   const max = tags.length ? tags[0][1] : 1
 

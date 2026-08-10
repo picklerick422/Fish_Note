@@ -3,7 +3,7 @@ import { motion } from 'framer-motion'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { addDays, differenceInCalendarDays, format } from 'date-fns'
 import SegmentedControl from '@/components/shared/SegmentedControl'
-import { useStatsData, useStatsStore } from '@/store/useStatsStore'
+import { useScopedActivity, useStatsData } from '@/store/useStatsStore'
 import { ChartTooltip } from './format'
 import { previousRange, rangeDays, sumActivity, type DateRange } from './range'
 
@@ -21,7 +21,7 @@ interface TrendChartCardProps {
 
 /** R3 左 · 记录趋势面积图（便签数/字数切换，>180 天按周聚合，stats.md R3） */
 export default function TrendChartCard({ range, baseDelay = 0.2 }: TrendChartCardProps) {
-  const activity = useStatsStore((s) => s.activity)
+  const activity = useScopedActivity()
   const { totalNotes, totalWords } = useStatsData()
   const [metric, setMetric] = useState<'count' | 'words'>('count')
 

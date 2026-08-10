@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { motion } from 'framer-motion'
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useNotesStore } from '@/store/useNotesStore'
-import { useStatsStore } from '@/store/useStatsStore'
+import { scopeIncludesNote, useScopedActivity, useStatsStore } from '@/store/useStatsStore'
 import { ChartTooltip } from './format'
 import type { DateRange } from './range'
 
@@ -13,14 +13,15 @@ interface HourChartCardProps {
 
 /** R4 左 · 记录时段分布（0–23 时琥珀柱，峰值实心，stats.md R4） */
 export default function HourChartCard({ range, baseDelay = 0.3 }: HourChartCardProps) {
+  const scope = useStatsStore((s) => s.statsScope)
   const notes = useNotesStore((s) => s.notes)
-  const activity = useStatsStore((s) => s.activity)
+  const activity = useScopedActivity()
 
   const { hours, peakHour, total } = useMemo(() => {
     const buckets = Array.from({ length: 24 }, (_, h) => ({ h, n: 0 }))
     let sum = 0
     for (const note of notes) {
-      if (note.deletedAt) continue
+      if (note.deletedAt || !scopeIncludesNote(scope, note)) continue
       const day = note.createdAt.slice(0, 10)
       if (range.start && day < range.start) continue
       if (range.end && day > range.end) continue
@@ -33,7 +34,7 @@ export default function HourChartCard({ range, baseDelay = 0.3 }: HourChartCardP
       if (b.n > buckets[peak].n) peak = b.h
     })
     return { hours: buckets, peakHour: peak, total: sum }
-  }, [notes, range])
+  }, [notes, scope, range])
 
   // 数据极少：虚线占位
   const tooSparse = useMemo(() => Object.values(activity).filter((n) => n > 0).length < 7, [activity])

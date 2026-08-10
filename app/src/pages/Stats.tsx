@@ -9,6 +9,7 @@ import HourChartCard from './stats/HourChartCard'
 import TopTagsCard from './stats/TopTagsCard'
 import AchievementWall from './stats/AchievementWall'
 import TimeRangeControl from './stats/TimeRangeControl'
+import ScopeControl from './stats/ScopeControl'
 import { resolveRange, type DateRange, type RangeKey } from './stats/range'
 
 /**
@@ -27,14 +28,17 @@ export default function Stats() {
       title: '统计',
       subtitle: '每一条记录，都算数',
       actions: (
-        <TimeRangeControl
-          rangeKey={rangeKey}
-          custom={custom}
-          onChange={(key, nextCustom) => {
-            setRangeKey(key)
-            if (nextCustom) setCustom(nextCustom)
-          }}
-        />
+        <div className="flex items-center gap-2">
+          <ScopeControl />
+          <TimeRangeControl
+            rangeKey={rangeKey}
+            custom={custom}
+            onChange={(key, nextCustom) => {
+              setRangeKey(key)
+              if (nextCustom) setCustom(nextCustom)
+            }}
+          />
+        </div>
       ),
     },
     [rangeKey, custom],

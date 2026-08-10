@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Flame } from 'lucide-react'
 import Heatmap, { HEAT_LEVELS } from '@/components/shared/Heatmap'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { computeStreak, useStatsStore } from '@/store/useStatsStore'
+import { computeStreak, useScopedActivity } from '@/store/useStatsStore'
 
 const CELL = 14
 const GAP = 3
@@ -16,7 +16,7 @@ interface YearHeatmapCardProps {
 /** R2 · 年度活跃热力图（通栏，14px 大格子 + 年份切换 + 图例，stats.md R2） */
 export default function YearHeatmapCard({ baseDelay = 0.1 }: YearHeatmapCardProps) {
   const navigate = useNavigate()
-  const activity = useStatsStore((s) => s.activity)
+  const activity = useScopedActivity()
   const thisYear = new Date().getFullYear()
   const [year, setYear] = useState(thisYear)
   const [slideDir, setSlideDir] = useState(1)

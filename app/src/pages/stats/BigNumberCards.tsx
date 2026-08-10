@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { motion } from 'framer-motion'
 import { format, subDays } from 'date-fns'
 import { cn } from '@/lib/utils'
-import { useNoteCounts, useStatsStore } from '@/store/useStatsStore'
+import { useNoteCounts, useScopedActivity, useStatsStore } from '@/store/useStatsStore'
 import { useNotesStore } from '@/store/useNotesStore'
 import { getTokenPrice } from '@/pages/settings/localPrefs'
 import { CompactCountUp } from './format'
@@ -103,10 +103,13 @@ interface BigNumberCardsProps {
 
 /** R1 · 大数字卡 ×4（stats.md：累计记录 / AI 整理 / 生成报告 / Token 消耗） */
 export default function BigNumberCards({ rangeKey, range, baseDelay = 0 }: BigNumberCardsProps) {
-  const activity = useStatsStore((s) => s.activity)
+  const scope = useStatsStore((s) => s.statsScope)
+  // 卡 1「累计记录」跟随统计口径；卡 3「生成报告」口径无关，始终用全量计数
+  const activity = useScopedActivity()
+  const counts = useNoteCounts(scope)
+  const allCounts = useNoteCounts()
   const inspirationSeries = useStatsStore((s) => s.inspirationSeries)
   const tokenUsage = useStatsStore((s) => s.tokenUsage)
-  const counts = useNoteCounts()
   const notes = useNotesStore((s) => s.notes)
 
   const isAll = rangeKey === 'all'
@@ -130,7 +133,7 @@ export default function BigNumberCards({ rangeKey, range, baseDelay = 0 }: BigNu
 
   // 卡 3 生成报告：周报 + 月报（范围内按实际便签创建时间过滤）
   const reportsValue = useMemo(() => {
-    if (isAll) return { total: counts.weekly + counts.monthly, weekly: counts.weekly, monthly: counts.monthly }
+    if (isAll) return { total: allCounts.weekly + allCounts.monthly, weekly: allCounts.weekly, monthly: allCounts.monthly }
     let weekly = 0
     let monthly = 0
     for (const n of notes) {
@@ -142,7 +145,7 @@ export default function BigNumberCards({ rangeKey, range, baseDelay = 0 }: BigNu
       else monthly += 1
     }
     return { total: weekly + monthly, weekly, monthly }
-  }, [isAll, counts, notes, range])
+  }, [isAll, allCounts, notes, range])
 
   // 卡 4 Token：范围内按比例缩放；成本按设置页 Token 单价估算
   const tokenValue = Math.round(tokenUsage.total * ratio)

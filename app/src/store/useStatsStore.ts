@@ -10,6 +10,17 @@ import { seedAchievements, seedActivity, seedInspirationSeries } from './seed'
 /** 升到下一级所需 XP：Lv.7 → 3000 */
 export const xpForNext = (level: number): number => 400 * level + 200
 
+/** 统计口径：全部纳入 / 不含知识卡片（默认）/ 仅手写便签 */
+export type StatsScope = 'all' | 'excludeKnowledge' | 'handwritten'
+
+/** 该便签是否计入所选统计口径 */
+export function scopeIncludesNote(scope: StatsScope, note: Pick<Note, 'kind' | 'aiGenerated'>): boolean {
+  if (scope === 'all') return true
+  if (scope === 'excludeKnowledge') return note.kind !== 'knowledge'
+  // 仅手写便签：排除知识卡片、计划便签与 AI 生成内容
+  return note.kind !== 'knowledge' && note.kind !== 'plan' && !note.aiGenerated
+}
+
 interface StatsState {
   /** yyyy-MM-dd -> 记录条数（热力图数据源） */
   activity: Record<string, number>
@@ -25,12 +36,15 @@ interface StatsState {
   achievements: Achievement[]
   /** 大数字计数器基线（零起步，随使用累积） */
   counters: { notes: number; daily: number; weekly: number; monthly: number; words: number }
+  /** 统计口径（仅统计页生效，首页不跟随） */
+  statsScope: StatsScope
 
   recordActivity: (date?: string, n?: number) => void
   addInspiration: (n: number) => void
   addXP: (n: number) => void
   addTokenUsage: (prompt: number, completion: number) => void
   unlockAchievement: (id: string) => void
+  setStatsScope: (scope: StatsScope) => void
 }
 
 export const useStatsStore = create<StatsState>()(
@@ -45,6 +59,7 @@ export const useStatsStore = create<StatsState>()(
       tokenUsage: { prompt: 0, completion: 0, total: 0 },
       achievements: seedAchievements(),
       counters: { notes: 0, daily: 0, weekly: 0, monthly: 0, words: 0 },
+      statsScope: 'excludeKnowledge',
 
       recordActivity: (date, n = 1) =>
         set((s) => {
@@ -85,6 +100,8 @@ export const useStatsStore = create<StatsState>()(
             a.id === id && !a.unlockedAt ? { ...a, unlockedAt: new Date().toISOString() } : a,
           ),
         })),
+
+      setStatsScope: (scope) => set({ statsScope: scope }),
     }),
     { name: 'sg-stats', version: 1, storage: createThrottledStorage() },
   ),
@@ -122,24 +139,44 @@ export interface NoteCounts {
   plan: number
 }
 
-/** 便签计数：基线 + 实际存活便签数 */
-export function useNoteCounts(): NoteCounts {
+/** 便签计数：基线 + 实际存活便签数（按统计口径过滤；知识卡片默认不计入） */
+export function useNoteCounts(scope: StatsScope = 'excludeKnowledge'): NoteCounts {
   const notes = useNotesStore((s) => s.notes)
   const counters = useStatsStore((s) => s.counters)
-  // 知识卡片（kind='knowledge'）不计入便签统计口径
   const live = { daily: 0, weekly: 0, monthly: 0, memo: 0, plan: 0, knowledge: 0 }
   for (const n of notes) {
-    if (!n.deletedAt) live[n.kind] += 1
+    if (n.deletedAt || !scopeIncludesNote(scope, n)) continue
+    live[n.kind] += 1
   }
   const liveTotal = live.daily + live.weekly + live.monthly + live.memo + live.plan
   return {
-    total: counters.notes + liveTotal,
+    total: counters.notes + liveTotal + (scope === 'all' ? live.knowledge : 0),
     daily: counters.daily + live.daily,
     weekly: counters.weekly + live.weekly,
     monthly: counters.monthly + live.monthly,
     memo: live.memo,
     plan: live.plan,
   }
+}
+
+/**
+ * 统计口径下的 activity：'all' 时把存活知识卡片的 createdAt 追溯并入
+ * （知识卡片创建时本就不记 activity，展示层合并保证新旧口径一致）。
+ */
+export function useScopedActivity(): Record<string, number> {
+  const activity = useStatsStore((s) => s.activity)
+  const scope = useStatsStore((s) => s.statsScope)
+  const notes = useNotesStore((s) => s.notes)
+  return useMemo(() => {
+    if (scope !== 'all') return activity
+    const merged = { ...activity }
+    for (const n of notes) {
+      if (n.kind !== 'knowledge' || n.deletedAt) continue
+      const key = n.createdAt.slice(0, 10)
+      merged[key] = (merged[key] ?? 0) + 1
+    }
+    return merged
+  }, [activity, scope, notes])
 }
 
 function countWords(markdown: string): number {
