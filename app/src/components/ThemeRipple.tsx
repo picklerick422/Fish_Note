@@ -1,4 +1,10 @@
 import { useCallback, useEffect, useRef } from 'react'
+import { loadLocalPrefs } from '@/pages/settings/localPrefs'
+import {
+  mountEnhancedRipple,
+  unmountEnhancedRipple,
+  triggerEnhancedRipple,
+} from '@/lib/enhancedRipple'
 
 // ── 配置 ────────────────────────────────────────────
 /** 圆孔揭示总时长 ms（圆盘 mask 与涟漪环共用） */
@@ -13,8 +19,8 @@ const RIPPLE_COLOR = 'var(--brand-300)' // 涟漪环颜色（brand-300 比 400 �
 const CAP = 4
 const FREEZE_LAYER_Z = 2147483646
 const RING_Z = 2147483647
-/** clone 层内被剔除的涟漪元素（防止把先前涟漪克隆进新层形成嵌套） */
-const STRIP_SEL = '[data-theme-ring],[data-theme-disc],[data-theme-freeze]'
+/** clone 层内被剔除的涟漪元素（防止把先前涟漪克隆进新层形成嵌套；含增强档水面 canvas） */
+const STRIP_SEL = '[data-theme-ring],[data-theme-disc],[data-theme-freeze],[data-theme-ink]'
 
 /** 环的样式：索引 0 是最外圈（最明显），索引越大越靠内 */
 const RING_STYLES = [
@@ -275,6 +281,11 @@ let globalTrigger: ((x: number, y: number, target: 'light' | 'dark') => void) | 
 export let isRippling = false
 
 export function triggerThemeRipple(x: number, y: number, target: 'light' | 'dark') {
+  // 增强档（设置页「切换动画 = 增强」）：真实液体水波，独立实现
+  if (loadLocalPrefs().themeAnim === 'enhanced') {
+    triggerEnhancedRipple(x, y, target)
+    return
+  }
   globalTrigger?.(x, y, target)
 }
 
@@ -384,8 +395,17 @@ export default function ThemeRipple({ onImmediateSwitch }: ThemeRippleProps) {
   useEffect(() => {
     globalTrigger = trigger
     const active = activeRef.current
+    // 增强档动画（真实液体水波）挂载：与标准档共用触发入口，isRippling 同步
+    mountEnhancedRipple(
+      containerRef.current!,
+      (t) => cbRef.current(t),
+      (r) => {
+        isRippling = r
+      },
+    )
     return () => {
       globalTrigger = null
+      unmountEnhancedRipple()
       // 卸载：清掉所有未播完的涟漪与 base
       for (const inst of active) {
         inst.tornDown = true

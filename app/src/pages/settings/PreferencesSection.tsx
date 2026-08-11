@@ -149,6 +149,22 @@ export default function PreferencesSection() {
           </div>
           <SavedFlash tick={savedTick} />
         </div>
+        <div className="mt-4 border-t border-line pt-4">
+          <SettingRow label="切换动画" hint="增强：真实液体水波，波纹折射作用于所有组件">
+            <SgSelect
+              aria-label="切换动画"
+              value={prefs.themeAnim}
+              options={[
+                { value: 'standard', label: '标准' },
+                { value: 'enhanced', label: '增强' },
+              ]}
+              onChange={(v) => {
+                updatePrefs((p) => ({ ...p, themeAnim: v }))
+                setSavedTick((t) => t + 1)
+              }}
+            />
+          </SettingRow>
+        </div>
       </SettingCard>
 
       {/* 卡片 B · 编辑器 */}

@@ -9,6 +9,8 @@ const KEY = 'sg-local-prefs'
 export interface LocalPrefs {
   /** 主题模式：system 时跟随 prefers-color-scheme */
   themeMode: 'light' | 'dark' | 'system'
+  /** 深浅色切换动画：标准（圆盘揭示） / 增强（真实液体水波） */
+  themeAnim: 'standard' | 'enhanced'
   editor: {
     autoSave: boolean
     autoSaveInterval: '1s' | '3s' | '5s'
@@ -37,6 +39,7 @@ export interface LocalPrefs {
 
 export const DEFAULT_LOCAL_PREFS: LocalPrefs = {
   themeMode: 'light',
+  themeAnim: 'standard',
   editor: {
     autoSave: true,
     autoSaveInterval: '3s',
