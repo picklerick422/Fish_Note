@@ -206,6 +206,11 @@
   .note-bg { background: var(--nc-light, var(--surface)); }
   .dark .note-bg { background: var(--nc-dark, var(--surface)); }
 
+  /* 改色菜单色点：浅/深两套展示色（ColorDot 组件写入 --dot-light/--dot-dark），
+     深色下用 darkSwatch 的鲜明色相，保证暗底浮层上六色可辨 */
+  .color-dot { background: var(--dot-light); }
+  .dark .color-dot { background: var(--dot-dark); }
+
   html {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;

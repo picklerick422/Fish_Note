@@ -24,17 +24,21 @@ export interface NoteColor {
   label: string
   /** 浅色主题底色 */
   light: string
-  /** 深色主题底色（低透明度铺底，保证墨色可读） */
+  /** 深色主题底色（低透明度铺底，保证墨色可读）：
+      透明度取「暗底上仍可辨出色相」的下限（反馈 0.10 太淡，提至 0.22） */
   dark: string
+  /** 深色主题展示色（改色菜单色点用）：色相鲜明，保证暗底浮层上六色可辨，
+      与 dark（实际铺底的柔和色）不同——所见即所得交给铺底，展示色负责「看得清」 */
+  darkSwatch: string
 }
 
 export const NOTE_COLORS: NoteColor[] = [
-  { key: 'white', label: '白', light: '#FFFFFF', dark: 'rgba(255,255,255,0.04)' },
-  { key: 'yellow', label: '鹅黄', light: '#FEF9C3', dark: 'rgba(254,249,195,0.10)' },
-  { key: 'mint', label: '薄荷', light: '#DCFCE7', dark: 'rgba(220,252,231,0.10)' },
-  { key: 'sky', label: '天蓝', light: '#DBEAFE', dark: 'rgba(219,234,254,0.10)' },
-  { key: 'pink', label: '樱粉', light: '#FCE7F3', dark: 'rgba(252,231,243,0.10)' },
-  { key: 'lavender', label: '薰紫', light: '#F3E8FF', dark: 'rgba(243,232,255,0.12)' },
+  { key: 'white', label: '白', light: '#FFFFFF', dark: 'rgba(255,255,255,0.08)', darkSwatch: '#D7DDE6' },
+  { key: 'yellow', label: '鹅黄', light: '#FEF9C3', dark: 'rgba(254,249,195,0.22)', darkSwatch: '#FBBF24' },
+  { key: 'mint', label: '薄荷', light: '#DCFCE7', dark: 'rgba(220,252,231,0.22)', darkSwatch: '#4ADE80' },
+  { key: 'sky', label: '天蓝', light: '#DBEAFE', dark: 'rgba(219,234,254,0.22)', darkSwatch: '#60A5FA' },
+  { key: 'pink', label: '樱粉', light: '#FCE7F3', dark: 'rgba(252,231,243,0.22)', darkSwatch: '#F472B6' },
+  { key: 'lavender', label: '薰紫', light: '#F3E8FF', dark: 'rgba(243,232,255,0.24)', darkSwatch: '#A78BFA' },
 ]
 
 /** 便签底色 CSS 变量：浅/深主题两套值，由 .note-bg 类消费（见 index.css）。

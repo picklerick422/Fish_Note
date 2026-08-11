@@ -3,6 +3,7 @@
  * 类型 chip + 置顶钉 + 颜色点 / 标题 / 两行摘要 / 相对时间 + hover 操作菜单。
  */
 import { memo, useCallback, useMemo, useState } from 'react'
+import type { CSSProperties } from 'react'
 import { motion } from 'framer-motion'
 import {
   Check,
@@ -46,6 +47,18 @@ import { cn } from '@/lib/utils'
 import { useNotesStore } from '@/store/useNotesStore'
 import type { Note } from '@/types'
 import { NOTE_COLORS, noteBgVars, plainExcerpt } from './constants'
+import type { NoteColor } from './constants'
+
+/** 改色菜单色点：浅/深主题两套展示色写入 CSS 变量，由 .color-dot 类消费
+    （.dark 翻转切换，主题切换不触发重渲，与 noteBgVars 同模式） */
+function ColorDot({ color }: { color: NoteColor }) {
+  return (
+    <span
+      className="color-dot h-3.5 w-3.5 rounded-full border border-line-strong"
+      style={{ '--dot-light': color.light, '--dot-dark': color.darkSwatch } as CSSProperties}
+    />
+  )
+}
 
 /** 导出 .md 文件（统一走 lib/download：鸿蒙壳内自动切原生桥） */
 export function exportNoteMd(note: Note) {
@@ -175,7 +188,7 @@ function NoteListCard({ note, active, flash, onSelect, onConvert, onDeleteStart 
                         onClick={() => updateNote(note.id, { color: c.key === 'white' ? undefined : c.light })}
                         className="flex items-center gap-2 text-body"
                       >
-                        <span className="h-3.5 w-3.5 rounded-full border border-line-strong" style={{ background: c.light }} />
+                        <ColorDot color={c} />
                         {c.label}
                         {(note.color ?? undefined) === (c.key === 'white' ? undefined : c.light) && (
                           <Check size={13} className="ml-auto text-brand-600" />
@@ -257,7 +270,7 @@ function NoteListCard({ note, active, flash, onSelect, onConvert, onDeleteStart 
                 onClick={() => updateNote(note.id, { color: c.key === 'white' ? undefined : c.light })}
                 className="flex items-center gap-2 text-body"
               >
-                <span className="h-3.5 w-3.5 rounded-full border border-black/10" style={{ background: c.light }} />
+                <ColorDot color={c} />
                 {c.label}
                 {(note.color ?? undefined) === (c.key === 'white' ? undefined : c.light) && (
                   <Check size={13} className="ml-auto text-brand-600" />
