@@ -27,6 +27,8 @@ interface IELTSState {
   /** 写作出题历史（最新在前，随机出题避重 + 可回顾复用） */
   writingTopics: WritingTopicRecord[]
   addWritingTopic: (topic: WritingTopic) => void
+  /** 删除一条出题历史（createdAt 为记录键） */
+  deleteWritingTopic: (createdAt: string) => void
 
   /** 学习计划 */
   studyPlans: StudyPlanGroup[]
@@ -104,6 +106,8 @@ export const useIELTSStore = create<IELTSState>()(
       writingTopics: [],
       addWritingTopic: (topic) =>
         set((s) => ({ writingTopics: [{ ...topic, createdAt: new Date().toISOString() }, ...s.writingTopics] })),
+      deleteWritingTopic: (createdAt) =>
+        set((s) => ({ writingTopics: s.writingTopics.filter((t) => t.createdAt !== createdAt) })),
 
       studyPlans: [],
       setStudyPlans: (plans) => set({ studyPlans: plans }),

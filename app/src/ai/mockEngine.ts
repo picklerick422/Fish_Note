@@ -640,7 +640,8 @@ class MockEngine implements AIProvider {
     const suggestions: CorrectWritingResult['suggestions'] = sentences.slice(0, 4).map((s, i) => {
       const p = pool[i % pool.length]
       return {
-        original: s.trim().slice(0, 80),
+        // 必须返回完整原句（不截断），否则前端句子定位模块无法把建议匹配回原文
+        original: s.trim(),
         suggestion: s.trim().slice(0, 60) + (p.category === 'lr' ? ' [建议：使用更地道表达]' : ' [修改建议]'),
         explanation: p.tips[i % p.tips.length],
         category: p.category,

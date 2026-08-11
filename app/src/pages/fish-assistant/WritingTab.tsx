@@ -1,8 +1,7 @@
-import { useCallback, useMemo, useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Sparkles, Trash2, ChevronDown, FileText, History } from 'lucide-react'
-import type { WritingEssay, WritingSuggestion, WritingTopic, WritingTopicType } from '@/types'
-import { getAIProvider } from '@/ai'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { ChevronDown, FileText, History, Sparkles, Trash2 } from 'lucide-react'
+import type { WritingEssay, WritingTopic, WritingTopicType } from '@/types'
+import { getAIProvider, isAbortError } from '@/ai'
 import { notify } from '@/lib/toast'
 import { useIELTSStore } from '@/store/useIELTSStore'
 import { useRecordInteraction } from '@/hooks/useRecordInteraction'
@@ -13,47 +12,25 @@ import SegmentedControl from '@/components/shared/SegmentedControl'
 import StreamingText from '@/components/shared/StreamingText'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
-  ACCENT,
-  ActionButton,
-  CardHead,
-  CountPill,
-  EASE,
-  FeatureCard,
-  FieldLabel,
-  ProgressRing,
-  RowList,
-  fieldClass,
-} from './ui'
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { ActionButton, CardHead, FieldLabel, FeatureCard, fieldClass } from './ui'
+import EssayHistoryList from './EssayHistoryList'
+import ScoreTrendCard from './ScoreTrendCard'
+import WritingResult from './WritingResult'
 
 /** 本页强调色：写作批改属于 AI 能力，用紫藤色（与首页 AI 元素一致） */
 const A = 'ai' as const
 
-const DIMENSION_LABELS: Record<string, string> = {
-  tr: 'Task Response',
-  cc: 'Coherence & Cohesion',
-  lr: 'Lexical Resource',
-  gra: 'Grammatical Range',
-}
-const DIMENSION_KEYS = ['tr', 'cc', 'lr', 'gra'] as const
-
-/** 严重程度 → 左侧色条 + 底色（全部走令牌，深浅色自动适配） */
-const SEVERITY_STYLES: Record<string, string> = {
-  minor: 'border-l-blue/50 bg-blue-soft/30',
-  major: 'border-l-amber/50 bg-amber-soft/30',
-  critical: 'border-l-red/50 bg-red-soft/40',
-}
-const SEVERITY_LABELS: Record<string, string> = {
-  minor: '轻微',
-  major: '较重',
-  critical: '严重',
-}
-
-/** 分数 → 语义色：≥7 优秀（ai）/ ≥6 达标（brand）/ 其余待提升（amber） */
-function scoreTone(total: number) {
-  if (total >= 7) return { stroke: 'var(--ai-500)', pill: 'bg-ai-50 text-ai-600' }
-  if (total >= 6) return { stroke: 'var(--brand-500)', pill: 'bg-brand-50 text-brand-600' }
-  return { stroke: 'var(--amber)', pill: 'bg-amber-soft text-amber' }
-}
+/** 各题型的建议词数下限：Task 1 图表描述 150，Task 2 议论文 250 */
+const WORD_MIN: Record<WritingTopicType, number> = { task1: 150, task2: 250 }
 
 export default function WritingTab() {
   const essays = useIELTSStore((s) => s.essays)
@@ -61,6 +38,8 @@ export default function WritingTab() {
   const deleteEssay = useIELTSStore((s) => s.deleteEssay)
   const writingTopics = useIELTSStore((s) => s.writingTopics)
   const addWritingTopic = useIELTSStore((s) => s.addWritingTopic)
+  const deleteWritingTopic = useIELTSStore((s) => s.deleteWritingTopic)
+  const targetScore = useIELTSStore((s) => s.targetScore)
   const { record } = useRecordInteraction()
 
   const [topic, setTopic] = useState('')
@@ -78,9 +57,14 @@ export default function WritingTab() {
   const [generatingAnswer, setGeneratingAnswer] = useState(false)
   const [answerDraft, setAnswerDraft] = useState('')
   const [answerOpen, setAnswerOpen] = useState(false)
+  // 批改可中止：AbortController 挂到 correctWriting 的 signal 上
+  const abortRef = useRef<AbortController | null>(null)
+  // 删除二次确认：批改记录 / 出题历史共用
+  const [deleteTarget, setDeleteTarget] = useState<{ kind: 'essay'; id: string } | { kind: 'topic'; key: string } | null>(null)
 
   const activeEssay = essays.find((e) => e.id === activeEssayId) ?? null
   const wordCount = content.trim() ? content.trim().split(/\s+/).filter(Boolean).length : 0
+  const wordMin = WORD_MIN[topicType]
 
   /** 题目框多行显示：按行数与大致宽度估算行高，保证整题一次性可见 */
   const topicRows = useMemo(() => {
@@ -160,17 +144,23 @@ export default function WritingTab() {
     notify.success('范文已填入，可在此基础上修改')
   }
 
+  /** AI 批改：可中止（取消按钮 → abort），取消不弹错误 */
   const handleSubmit = useCallback(async () => {
     if (!topic.trim() || !content.trim() || correcting) return
     // 提交批改时收起范文预览，避免结果态往返后 Dialog 残留
     setAnswerOpen(false)
     setCorrecting(true)
+    const controller = new AbortController()
+    abortRef.current = controller
     try {
       const ai = getAIProvider()
       const result = await record(
         'ielts_write',
         `题目：${topic}\n\n${content}`,
-        ai.correctWriting({ topic: topic.trim(), content: content.trim() }),
+        ai.correctWriting(
+          { topic: topic.trim(), content: content.trim() },
+          { signal: controller.signal },
+        ),
       )
       const essay: WritingEssay = {
         id: uid('essay'),
@@ -186,15 +176,21 @@ export default function WritingTab() {
       addEssay(essay)
       setActiveEssayId(essay.id)
       setShowResult(true)
-      setTopic('')
-      setContent('')
+      // 表单保留本次题目/内容：「修改再批」回填、误触返回都不丢
       notify.success('批改完成')
-    } catch {
+    } catch (err) {
+      if (isAbortError(err)) {
+        notify.info('已取消批改')
+        return
+      }
       notify.error('批改失败，请重试')
     } finally {
+      abortRef.current = null
       setCorrecting(false)
     }
   }, [topic, content, correcting, addEssay, record])
+
+  const cancelCorrecting = useCallback(() => abortRef.current?.abort(), [])
 
   const openEssay = useCallback((id: string) => {
     setActiveEssayId(id)
@@ -206,58 +202,141 @@ export default function WritingTab() {
     setShowResult(false)
   }, [])
 
+  /** 修改再批：回填该篇题目+内容回编辑态，旧记录保持选中（提示正在改哪篇的前身） */
+  const modifyEssay = useCallback(() => {
+    if (!activeEssay) return
+    setTopic(activeEssay.topic)
+    setContent(activeEssay.content)
+    setShowResult(false)
+  }, [activeEssay])
+
+  /** 写新作文：清空表单（与「修改再批」的唯一区别） */
+  const startNew = useCallback(() => {
+    setTopic('')
+    setContent('')
+    setActiveEssayId(null)
+    setShowResult(false)
+  }, [])
+
+  const confirmDelete = useCallback(() => {
+    if (!deleteTarget) return
+    if (deleteTarget.kind === 'essay') {
+      deleteEssay(deleteTarget.id)
+      if (activeEssayId === deleteTarget.id) closeResult()
+      notify.success('已删除批改记录')
+    } else {
+      deleteWritingTopic(deleteTarget.key)
+      notify.success('已删除出题记录')
+    }
+    setDeleteTarget(null)
+  }, [deleteTarget, deleteEssay, deleteWritingTopic, activeEssayId, closeResult])
+
   const resultMode = Boolean(activeEssay && showResult)
 
-  /* ═══ 历史列表（编辑态在右栏，结果态在底部通栏）═══ */
-  const historyCard = (span: string, index: number) =>
-    essays.length > 0 ? (
-      <FeatureCard span={span} index={index} key="history">
-        <CardHead
-          title="批改历史"
-          aside={<CountPill>{essays.length} 篇</CountPill>}
-        />
-        <RowList className="mt-3 max-h-[420px] overflow-y-auto">
-          {essays.slice(0, 20).map((e) => {
-            const tone = scoreTone(e.score.total)
-            return (
-              <div
-                key={e.id}
+  /* ═══ 三个弹窗：出题预览（可跳过动画）/ 范文预览 / 删除确认（编辑态与结果态共用） ═══ */
+  const dialogs = (
+    <>
+      {/* AI 出题预览 Dialog：题目逐字出现，完成后可点「插入」填进题目框 */}
+      <Dialog open={topicPreviewOpen} onOpenChange={(o) => !o && closeTopicPreview()}>
+        <DialogContent className="sm:max-w-[600px]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Sparkles size={15} className="text-ai-500" />
+              AI 生成的题目
+            </DialogTitle>
+          </DialogHeader>
+          {topicDraft && (
+            <div className="rounded-md border border-line bg-subtle/50 p-4">
+              <span
                 className={cn(
-                  'group flex items-center gap-3 rounded-md px-2 py-2.5 transition-colors hover:bg-subtle',
-                  activeEssayId === e.id && 'bg-subtle',
+                  'inline-flex rounded-full px-2 py-0.5 text-xs font-medium',
+                  topicDraft.type === 'task1' ? 'bg-blue-soft text-blue' : 'bg-amber-soft text-amber',
                 )}
               >
-                <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums', tone.pill)}>
-                  {e.score.total > 0 ? e.score.total.toFixed(1) : '—'}
-                </span>
-                <button
-                  onClick={() => openEssay(e.id)}
-                  className="flex min-w-0 flex-1 flex-col items-start text-left"
-                >
-                  <span className="w-full truncate text-md font-medium text-ink-900">{e.title}</span>
-                  <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">
-                    {e.createdAt.slice(0, 10)}
-                  </span>
-                </button>
-                <button
-                  onClick={() => {
-                    deleteEssay(e.id)
-                    if (activeEssayId === e.id) closeResult()
-                  }}
-                  className="shrink-0 rounded-sm p-1.5 text-ink-300 opacity-0 transition-colors hover:bg-red-soft hover:text-red focus-visible:opacity-100 group-hover:opacity-100"
-                  title="删除"
-                  aria-label={`删除 ${e.title}`}
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
-            )
-          })}
-        </RowList>
-      </FeatureCard>
-    ) : null
+                {topicDraft.type === 'task1' ? 'Task 1 图表描述' : 'Task 2 议论文'}
+              </span>
+              <h4 className="mt-2 text-lg font-semibold leading-6 text-ink-900">{topicDraft.title}</h4>
+              <p className="mt-2 text-md leading-relaxed text-ink-700">
+                {/* key 按题目内容：换题时强制重挂载，逐字揭示进度归零 */}
+                <StreamingText
+                  key={`${topicDraft.type}-${topicDraft.title}-${topicDraft.description}`}
+                  text={topicDraft.description}
+                  speed={40}
+                  onDone={() => setTopicRevealDone(true)}
+                />
+              </p>
+            </div>
+          )}
+          <DialogFooter className="flex items-center justify-end gap-2">
+            {!topicRevealDone && (
+              <button
+                type="button"
+                onClick={() => setTopicRevealDone(true)}
+                className="rounded-sm px-3 py-1.5 text-sm text-ink-500 transition-colors hover:bg-subtle"
+              >
+                跳过动画
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={closeTopicPreview}
+              className="rounded-sm px-3 py-1.5 text-sm text-ink-500 transition-colors hover:bg-subtle"
+            >
+              取消
+            </button>
+            <AISparkleButton size="sm" disabled={!topicRevealDone} onClick={insertTopic}>
+              插入题目
+            </AISparkleButton>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-  /* ═══ 编辑态 ═══ */
+      {/* 范文预览 Dialog：流式显示，可一键填入作文输入框 */}
+      <Dialog open={answerOpen} onOpenChange={setAnswerOpen}>
+        <DialogContent className="sm:max-w-[640px]">
+          <DialogHeader>
+            <DialogTitle>AI 范文 · {topicType === 'task1' ? 'Task 1 图表描述' : 'Task 2 议论文'}</DialogTitle>
+          </DialogHeader>
+          <div className="max-h-[420px] overflow-y-auto whitespace-pre-wrap rounded-md bg-subtle p-4 text-md leading-relaxed text-ink-700">
+            {answerDraft || '正在生成范文…'}
+          </div>
+          <DialogFooter className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setAnswerOpen(false)}
+              className="rounded-sm px-3 py-1.5 text-sm text-ink-500 transition-colors hover:bg-subtle"
+            >
+              关闭
+            </button>
+            <AISparkleButton size="sm" disabled={generatingAnswer || !answerDraft.trim()} onClick={applyAnswer}>
+              <FileText size={13} />
+              填入输入框
+            </AISparkleButton>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 删除二次确认（批改记录 / 出题历史） */}
+      <AlertDialog open={deleteTarget !== null} onOpenChange={(o) => !o && setDeleteTarget(null)}>
+        <AlertDialogContent className="rounded-xl bg-surface">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-ink-900">
+              {deleteTarget?.kind === 'essay' ? '删除这篇批改记录？' : '删除这道出题记录？'}
+            </AlertDialogTitle>
+            <AlertDialogDescription>删除后不可恢复。</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-sm">取消</AlertDialogCancel>
+            <AlertDialogAction className="rounded-sm bg-red text-white hover:bg-red/90" onClick={confirmDelete}>
+              删除
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
+
+  /* ═══ 编辑态：表单卡（8col）+ 右栏（分数趋势 + 批改历史） ═══ */
   if (!resultMode) {
     return (
       <>
@@ -312,14 +391,10 @@ export default function WritingTab() {
                 <span
                   className={cn(
                     'rounded-full px-2 py-0.5 text-xs font-medium tabular-nums',
-                    wordCount >= 250
-                      ? 'bg-ok-soft text-ok'
-                      : wordCount >= 150
-                        ? 'bg-amber-soft text-amber'
-                        : 'bg-subtle text-ink-400',
+                    wordCount >= wordMin ? 'bg-ok-soft text-ok' : 'bg-red-soft text-red',
                   )}
                 >
-                  {wordCount} 词{wordCount < 150 ? ' · 建议 ≥ 150' : ''}
+                  {wordCount} 词{wordCount < wordMin ? ` · 建议 ≥ ${wordMin}` : ''}
                 </span>
               }
             >
@@ -344,6 +419,15 @@ export default function WritingTab() {
             >
               {correcting ? '批改中…' : 'AI 批改'}
             </AISparkleButton>
+            {correcting && (
+              <button
+                type="button"
+                onClick={cancelCorrecting}
+                className="inline-flex h-9 items-center gap-1.5 rounded-sm border border-line-strong/70 px-3 text-md font-medium text-ink-600 transition-colors hover:border-red hover:bg-red-soft hover:text-red"
+              >
+                取消批改
+              </button>
+            )}
             <button
               type="button"
               onClick={handleGenerateAnswer}
@@ -361,7 +445,7 @@ export default function WritingTab() {
             </span>
           </div>
 
-          {/* 出题历史：点击条目恢复题目；随机出题时自动避重 */}
+          {/* 出题历史：点击条目恢复题目；随机出题时自动避重；可删除 */}
           {writingTopics.length > 0 && (
             <details className="group mt-5 border-t border-line pt-3">
               <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium text-ink-500 transition-colors hover:text-ink-700">
@@ -374,14 +458,17 @@ export default function WritingTab() {
               </summary>
               <ul className="mt-2 space-y-1">
                 {writingTopics.slice(0, 12).map((t) => (
-                  <li key={`${t.createdAt}-${t.title}`}>
+                  <li
+                    key={`${t.createdAt}-${t.title}`}
+                    className="group/item flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-subtle"
+                  >
                     <button
                       type="button"
                       onClick={() => {
                         setTopic(t.description)
                         setTopicType(t.type)
                       }}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-subtle"
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
                     >
                       <span
                         className={cn(
@@ -394,6 +481,15 @@ export default function WritingTab() {
                       <span className="min-w-0 flex-1 truncate text-sm text-ink-700">{t.title}</span>
                       <span className="shrink-0 text-xs text-ink-300">{t.createdAt.slice(5, 10)}</span>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget({ kind: 'topic', key: t.createdAt })}
+                      className="shrink-0 rounded-sm p-1 text-ink-300 opacity-0 transition-colors hover:bg-red-soft hover:text-red focus-visible:opacity-100 group-hover/item:opacity-100"
+                      title="删除"
+                      aria-label={`删除题目 ${t.title}`}
+                    >
+                      <Trash2 size={13} />
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -401,278 +497,44 @@ export default function WritingTab() {
           )}
         </FeatureCard>
 
-        {historyCard('col-span-12 xl:col-span-4', 1)}
+        {essays.length > 0 && (
+          <>
+            <ScoreTrendCard
+              span="col-span-12 xl:col-span-4"
+              index={1}
+              essays={essays}
+              targetScore={targetScore}
+              onPick={openEssay}
+            />
+            <EssayHistoryList
+              span="col-span-12 xl:col-span-4"
+              index={2}
+              essays={essays}
+              activeId={activeEssayId}
+              onOpen={openEssay}
+              onDelete={(id) => setDeleteTarget({ kind: 'essay', id })}
+            />
+          </>
+        )}
 
-        {/* AI 出题预览 Dialog：题目逐字出现，完成后可点「插入」填进题目框 */}
-        <Dialog open={topicPreviewOpen} onOpenChange={(o) => !o && closeTopicPreview()}>
-          <DialogContent className="sm:max-w-[600px]">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <Sparkles size={15} className="text-ai-500" />
-                AI 生成的题目
-              </DialogTitle>
-            </DialogHeader>
-            {topicDraft && (
-              <div className="rounded-md border border-line bg-subtle/50 p-4">
-                <span
-                  className={cn(
-                    'inline-flex rounded-full px-2 py-0.5 text-xs font-medium',
-                    topicDraft.type === 'task1' ? 'bg-blue-soft text-blue' : 'bg-amber-soft text-amber',
-                  )}
-                >
-                  {topicDraft.type === 'task1' ? 'Task 1 图表描述' : 'Task 2 议论文'}
-                </span>
-                <h4 className="mt-2 text-lg font-semibold leading-6 text-ink-900">{topicDraft.title}</h4>
-                <p className="mt-2 text-md leading-relaxed text-ink-700">
-                  {/* key 按题目内容：换题时强制重挂载，逐字揭示进度归零 */}
-                  <StreamingText
-                    key={`${topicDraft.type}-${topicDraft.title}-${topicDraft.description}`}
-                    text={topicDraft.description}
-                    speed={40}
-                    onDone={() => setTopicRevealDone(true)}
-                  />
-                </p>
-              </div>
-            )}
-            <DialogFooter className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={closeTopicPreview}
-                className="rounded-sm px-3 py-1.5 text-sm text-ink-500 transition-colors hover:bg-subtle"
-              >
-                取消
-              </button>
-              <AISparkleButton size="sm" disabled={!topicRevealDone} onClick={insertTopic}>
-                插入题目
-              </AISparkleButton>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-
-        {/* 范文预览 Dialog：流式显示，可一键填入作文输入框 */}
-        <Dialog open={answerOpen} onOpenChange={setAnswerOpen}>
-          <DialogContent className="sm:max-w-[640px]">
-            <DialogHeader>
-              <DialogTitle>AI 范文 · {topicType === 'task1' ? 'Task 1 图表描述' : 'Task 2 议论文'}</DialogTitle>
-            </DialogHeader>
-            <div className="max-h-[420px] overflow-y-auto whitespace-pre-wrap rounded-md bg-subtle p-4 text-md leading-relaxed text-ink-700">
-              {answerDraft || '正在生成范文…'}
-            </div>
-            <DialogFooter className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setAnswerOpen(false)}
-                className="rounded-sm px-3 py-1.5 text-sm text-ink-500 transition-colors hover:bg-subtle"
-              >
-                关闭
-              </button>
-              <AISparkleButton size="sm" disabled={generatingAnswer || !answerDraft.trim()} onClick={applyAnswer}>
-                <FileText size={13} />
-                填入输入框
-              </AISparkleButton>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        {dialogs}
       </>
     )
   }
 
   /* ═══ 结果态 ═══ */
-  const essay = activeEssay!
-  const tone = scoreTone(essay.score.total)
-
   return (
     <>
-      {/* 总分环 */}
-      <FeatureCard span="col-span-12 xl:col-span-4" index={0}>
-        <CardHead
-          title="总体得分"
-          aside={
-            <ActionButton accent={A} variant="ghost" size="sm" onClick={closeResult}>
-              写新作文
-            </ActionButton>
-          }
-        />
-        <div className="mt-4 flex items-center gap-5">
-          <ProgressRing value={essay.score.total / 9} size={96} strokeWidth={6} color={tone.stroke} delay={0.1}>
-            <span className="text-[28px] font-bold leading-none text-ink-900 tabular-nums">
-              {essay.score.total.toFixed(1)}
-            </span>
-            <span className="mt-0.5 text-xs text-ink-400">/ 9.0</span>
-          </ProgressRing>
-          <div className="min-w-0">
-            <p className="truncate text-md font-medium text-ink-900">{essay.title}</p>
-            <p className="mt-0.5 text-sm leading-[18px] tracking-[0.02em] text-ink-400">
-              {essay.createdAt.slice(0, 10)}
-            </p>
-            <span
-              className={cn('mt-2 inline-block rounded-full px-2 py-0.5 text-xs font-medium', tone.pill)}
-            >
-              {essay.score.total >= 7 ? '表现优秀' : essay.score.total >= 6 ? '基本达标' : '仍需提升'}
-            </span>
-            {essay.generalFeedback && (
-              <p className="mt-2 line-clamp-2 text-sm leading-[18px] text-ink-500">{essay.generalFeedback}</p>
-            )}
-          </div>
-        </div>
-      </FeatureCard>
-
-      {/* 四维度 */}
-      <FeatureCard span="col-span-12 xl:col-span-8" index={1}>
-        <CardHead title="各维度评分" aside={<CountPill tone={A}>4 项</CountPill>} />
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {DIMENSION_KEYS.map((key, i) => (
-            <div key={key} className="rounded-md bg-subtle px-3.5 py-3">
-              <div className="mb-2 flex items-baseline justify-between gap-2">
-                <span className="truncate text-sm font-medium text-ink-700">{DIMENSION_LABELS[key]}</span>
-                <span className="shrink-0 text-md font-bold text-ink-900 tabular-nums">
-                  {essay.score[key].toFixed(1)}
-                </span>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-line">
-                <motion.div
-                  className="h-full rounded-full"
-                  style={{ background: ACCENT[A].stroke }}
-                  initial={{ width: 0 }}
-                  animate={{ width: `${(essay.score[key] / 9) * 100}%` }}
-                  transition={{ duration: 0.7, ease: EASE, delay: 0.15 + i * 0.08 }}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-      </FeatureCard>
-
-      {/* 总体反馈 */}
-      {essay.generalFeedback && (
-        <FeatureCard span="col-span-12" index={2} compact className="border-l-[3px] border-l-ai-400">
-          <div className="flex gap-3">
-            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-ai-50 text-ai-500">
-              <Sparkles size={14} />
-            </span>
-            <div className="min-w-0">
-              <h4 className="text-body font-semibold text-ink-900">总体点评</h4>
-              <p className="mt-1 text-md leading-relaxed text-ink-700">{essay.generalFeedback}</p>
-            </div>
-          </div>
-        </FeatureCard>
-      )}
-
-      {/* 逐句建议 */}
-      {essay.suggestions.length > 0 && (
-        <FeatureCard
-          span={cn('col-span-12', essay.correctedContent && 'xl:col-span-7')}
-          index={3}
-        >
-          <CardHead title="逐句建议" aside={<CountPill>{essay.suggestions.length} 条</CountPill>} />
-          <div className="mt-4 space-y-2">
-            {essay.suggestions.map((sug, i) => (
-              <SuggestionCard key={i} suggestion={sug} index={i} />
-            ))}
-          </div>
-        </FeatureCard>
-      )}
-
-      {/* AI 润色版本 */}
-      {essay.correctedContent && (
-        <FeatureCard
-          span={cn('col-span-12', essay.suggestions.length > 0 && 'xl:col-span-5')}
-          index={4}
-        >
-          <CardHead
-            title="AI 润色版本"
-            aside={
-              <span className="flex h-7 w-7 items-center justify-center rounded-sm bg-ai-50 text-ai-500">
-                <FileText size={14} />
-              </span>
-            }
-          />
-          <div className="mt-4 max-h-[420px] overflow-y-auto whitespace-pre-wrap rounded-md bg-subtle p-4 text-md leading-relaxed text-ink-700">
-            {essay.correctedContent}
-          </div>
-        </FeatureCard>
-      )}
-
-      {/* 原文 */}
-      <FeatureCard span="col-span-12" index={5}>
-        <details className="group">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <History size={15} className="text-ink-400" />
-              <h3 className="text-xl font-semibold leading-6 text-ink-900">查看原文</h3>
-            </div>
-            <ChevronDown size={16} className="text-ink-400 transition-transform group-open:rotate-180" />
-          </summary>
-          <div className="mt-4">
-            <p className="mb-2 text-sm leading-[18px] tracking-[0.02em] text-ink-400">题目：{essay.topic}</p>
-            <div className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-md bg-subtle p-4 text-md leading-relaxed text-ink-700">
-              {essay.content}
-            </div>
-          </div>
-        </details>
-      </FeatureCard>
-
-      {historyCard('col-span-12', 6)}
+      <WritingResult
+        essay={activeEssay!}
+        essays={essays}
+        onStartNew={startNew}
+        onModify={modifyEssay}
+        onOpenEssay={openEssay}
+        onDeleteEssay={(id) => setDeleteTarget({ kind: 'essay', id })}
+      />
+      {dialogs}
     </>
-  )
-}
-
-/* ═══ 单条建议 ═══ */
-function SuggestionCard({ suggestion, index }: { suggestion: WritingSuggestion; index: number }) {
-  const [open, setOpen] = useState(false)
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, x: -8 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ delay: 0.1 + index * 0.04, duration: 0.25, ease: EASE }}
-      className={cn('rounded-md border-l-[3px] p-3.5', SEVERITY_STYLES[suggestion.severity])}
-    >
-      <div className="mb-2 flex items-center gap-2">
-        <span className="rounded-full bg-surface px-2 py-0.5 text-2xs font-semibold uppercase tracking-wide text-ink-500">
-          {suggestion.category}
-        </span>
-        <span
-          className={cn(
-            'rounded-full px-2 py-0.5 text-2xs font-medium',
-            suggestion.severity === 'critical'
-              ? 'bg-red-soft text-red'
-              : suggestion.severity === 'major'
-                ? 'bg-amber-soft text-amber'
-                : 'bg-subtle text-ink-500',
-          )}
-        >
-          {SEVERITY_LABELS[suggestion.severity] ?? suggestion.severity}
-        </span>
-      </div>
-
-      <p className="text-sm leading-relaxed text-ink-400 line-through">{suggestion.original}</p>
-      <p className="mt-1.5 text-md font-medium leading-relaxed text-ink-900">{suggestion.suggestion}</p>
-
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        className="mt-2 flex items-center gap-1 text-xs text-ink-400 transition-colors hover:text-ink-700"
-      >
-        <ChevronDown size={11} className={cn('transition-transform', open && 'rotate-180')} />
-        详细说明
-      </button>
-
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.2, ease: EASE }}
-            className="overflow-hidden"
-          >
-            <p className="mt-2 text-sm leading-relaxed text-ink-500">{suggestion.explanation}</p>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </motion.div>
   )
 }
 
