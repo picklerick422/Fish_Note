@@ -13,11 +13,13 @@ interface Props {
   /** 钻出阶段（由父组件驱动：book→emerge→ready），ready 前标题/卡片保持隐藏 */
   phase: BookPhase
   onSelectFeature: (feature: string) => void
+  /** 词汇闪卡待复习数量（>0 时在入口卡右上显示角标） */
+  vocabDueCount?: number
 }
 
 /** IELTS 模式欢迎页正文 — 书场景（回忆书+小鱼）由父组件 BookScene 常驻渲染，
  *  本组件仅负责标题与功能卡，样式严格对齐 EmptyWelcome 布局结构。 */
-export default function IELTSWelcome({ phase, onSelectFeature }: Props) {
+export default function IELTSWelcome({ phase, onSelectFeature, vocabDueCount = 0 }: Props) {
   return (
     <div className="flex flex-col items-center">
       {/* ── 标题（与 EmptyWelcome 样式完全一致）── */}
@@ -55,8 +57,13 @@ export default function IELTSWelcome({ phase, onSelectFeature }: Props) {
             whileHover={{ y: -2 }}
             whileTap={{ scale: 0.97 }}
             onClick={() => onSelectFeature(f.key)}
-            className="flex items-center gap-3 rounded-lg border border-line bg-surface p-4 text-left shadow-card transition-shadow duration-200 hover:shadow-ai"
+            className="relative flex items-center gap-3 rounded-lg border border-line bg-surface p-4 text-left shadow-card transition-shadow duration-200 hover:shadow-ai"
           >
+            {f.key === 'vocab' && vocabDueCount > 0 && (
+              <span className="absolute -right-1.5 -top-1.5 rounded-full bg-amber-soft px-2 py-0.5 text-2xs font-semibold text-amber ring-1 ring-inset ring-amber/30">
+                {vocabDueCount} 待复习
+              </span>
+            )}
             <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] ${f.iconBg}`}>
               <f.icon size={18} strokeWidth={2} />
             </span>

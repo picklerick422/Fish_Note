@@ -1,10 +1,14 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { VocabItem, VocabDifficulty } from '@/types'
+import type { VocabItem, VocabDifficulty, ReviewSession } from '@/types'
 import { createThrottledStorage } from '@/lib/persistStorage'
 
 interface VocabState {
   vocabList: VocabItem[]
+  /** 今日复习统计（跨天自动重置） */
+  todayStats: { date: string; reviewed: number; correct: number }
+  /** 进行中的复习会话（不落盘，切 tab 不丢；24h 过期清除） */
+  reviewSession: ReviewSession | null
 
   addVocabItems: (items: VocabItem[]) => void
   updateVocabItem: (id: string, patch: Partial<Omit<VocabItem, 'id' | 'createdAt'>>) => void
@@ -12,7 +16,12 @@ interface VocabState {
   toggleStar: (id: string) => void
   getItemsByDifficulty: (d: VocabDifficulty) => VocabItem[]
   getItemsForReview: () => VocabItem[]
+  /** 记录一次判定：更新掌握度/间隔/复习次数，并计入今日统计（调用方只传首次判定） */
   reviewItem: (id: string, correct: boolean) => void
+  /** 累计今日复习计数（reviewItem 内部调用，回炉判定不调用） */
+  recordTodayReview: (correct: boolean) => void
+  saveReviewSession: (session: ReviewSession) => void
+  clearReviewSession: () => void
   clearAll: () => void
 }
 
@@ -22,14 +31,22 @@ function nextReviewDays(mastery: number, correct: boolean): number {
     // 间隔翻倍：1 → 2 → 4 → 8 → 16 → 32 天
     return Math.pow(2, Math.min(mastery + 1, 5))
   }
-  // 错误：从 1 天重新开始
-  return 1
+  // 错误：间隔减半（最小 1 天）——保留记忆痕迹，避免「错一次全部清零」的挫败感
+  return Math.max(1, Math.pow(2, Math.min(mastery + 1, 5)) / 2)
+}
+
+/** 今天的日期字符串（YYYY-MM-DD，本地时区） */
+function todayStr(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 export const useVocabStore = create<VocabState>()(
   persist(
     (set, get) => ({
       vocabList: [],
+      todayStats: { date: todayStr(), reviewed: 0, correct: 0 },
+      reviewSession: null,
 
       addVocabItems: (items) =>
         set((s) => {
@@ -74,13 +91,42 @@ export const useVocabStore = create<VocabState>()(
             if (v.id !== id) return v
             const newMastery = correct ? Math.min(5, v.mastery + 1) : Math.max(0, v.mastery - 1)
             const days = nextReviewDays(v.mastery, correct)
-            const nextReview = new Date(Date.now() + days * 86400000).toISOString()
-            return { ...v, mastery: newMastery, nextReview }
+            return {
+              ...v,
+              mastery: newMastery,
+              nextReview: new Date(Date.now() + days * 86400000).toISOString(),
+              reviewCount: (v.reviewCount ?? 0) + 1,
+              lastReviewedAt: new Date().toISOString(),
+            }
           }),
         })),
 
-      clearAll: () => set({ vocabList: [] }),
+      recordTodayReview: (correct) => {
+        const today = todayStr()
+        set((s) => {
+          const base = s.todayStats.date === today ? s.todayStats : { date: today, reviewed: 0, correct: 0 }
+          return {
+            todayStats: {
+              date: today,
+              reviewed: base.reviewed + 1,
+              correct: base.correct + (correct ? 1 : 0),
+            },
+          }
+        })
+      },
+
+      saveReviewSession: (session) => set({ reviewSession: session }),
+
+      clearReviewSession: () => set({ reviewSession: null }),
+
+      clearAll: () => set({ vocabList: [], todayStats: { date: todayStr(), reviewed: 0, correct: 0 }, reviewSession: null }),
     }),
-    { name: 'sg-vocab', version: 1, storage: createThrottledStorage() },
+    {
+      name: 'sg-vocab',
+      version: 1, // 勿升版本：migrate.ts 对版本变更采取清库重播种策略
+      storage: createThrottledStorage(),
+      // 复习会话是瞬态快照，不落盘——刷新即视为过期
+      partialize: (s) => ({ vocabList: s.vocabList, todayStats: s.todayStats }),
+    },
   ),
 )

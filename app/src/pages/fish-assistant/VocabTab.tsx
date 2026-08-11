@@ -1,46 +1,53 @@
-import { useState, useEffect, useCallback } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Star, X, Zap, Volume2 } from 'lucide-react'
-import type { VocabItem, VocabDifficulty } from '@/types'
+import { useCallback, useEffect, useImperativeHandle, useMemo, useState, type Ref } from 'react'
+import { motion } from 'framer-motion'
+import { Undo2, X, Zap } from 'lucide-react'
+import type { ReviewSession, VocabDifficulty, VocabItem } from '@/types'
 import { getAIProvider } from '@/ai'
 import { notify } from '@/lib/toast'
-import { cn } from '@/lib/utils'
 import { useVocabStore } from '@/store/useVocabStore'
 import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import AISparkleButton from '@/components/shared/AISparkleButton'
-import {
-  ACCENT,
-  CardHead,
-  ChipGroup,
-  CountPill,
-  EASE,
-  FeatureCard,
-  FieldLabel,
-  RowList,
-  fieldClass,
-} from './ui'
+import { CardHead, ChipGroup, CountPill, FeatureCard, FieldLabel, fieldClass } from './ui'
+import { DIFF_OPTIONS } from './vocab'
+import VocabReview, { type VocabReviewProps } from './VocabReview'
+import VocabLibrary from './VocabLibrary'
+
+/** 词汇页内部层级（与写作批改的编辑/结果态同构）：顶部返回键行为由父组件分流 */
+export interface VocabTabHandle {
+  /** 退出闪卡复习，回到词汇页主界面（会话由 VocabReview 卸载时自动保存） */
+  backToOverview: () => void
+}
+
+interface VocabTabProps {
+  /** 内部层级变化通知：overview=词汇页 / review=闪卡复习 */
+  onModeChange?: (mode: 'overview' | 'review') => void
+  /** React 19：ref 作为普通 prop 传入 */
+  ref?: Ref<VocabTabHandle>
+}
 
 /** 本页强调色：从文章提取属「阅读/文本」场景，用蓝色 */
 const A = 'blue' as const
 
-const DIFF_OPTIONS: { value: VocabDifficulty; label: string }[] = [
-  { value: 'medium', label: '雅思 6–7 分' },
-  { value: 'hard', label: '雅思 7.5+' },
-  { value: 'easy', label: '基础词汇' },
+/** 复习会话有效时长：24h */
+const SESSION_TTL = 24 * 3600 * 1000
+
+/** 掌握度分布条五档颜色（1 浅 → 5 高亮紫） */
+const MASTERY_COLORS = [
+  'var(--brand-200)',
+  'var(--brand-300)',
+  'var(--brand-400)',
+  'var(--brand-500)',
+  'var(--ai-500)',
 ]
 
-const DIFF_LABELS: Record<VocabDifficulty, string> = {
-  easy: '基础',
-  medium: '中级',
-  hard: '高级',
-}
-
-export default function VocabTab() {
+export default function VocabTab({ onModeChange, ref }: VocabTabProps) {
   const vocabList = useVocabStore((s) => s.vocabList)
   const addVocabItems = useVocabStore((s) => s.addVocabItems)
-  const toggleStar = useVocabStore((s) => s.toggleStar)
-  const reviewItem = useVocabStore((s) => s.reviewItem)
+  const removeVocabItem = useVocabStore((s) => s.removeVocabItem)
   const getItemsForReview = useVocabStore((s) => s.getItemsForReview)
+  const reviewSession = useVocabStore((s) => s.reviewSession)
+  const saveReviewSession = useVocabStore((s) => s.saveReviewSession)
+  const clearReviewSession = useVocabStore((s) => s.clearReviewSession)
   const { record } = useRecordInteraction()
 
   const [text, setText] = useState('')
@@ -52,9 +59,8 @@ export default function VocabTab() {
   // 闪卡复习模式
   const [reviewMode, setReviewMode] = useState(false)
   const [reviewQueue, setReviewQueue] = useState<VocabItem[]>([])
-  const [reviewIdx, setReviewIdx] = useState(0)
-  const [flipped, setFlipped] = useState(false)
-  const [reviewResults, setReviewResults] = useState<{ correct: number; wrong: number }>({ correct: 0, wrong: 0 })
+  /** 恢复会话时的初始进度；null = 新会话 */
+  const [reviewInitial, setReviewInitial] = useState<VocabReviewProps['initial']>(null)
 
   const handleGenerate = useCallback(async () => {
     if (!text.trim() || generating) return
@@ -86,167 +92,124 @@ export default function VocabTab() {
     notify.info(`已标记 "${word}" 为太简单，重新生成时将排除`)
   }, [])
 
+  /** 一键撤回本次提取的整批词（不影响历史词库） */
+  const handleRemoveAllGenerated = useCallback(() => {
+    if (generatedWords.length === 0) return
+    generatedWords.forEach((w) => removeVocabItem(w.id))
+    setGeneratedWords([])
+    notify.success('已移除本次提取的全部词汇')
+  }, [generatedWords, removeVocabItem])
+
+  /* ═══ 开始 / 恢复复习 ═══ */
+
   const startReview = useCallback(() => {
     const queue = getItemsForReview()
     if (queue.length === 0) { notify.info('暂无待复习词汇'); return }
     setReviewQueue(queue.sort(() => Math.random() - 0.5))
-    setReviewIdx(0)
-    setFlipped(false)
-    setReviewResults({ correct: 0, wrong: 0 })
+    setReviewInitial(null)
     setReviewMode(true)
   }, [getItemsForReview])
 
-  const handleReviewResult = useCallback(
-    (correct: boolean) => {
-      const item = reviewQueue[reviewIdx]
-      if (!item) return
-      reviewItem(item.id, correct)
-      setReviewResults((r) => correct ? { ...r, correct: r.correct + 1 } : { ...r, wrong: r.wrong + 1 })
-      if (reviewIdx + 1 >= reviewQueue.length) {
-        notify.success(`复习完成！认识 ${reviewResults.correct + (correct ? 1 : 0)}/${reviewQueue.length}`)
-        setReviewMode(false)
-      } else {
-        setReviewIdx((i) => i + 1)
-        setFlipped(false)
-      }
-    },
-    [reviewQueue, reviewIdx, reviewItem, reviewResults],
-  )
-
-  /* ═══ 闪卡键盘快捷键 ═══ */
-  useEffect(() => {
-    if (!reviewMode) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setReviewMode(false); return }
-      const current = reviewQueue[reviewIdx]
-      if (!current) return
-      if (!flipped) {
-        if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setFlipped(true) }
-      } else {
-        if (e.key === 'ArrowRight' || e.key === '1') { e.preventDefault(); handleReviewResult(true) }
-        else if (e.key === 'ArrowLeft' || e.key === '2') { e.preventDefault(); handleReviewResult(false) }
-      }
+  const resumeReview = useCallback(() => {
+    const s = reviewSession
+    if (!s) return
+    if (Date.now() - Date.parse(s.startedAt) > SESSION_TTL) {
+      clearReviewSession()
+      notify.info('上次复习已过期，请开始新的一轮')
+      return
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [reviewMode, reviewIdx, flipped, reviewQueue, handleReviewResult])
+    // 队列中的词可能已被删除：过滤并按现有长度钳制位置
+    const items = s.queueIds
+      .map((id) => vocabList.find((v) => v.id === id))
+      .filter((v): v is VocabItem => Boolean(v))
+    if (items.length === 0) {
+      clearReviewSession()
+      notify.info('上次复习的词汇已被删除，请开始新的一轮')
+      return
+    }
+    setReviewQueue(items)
+    setReviewInitial({
+      idx: Math.min(s.idx, items.length - 1),
+      correct: s.correct,
+      wrong: s.wrong,
+      retriedIds: s.retriedIds,
+      startedAt: s.startedAt,
+    })
+    setReviewMode(true)
+  }, [reviewSession, vocabList, clearReviewSession])
 
-  // ═══ 闪卡复习模式（整页接管）═══
+  const handleReviewExit = useCallback((snapshot: ReviewSession) => {
+    saveReviewSession(snapshot)
+    setReviewMode(false)
+  }, [saveReviewSession])
+
+  const handleReviewDone = useCallback(() => {
+    clearReviewSession()
+    setReviewMode(false)
+  }, [clearReviewSession])
+
+  /* ═══ 内部层级：顶部返回键分流（复习中返回词汇页，而非雅思中心）═══ */
+  useImperativeHandle(ref, () => ({
+    backToOverview: () => setReviewMode(false),
+  }), [])
+
+  useEffect(() => {
+    onModeChange?.(reviewMode ? 'review' : 'overview')
+  }, [reviewMode, onModeChange])
+
+  /* ═══ 派生数据 ═══ */
+
+  const dueCount = getItemsForReview().length
+
+  // 仅凭队列长度判断是否可恢复；TTL 过期校验放在点击恢复时（渲染期不调 Date.now）
+  const sessionResumable = useMemo(
+    () => Boolean(reviewSession && reviewSession.queueIds.length > 0),
+    [reviewSession],
+  )
+  const sessionDoneCount = sessionResumable && reviewSession
+    ? reviewSession.correct + reviewSession.wrong
+    : 0
+
+  /* ── 复习概览派生数据 ── */
+  const masteredCount = vocabList.filter((v) => v.mastery >= 4).length
+  const starredCount = vocabList.filter((v) => v.starred).length
+  // 掌握度 1–5 五档计数（0 档即「未学」，单独统计）
+  const masteryCounts = useMemo(() => {
+    const c = [0, 0, 0, 0, 0]
+    for (const v of vocabList) c[Math.min(4, Math.max(0, v.mastery - 1))] += 1
+    return c
+  }, [vocabList])
+  const learnedTotal = masteryCounts.reduce((s, n) => s + n, 0)
+  const unlearned = vocabList.length - learnedTotal
+
+  /* ═══ 闪卡复习模式（整页接管）═══ */
   if (reviewMode && reviewQueue.length > 0) {
-    const current = reviewQueue[reviewIdx]
-    const reviewProgress = (reviewIdx + 1) / reviewQueue.length
     return (
-      <FeatureCard span="col-span-12" index={0}>
-        <div className="flex min-h-[420px] flex-col items-center justify-center">
-          {/* 复习进度条 */}
-          <div className="mb-3 h-1.5 w-full max-w-[400px] overflow-hidden rounded-full bg-subtle">
-            <motion.div
-              className="h-full rounded-full"
-              style={{ background: ACCENT.ai.stroke }}
-              animate={{ width: `${reviewProgress * 100}%` }}
-              transition={{ duration: 0.3 }}
-            />
-          </div>
-          <div className="mb-4 flex items-center gap-3 text-body">
-            <span className="rounded-full bg-subtle px-3 py-1 font-medium text-ink-500">
-              {reviewIdx + 1} / {reviewQueue.length}
-            </span>
-            <span className="flex items-center gap-1 font-medium text-ok">
-              <span className="h-1.5 w-1.5 rounded-full bg-ok" />认识 {reviewResults.correct}
-            </span>
-            <span className="flex items-center gap-1 font-medium text-red">
-              <span className="h-1.5 w-1.5 rounded-full bg-red" />不认识 {reviewResults.wrong}
-            </span>
-          </div>
-
-          {/* 闪卡 */}
-          <motion.div
-            key={current.id + (flipped ? '-back' : '-front')}
-            initial={{ rotateY: flipped ? 90 : -90, scale: 0.96 }}
-            animate={{ rotateY: 0, scale: 1 }}
-            transition={{ duration: 0.35, ease: EASE }}
-            onClick={() => setFlipped(!flipped)}
-            className={cn(
-              'flex h-60 w-full max-w-[420px] cursor-pointer flex-col items-center justify-center rounded-xl border-2 p-6 shadow-card transition-shadow hover:shadow-hover',
-              flipped
-                ? 'border-ai-400 bg-surface'
-                : 'border-brand-200/40 bg-gradient-to-br from-brand-50/50 to-ai-50/50',
-            )}
-          >
-            {!flipped ? (
-              <>
-                <span className="max-w-full break-words text-center text-[44px] font-bold leading-none tracking-tight text-ink-900">
-                  {current.word}
-                </span>
-                {current.phonetic && (
-                  <span className="mt-3 flex items-center gap-1.5 text-md text-ink-400">
-                    <Volume2 size={13} />{current.phonetic}
-                  </span>
-                )}
-                <span className="mt-6 text-sm leading-[18px] tracking-[0.02em] text-ink-300">
-                  点击翻转查看释义 · 空格键翻转
-                </span>
-              </>
-            ) : (
-              <div className="flex flex-col items-center text-center px-2">
-                <p className="text-[20px] font-semibold leading-relaxed text-ink-900">{current.meaning}</p>
-                {current.exampleSentence && (
-                  <p className="mt-3 max-w-sm text-body leading-relaxed italic text-ink-500">
-                    "{current.exampleSentence}"
-                  </p>
-                )}
-                {current.sourceText && (
-                  <p className="mt-2 text-xs text-ink-300">原文语境：{current.sourceText}</p>
-                )}
-              </div>
-            )}
-          </motion.div>
-
-          <AnimatePresence>
-            {flipped && (
-              <motion.div
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 8 }}
-                transition={{ duration: 0.2 }}
-                className="mt-5 flex gap-3"
-              >
-                <button
-                  onClick={() => handleReviewResult(false)}
-                  className="rounded-md bg-red-soft px-6 py-2.5 text-md font-medium text-red transition-opacity hover:opacity-90"
-                >
-                  不认识
-                </button>
-                <button
-                  onClick={() => handleReviewResult(true)}
-                  className="rounded-md bg-ok-soft px-6 py-2.5 text-md font-medium text-ok transition-opacity hover:opacity-90"
-                >
-                  认识
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          <button
-            onClick={() => setReviewMode(false)}
-            className="mt-4 text-sm text-ink-400 transition-colors hover:text-ink-700 hover:underline"
-          >
-            退出复习 · Esc
-          </button>
-        </div>
-      </FeatureCard>
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+        className="col-span-12"
+      >
+        <FeatureCard span="col-span-12" index={0}>
+          <VocabReview
+            queue={reviewQueue}
+            initial={reviewInitial}
+            onExit={handleReviewExit}
+            onDone={handleReviewDone}
+          />
+        </FeatureCard>
+      </motion.div>
     )
   }
 
-  // ═══ 主界面 ═══
-  const dueCount = getItemsForReview().length
-
+  /* ═══ 主界面 ═══ */
   return (
     <>
-      {/* ═══ 左：文章提取 ═══ */}
-      <FeatureCard span="col-span-12 xl:col-span-7" index={0}>
+      {/* ═══ 左：文章提取（flex 纵向，textarea 弹性填充保证底部不留白）═══ */}
+      <FeatureCard span="col-span-12 xl:col-span-7" index={0} className="flex flex-col">
         <CardHead title="从文章提取词汇" desc="粘贴 IELTS 阅读文章，AI 识别并提取合适难度的词汇" />
-        <div className="mt-5">
+        <div className="mt-5 flex min-h-0 flex-1 flex-col">
           <FieldLabel htmlFor="vocab-text">文章内容</FieldLabel>
           <textarea
             id="vocab-text"
@@ -254,7 +217,7 @@ export default function VocabTab() {
             onChange={(e) => setText(e.target.value)}
             rows={4}
             placeholder="粘贴一篇 IELTS 阅读文章…"
-            className={fieldClass(A, 'resize-y leading-relaxed')}
+            className={fieldClass(A, 'min-h-[96px] flex-1 resize-none leading-relaxed')}
           />
         </div>
 
@@ -304,69 +267,153 @@ export default function VocabTab() {
           </AISparkleButton>
         </div>
 
-        {/* 本次提取 */}
-        <AnimatePresence>
-          {generatedWords.length > 0 && (
-            <motion.div
-              key="generated"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.28 }}
-              className="mt-5"
-            >
-              <div className="mb-2.5 flex items-center gap-2">
+        {/* 本次提取（可逐词排除 / 一键全部移除） */}
+        {generatedWords.length > 0 && (
+          <motion.div
+            key="generated"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.28 }}
+            className="mt-5"
+          >
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
                 <h4 className="text-body font-semibold text-ink-900">本次提取</h4>
                 <CountPill>{generatedWords.length} 词</CountPill>
               </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {generatedWords.map((w) => (
-                  <motion.div
-                    key={w.id}
-                    initial={{ opacity: 0, scale: 0.95 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    className="flex items-center justify-between rounded-md bg-subtle px-3.5 py-2.5 transition-colors hover:bg-line"
+              <button
+                onClick={handleRemoveAllGenerated}
+                className="flex items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-medium text-ink-400 transition-colors hover:bg-red-soft hover:text-red"
+              >
+                <Undo2 size={11} />全部移除
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {generatedWords.map((w) => (
+                <motion.div
+                  key={w.id}
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  className="flex items-center justify-between rounded-md bg-subtle px-3.5 py-2.5 transition-colors hover:bg-line"
+                >
+                  <div className="min-w-0 flex-1">
+                    <span className="text-md font-semibold text-ink-900">{w.word}</span>
+                    {w.phonetic && <span className="ml-1.5 text-sm text-ink-400">{w.phonetic}</span>}
+                    <span className="ml-2 text-body text-ink-500">{w.meaning}</span>
+                  </div>
+                  <button
+                    onClick={() => handleExcludeWord(w.word)}
+                    title="太简单了，排除此词"
+                    className="ml-2 shrink-0 rounded-sm p-1.5 text-ink-300 transition-colors hover:bg-amber-soft hover:text-amber"
                   >
-                    <div className="min-w-0 flex-1">
-                      <span className="text-md font-semibold text-ink-900">{w.word}</span>
-                      {w.phonetic && <span className="ml-1.5 text-sm text-ink-400">{w.phonetic}</span>}
-                      <span className="ml-2 text-body text-ink-500">{w.meaning}</span>
-                    </div>
-                    <button
-                      onClick={() => handleExcludeWord(w.word)}
-                      title="太简单了，排除此词"
-                      className="ml-2 shrink-0 rounded-sm p-1.5 text-ink-300 transition-colors hover:bg-amber-soft hover:text-amber"
-                    >
-                      <X size={14} />
-                    </button>
-                  </motion.div>
-                ))}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+                    <X size={14} />
+                  </button>
+                </motion.div>
+              ))}
+            </div>
+          </motion.div>
+        )}
       </FeatureCard>
 
-      {/* ═══ 右：复习概览 ═══ */}
-      <FeatureCard span="col-span-12 xl:col-span-5" index={1}>
+      {/* ═══ 右：复习概览（flex 纵向布局，按钮沉底消除底部留白）═══ */}
+      <FeatureCard span="col-span-12 xl:col-span-5" index={1} className="flex flex-col">
         <CardHead
           title="复习概览"
           aside={<CountPill>{vocabList.length} 词</CountPill>}
         />
+
+        {/* 数据卡 2×2：副标签在右上角 */}
         <div className="mt-5 grid grid-cols-2 gap-4">
           <div className="rounded-lg bg-subtle p-4">
-            <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">词汇总量</span>
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">词汇总量</span>
+            </div>
             <p className="mt-1 text-4xl font-bold leading-none text-ink-900 tabular-nums">{vocabList.length}</p>
           </div>
           <div className="rounded-lg bg-subtle p-4">
-            <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">待复习</span>
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">待复习</span>
+            </div>
             <p className="mt-1 flex items-baseline gap-1.5 text-4xl font-bold leading-none tabular-nums text-ai-600">
               {dueCount}
               {dueCount > 0 && <Zap size={18} className="text-ai-500" />}
             </p>
           </div>
+          <div className="rounded-lg bg-subtle p-4">
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">已掌握</span>
+              <span className="text-2xs text-ink-400">掌握度 ≥ 4</span>
+            </div>
+            <p className="mt-1 text-4xl font-bold leading-none text-ink-900 tabular-nums">{masteredCount}</p>
+          </div>
+          <div className="rounded-lg bg-subtle p-4">
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">收藏</span>
+              <span className="text-2xs text-ink-400">重点词汇</span>
+            </div>
+            <p className="mt-1 text-4xl font-bold leading-none text-ink-900 tabular-nums">{starredCount}</p>
+          </div>
         </div>
-        <div className="mt-4">
+
+        {/* 掌握度分布：五色分段横条，0 数量的档位显示为细条（级别存在但暂无词汇） */}
+        <div className="mt-4 rounded-lg bg-subtle p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">掌握度分布</p>
+            <span className="text-2xs text-ink-400">
+              共 {learnedTotal} 词{unlearned > 0 && <span> · 未学 {unlearned}</span>}
+            </span>
+          </div>
+          <div
+            className="mt-3 flex h-3 w-full gap-px overflow-hidden rounded-full bg-line"
+            title="掌握度 1–5 各档数量占比"
+          >
+            {(() => {
+              const zeroCount = masteryCounts.filter((c) => c === 0).length
+              // 可用宽度 = 100% 减去 0 数量档位的固定细条宽度
+              const available = 100 - zeroCount * 3
+              return MASTERY_COLORS.map((color, i) => {
+                const count = masteryCounts[i]
+                if (count === 0) {
+                  return (
+                    <div
+                      key={color}
+                      className="h-full w-[3%] shrink-0"
+                      style={{ background: color, opacity: 0.5 }}
+                    />
+                  )
+                }
+                return (
+                  <div
+                    key={color}
+                    className="h-full"
+                    style={{ width: `${Math.round((count / Math.max(1, learnedTotal)) * available * 100) / 100}%`, background: color }}
+                  />
+                )
+              })
+            })()}
+          </div>
+          {/* 图例：色点 + 档位 + 数量 */}
+          <div className="mt-2 flex items-center justify-between text-2xs text-ink-400">
+            {MASTERY_COLORS.map((color, i) => (
+              <span key={color} className="flex items-center gap-1 tabular-nums">
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: color }} />
+                {i + 1}·{masteryCounts[i]}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* 操作区：沉底，与左卡高度对齐时不留底白 */}
+        <div className="mt-auto pt-4">
+          {sessionResumable && (
+            <button
+              onClick={resumeReview}
+              className="mb-3 w-full rounded-md bg-amber-soft py-2.5 text-md font-medium text-amber transition-opacity hover:opacity-90"
+            >
+              继续上次复习（已完成 {sessionDoneCount}/{reviewSession!.queueIds.length}）
+            </button>
+          )}
           <AISparkleButton
             size="md"
             disabled={dueCount === 0}
@@ -375,60 +422,16 @@ export default function VocabTab() {
           >
             开始闪卡复习
           </AISparkleButton>
+          <p className="mt-3 text-sm leading-[18px] tracking-[0.02em] text-ink-400">
+            复习时可用空格翻转、←/→ 或 1/2 标记是否认识、Esc 退出
+          </p>
         </div>
-        <p className="mt-3 text-sm leading-[18px] tracking-[0.02em] text-ink-400">
-          复习时可用空格翻转、←/→ 或 1/2 标记是否认识、Esc 退出
-        </p>
       </FeatureCard>
 
-      {/* ═══ 词汇库 ═══ */}
-      {vocabList.length > 0 && (
-        <FeatureCard span="col-span-12" index={2}>
-          <CardHead
-            title="词汇库"
-            aside={
-              <div className="flex items-center gap-2">
-                <CountPill>{vocabList.length} 词</CountPill>
-                {dueCount > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-ai-50 px-2 py-0.5 text-xs font-medium text-ai-600">
-                    <Zap size={10} />{dueCount} 待复习
-                  </span>
-                )}
-              </div>
-            }
-          />
-          <RowList className="mt-3 max-h-80 overflow-y-auto">
-            {vocabList.slice(0, 50).map((w) => (
-              <div
-                key={w.id}
-                className="group flex items-center gap-3 px-2 py-2.5 transition-colors hover:bg-subtle"
-              >
-                <button
-                  onClick={() => toggleStar(w.id)}
-                  className={cn('shrink-0 transition-colors hover:text-amber', w.starred ? 'text-amber' : 'text-ink-300')}
-                >
-                  <Star size={13} fill={w.starred ? 'currentColor' : 'none'} />
-                </button>
-                <span className="w-24 shrink-0 truncate text-md font-medium text-ink-900">{w.word}</span>
-                <span className="flex-1 truncate text-body text-ink-400">{w.meaning}</span>
-                <div className="flex shrink-0 items-center gap-2">
-                  <span className="rounded-full bg-subtle px-1.5 py-0.5 text-2xs text-ink-400">
-                    {DIFF_LABELS[w.difficulty]}
-                  </span>
-                  <div className="flex gap-0.5" title={`掌握度 ${w.mastery}/5`}>
-                    {Array.from({ length: 5 }).map((_, i) => (
-                      <span
-                        key={i}
-                        className={cn('h-1.5 w-1.5 rounded-full', i < w.mastery ? 'bg-brand-500' : 'bg-line')}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </RowList>
-        </FeatureCard>
-      )}
+      {/* ═══ 词汇库（空态引导 / 搜索过滤排序 / 管理）═══ */}
+      <FeatureCard span="col-span-12" index={2}>
+        <VocabLibrary />
+      </FeatureCard>
     </>
   )
 }

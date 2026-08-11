@@ -29,13 +29,14 @@ import { useNotesStore } from '@/store/useNotesStore'
 import { useNoteCounts } from '@/store/useStatsStore'
 import { useAIReady } from '@/store/useSettingsStore'
 import { useIELTSStore } from '@/store/useIELTSStore'
+import { useVocabStore } from '@/store/useVocabStore'
 import type { ChatMessage, KnowledgeLevel } from '@/types'
 import IELTSWelcome from './IELTSWelcome'
 import BookScene, { type BookPhase } from './BookScene'
 import FeatureShell from './FeatureShell'
 import WritingTab, { type WritingTabHandle } from './WritingTab'
 import PlanTab from './PlanTab'
-import VocabTab from './VocabTab'
+import VocabTab, { type VocabTabHandle } from './VocabTab'
 import PomodoroTab from './PomodoroTab'
 import ChatTab from './ChatTab'
 
@@ -180,6 +181,10 @@ export default function FishAssistant() {
   const writingRef = useRef<WritingTabHandle>(null)
   const [writingMode, setWritingMode] = useState<'edit' | 'result'>('edit')
 
+  // 词汇闪卡内部层级（词汇页/闪卡复习）：复习中返回键回到词汇页
+  const vocabRef = useRef<VocabTabHandle>(null)
+  const [vocabMode, setVocabMode] = useState<'overview' | 'review'>('overview')
+
   // 小鱼动画控制：仅手动切换开关时播放，刷新页面/子页面返回均不播放
   const [fishAnimPlayed, setFishAnimPlayed] = useState(true)
 
@@ -228,8 +233,10 @@ export default function FishAssistant() {
   const handleBackToHub = useCallback(() => {
     setIELTSView('hub')
     setActiveFeature(null)
+    setWritingMode('edit')
+    setVocabMode('overview')
     setFishAnimPlayed(true) // 从子页面返回 → 不播动画
-  }, [setIELTSView, setActiveFeature])
+  }, [setIELTSView, setActiveFeature, setWritingMode, setVocabMode, setFishAnimPlayed])
 
   const setPending = useCallback((id: string | null) => {
     pendingRef.current = id
@@ -278,6 +285,12 @@ export default function FishAssistant() {
 
   /* ── 派生数据 ── */
   const liveNotes = useMemo(() => notes.filter((n) => !n.deletedAt).length, [notes])
+  // 词汇闪卡到期数：>0 时 IELTS 欢迎页入口卡显示角标
+  const vocabList = useVocabStore((s) => s.vocabList)
+  const vocabDueCount = useMemo(
+    () => vocabList.filter((v) => v.nextReview <= new Date().toISOString()).length,
+    [vocabList],
+  )
   const scopedCount = useMemo(() => {
     if (scope === 'all') return counts.total
     if (scope === 'daily') return counts.daily
@@ -423,7 +436,7 @@ export default function FishAssistant() {
     switch (activeFeature) {
       case 'writing': return <WritingTab ref={writingRef} onModeChange={setWritingMode} />
       case 'plan': return <PlanTab />
-      case 'vocab': return <VocabTab />
+      case 'vocab': return <VocabTab ref={vocabRef} onModeChange={setVocabMode} />
       case 'pomodoro': return <PomodoroTab />
       case 'chat': return <ChatTab />
       default: return null
@@ -526,7 +539,11 @@ export default function FishAssistant() {
                 />
               )}
               {ieltsEnabled ? (
-                <IELTSWelcome phase={bookPhase} onSelectFeature={handleFeatureSelect} />
+                <IELTSWelcome
+                  phase={bookPhase}
+                  onSelectFeature={handleFeatureSelect}
+                  vocabDueCount={vocabDueCount}
+                />
               ) : (
                 <EmptyWelcome totalNotes={counts.total} liveNotes={liveNotes} onPick={typeAndSend} />
               )}
@@ -545,11 +562,17 @@ export default function FishAssistant() {
           <div key={activeFeature} className="absolute inset-0 z-10 flex flex-col">
             <FeatureShell
               title={FEATURE_LABELS[activeFeature ?? ''] ?? ''}
-              // 返回键分级：写作批改结果态 → 返回编辑态（上一级），其余 → 返回雅思中心
-              backLabel={activeFeature === 'writing' && writingMode === 'result' ? '返回编辑' : '返回'}
+              // 返回键分级：写作批改结果态 → 返回编辑态；词汇闪卡复习 → 返回词汇页；其余 → 返回雅思中心
+              backLabel={
+                activeFeature === 'writing' && writingMode === 'result' ? '返回编辑'
+                  : activeFeature === 'vocab' && vocabMode === 'review' ? '退出复习'
+                    : '返回'
+              }
               onBack={() => {
                 if (activeFeature === 'writing' && writingMode === 'result') {
                   writingRef.current?.backToEdit()
+                } else if (activeFeature === 'vocab' && vocabMode === 'review') {
+                  vocabRef.current?.backToOverview()
                 } else {
                   handleBackToHub()
                 }

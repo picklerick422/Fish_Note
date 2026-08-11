@@ -331,6 +331,25 @@ export interface VocabItem {
   difficulty: VocabDifficulty
   sourceText?: string
   createdAt: string
+  /** 累计复习次数（旧数据缺失时按 0 处理） */
+  reviewCount?: number
+  /** 上次复习时间 */
+  lastReviewedAt?: string
+}
+
+/** 进行中的复习会话快照（仅内存态，不持久化；24h 过期） */
+export interface ReviewSession {
+  /** 复习队列单词 id（按序，答错的词回炉追加在尾部） */
+  queueIds: string[]
+  /** 已回炉过的单词 id——回炉只允许一次，避免死循环 */
+  retriedIds: string[]
+  /** 当前判定位置 */
+  idx: number
+  /** 首次判定统计（回炉重练不计入） */
+  correct: number
+  wrong: number
+  /** 会话开始时间，24h 过期清除用 */
+  startedAt: string
 }
 
 /* ===== 番茄钟 ===== */
