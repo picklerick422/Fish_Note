@@ -652,7 +652,16 @@ class MockEngine implements AIProvider {
     const generalFeedback = `总体得分 ${score.total}。${score.total >= 7 ? '文章整体质量不错！' : score.total >= 6 ? '文章有一定基础，继续加油！' : '建议加强基础训练。'} Task Response ${score.tr >= 7 ? '论点回应充分' : '需更紧扣题目'}；词汇${score.lr >= 7 ? '丰富度不错' : '可多使用同义替换'}。`
 
     const correctedContent = content + '\n\n<!-- AI 润色版本（mock 模式仅演示结构） -->'
-    const result = { score, suggestions, correctedContent, generalFeedback }
+    // AI 中文概要：从题目/内容提取关键词套模板（mock 无真实语义理解，仅演示概要形式）
+    const kw = (input.topic || content)
+      .trim()
+      .replace(/[^\w一-龥]+/g, ' ')
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 4)
+      .join(' ')
+    const essaySummary = kw ? `围绕「${kw.slice(0, 14)}」的写作练习` : '雅思写作练习'
+    const result = { score, suggestions, correctedContent, generalFeedback, summary: essaySummary }
     const summary = `## IELTS 写作批改\n\n**总分**: ${score.total} / 9.0\n\n| 维度 | 分数 |\n|------|------|\n| TR | ${score.tr} |\n| CC | ${score.cc} |\n| LR | ${score.lr} |\n| GRA | ${score.gra} |\n\n${generalFeedback}`
     await streamText(summary, opts, 28)
     recordTokens(JSON.stringify(input), JSON.stringify(result))

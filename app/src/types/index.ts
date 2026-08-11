@@ -308,6 +308,8 @@ export interface WritingEssay {
   suggestions: WritingSuggestion[]
   correctedContent: string
   generalFeedback: string
+  /** AI 中文一句话概要（≤30 字，历史列表展示用）；旧记录无此字段时回退显示 title */
+  summary?: string
   createdAt: string
 }
 
@@ -393,6 +395,8 @@ export interface CorrectWritingResult {
   suggestions: WritingSuggestion[]
   correctedContent: string
   generalFeedback: string
+  /** AI 中文一句话概要（≤30 字），批改同一次调用顺带生成，供历史列表展示 */
+  summary: string
 }
 
 /* ===== IELTS 写作：随机出题 + 范文 ===== */

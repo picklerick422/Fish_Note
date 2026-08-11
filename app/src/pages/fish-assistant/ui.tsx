@@ -276,9 +276,10 @@ export function ActionButton({
         'transition-[background-color,box-shadow,color] duration-150',
         'disabled:pointer-events-none disabled:opacity-40',
         size === 'sm' ? 'h-8 px-3.5 text-body' : 'h-10 px-5 text-md',
+        // hover 语言统一：solid 阴影加深，soft/ghost 浮现投影 + 底色变化，让可点击状态可感知
         variant === 'solid' && cn(ACCENT[accent].solid, 'shadow-card hover:shadow-hover'),
-        variant === 'soft' && ACCENT[accent].soft,
-        variant === 'ghost' && cn('bg-transparent hover:bg-subtle', ACCENT[accent].text),
+        variant === 'soft' && cn(ACCENT[accent].soft, 'hover:shadow-card'),
+        variant === 'ghost' && cn('bg-transparent hover:bg-subtle hover:shadow-card', ACCENT[accent].text),
         className,
       )}
     >

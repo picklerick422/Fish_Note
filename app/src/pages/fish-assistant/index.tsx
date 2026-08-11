@@ -33,7 +33,7 @@ import type { ChatMessage, KnowledgeLevel } from '@/types'
 import IELTSWelcome from './IELTSWelcome'
 import BookScene, { type BookPhase } from './BookScene'
 import FeatureShell from './FeatureShell'
-import WritingTab from './WritingTab'
+import WritingTab, { type WritingTabHandle } from './WritingTab'
 import PlanTab from './PlanTab'
 import VocabTab from './VocabTab'
 import PomodoroTab from './PomodoroTab'
@@ -175,6 +175,10 @@ export default function FishAssistant() {
   const setIELTSView = useIELTSStore((s) => s.setIELTSView)
   const activeFeature = useIELTSStore((s) => s.activeFeature)
   const setActiveFeature = useIELTSStore((s) => s.setActiveFeature)
+
+  // 写作批改内部层级（编辑态/结果态）：结果态时顶部返回键行为变为「返回上一级（编辑态）」
+  const writingRef = useRef<WritingTabHandle>(null)
+  const [writingMode, setWritingMode] = useState<'edit' | 'result'>('edit')
 
   // 小鱼动画控制：仅手动切换开关时播放，刷新页面/子页面返回均不播放
   const [fishAnimPlayed, setFishAnimPlayed] = useState(true)
@@ -417,7 +421,7 @@ export default function FishAssistant() {
   /* ── 子页面内容 ── */
   const renderFeature = () => {
     switch (activeFeature) {
-      case 'writing': return <WritingTab />
+      case 'writing': return <WritingTab ref={writingRef} onModeChange={setWritingMode} />
       case 'plan': return <PlanTab />
       case 'vocab': return <VocabTab />
       case 'pomodoro': return <PomodoroTab />
@@ -541,7 +545,15 @@ export default function FishAssistant() {
           <div key={activeFeature} className="absolute inset-0 z-10 flex flex-col">
             <FeatureShell
               title={FEATURE_LABELS[activeFeature ?? ''] ?? ''}
-              onBack={handleBackToHub}
+              // 返回键分级：写作批改结果态 → 返回编辑态（上一级），其余 → 返回雅思中心
+              backLabel={activeFeature === 'writing' && writingMode === 'result' ? '返回编辑' : '返回'}
+              onBack={() => {
+                if (activeFeature === 'writing' && writingMode === 'result') {
+                  writingRef.current?.backToEdit()
+                } else {
+                  handleBackToHub()
+                }
+              }}
             >
               {renderFeature()}
             </FeatureShell>

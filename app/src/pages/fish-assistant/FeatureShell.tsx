@@ -8,6 +8,8 @@ interface FeatureShellProps {
   /** 副标题：与全站 usePageHeader 的 title/subtitle 结构保持一致 */
   subtitle?: string
   onBack: () => void
+  /** 返回键文案：多级子功能（如写作批改结果态）可传「返回编辑」提示返回上一级 */
+  backLabel?: string
   /** 返回栏右侧的页面级操作 */
   actions?: ReactNode
   children: ReactNode
@@ -20,7 +22,7 @@ interface FeatureShellProps {
  * 子页只需给每张卡片声明跨度（col-span-12 xl:col-span-8 之类），
  * 就能在平板/二合一宽屏下自动分栏，不再是一条到底的单列。
  */
-export default function FeatureShell({ title, subtitle, onBack, actions, children }: FeatureShellProps) {
+export default function FeatureShell({ title, subtitle, onBack, backLabel = '返回', actions, children }: FeatureShellProps) {
   return (
     <motion.div
       initial={{ opacity: 0, x: 24 }}
@@ -37,7 +39,7 @@ export default function FeatureShell({ title, subtitle, onBack, actions, childre
           className="flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-body font-medium text-ink-500 transition-colors hover:bg-subtle hover:text-ink-700"
         >
           <ArrowLeft size={15} />
-          返回
+          {backLabel}
         </button>
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-xl font-semibold leading-6 text-ink-900">{title}</h2>

@@ -69,7 +69,7 @@ export default function WritingResult({
             <span className="mt-0.5 text-xs text-ink-400">/ 9.0</span>
           </ProgressRing>
           <div className="min-w-0">
-            <p className="truncate text-md font-medium text-ink-900">{essay.title}</p>
+            <p className="truncate text-md font-medium text-ink-900">{essay.summary ?? essay.title}</p>
             <p className="mt-0.5 text-sm leading-[18px] tracking-[0.02em] text-ink-400">
               {essay.createdAt.slice(0, 10)}
             </p>

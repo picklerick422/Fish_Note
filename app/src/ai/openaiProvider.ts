@@ -475,7 +475,8 @@ class OpenAIProvider implements AIProvider {
     { "original": "原文句子", "suggestion": "修改建议", "explanation": "说明", "category": "tr", "severity": "minor" }
   ],
   "correctedContent": "润色后的完整作文",
-  "generalFeedback": "总体评价（中文，100-200字）"
+  "generalFeedback": "总体评价（中文，100-200字）",
+  "summary": "一句话中文概要（不超过30字，概括作文主题与文体，用于列表展示）"
 }
 参数说明：category 为 tr|cc|lr|gra，severity 为 minor|major|critical。`
     const reply = await callChat([
@@ -495,6 +496,8 @@ class OpenAIProvider implements AIProvider {
           suggestions: parsed.suggestions || [],
           correctedContent: parsed.correctedContent || '',
           generalFeedback: parsed.generalFeedback || 'AI 评分完成',
+          // 模型未输出概要时留空，前端回退显示原标题
+          summary: parsed.summary || '',
         }
       }
     } catch { /* fallback */ }
@@ -503,6 +506,7 @@ class OpenAIProvider implements AIProvider {
       suggestions: [],
       correctedContent: reply,
       generalFeedback: 'AI 评分完成（JSON 解析失败，显示原始回复）',
+      summary: '',
     }
   }
 

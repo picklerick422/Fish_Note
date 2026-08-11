@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
-import { ChevronDown, FileText, History, Sparkles, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
+import { FileText, History, Sparkles } from 'lucide-react'
 import type { WritingEssay, WritingTopic, WritingTopicType } from '@/types'
 import { getAIProvider, isAbortError } from '@/ai'
 import { notify } from '@/lib/toast'
@@ -24,6 +24,7 @@ import {
 import { ActionButton, CardHead, FieldLabel, FeatureCard, fieldClass } from './ui'
 import EssayHistoryList from './EssayHistoryList'
 import ScoreTrendCard from './ScoreTrendCard'
+import TopicHistoryPanel from './TopicHistoryPanel'
 import WritingResult from './WritingResult'
 
 /** 本页强调色：写作批改属于 AI 能力，用紫藤色（与首页 AI 元素一致） */
@@ -32,7 +33,20 @@ const A = 'ai' as const
 /** 各题型的建议词数下限：Task 1 图表描述 150，Task 2 议论文 250 */
 const WORD_MIN: Record<WritingTopicType, number> = { task1: 150, task2: 250 }
 
-export default function WritingTab() {
+/** 写作批改暴露给父组件的方法（返回键分级用） */
+export interface WritingTabHandle {
+  /** 结果态 → 编辑态（题目与内容保留，旧记录保持选中） */
+  backToEdit: () => void
+}
+
+interface WritingTabProps {
+  /** React 19：ref 作为普通 prop 传入，父组件经 useImperativeHandle 调用内部方法 */
+  ref?: Ref<WritingTabHandle>
+  /** 编辑态/结果态切换通知：父组件据此让顶部返回键返回「上一级」 */
+  onModeChange?: (mode: 'edit' | 'result') => void
+}
+
+export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
   const essays = useIELTSStore((s) => s.essays)
   const addEssay = useIELTSStore((s) => s.addEssay)
   const deleteEssay = useIELTSStore((s) => s.deleteEssay)
@@ -61,6 +75,9 @@ export default function WritingTab() {
   const abortRef = useRef<AbortController | null>(null)
   // 删除二次确认：批改记录 / 出题历史共用
   const [deleteTarget, setDeleteTarget] = useState<{ kind: 'essay'; id: string } | { kind: 'topic'; key: string } | null>(null)
+  // 出题历史下拉面板（题目栏右侧按钮触发）
+  const [topicPanelOpen, setTopicPanelOpen] = useState(false)
+  const topicPanelTriggerRef = useRef<HTMLButtonElement>(null)
 
   const activeEssay = essays.find((e) => e.id === activeEssayId) ?? null
   const wordCount = content.trim() ? content.trim().split(/\s+/).filter(Boolean).length : 0
@@ -171,6 +188,8 @@ export default function WritingTab() {
         suggestions: result.suggestions,
         correctedContent: result.correctedContent,
         generalFeedback: result.generalFeedback,
+        // AI 中文概要（批改同一次调用顺带生成）；旧记录无此字段时列表回退显示 title
+        summary: result.summary || undefined,
         createdAt: new Date().toISOString(),
       }
       addEssay(essay)
@@ -232,6 +251,20 @@ export default function WritingTab() {
   }, [deleteTarget, deleteEssay, deleteWritingTopic, activeEssayId, closeResult])
 
   const resultMode = Boolean(activeEssay && showResult)
+
+  /* ═══ 返回键分级 ═══
+   * 顶部返回键由父组件接管：结果态 → backToEdit（回编辑态），编辑态 → 回雅思中心。
+   * 模式变化经 onModeChange 通知父组件切换返回键行为。 */
+  useImperativeHandle(
+    ref,
+    () => ({
+      backToEdit: () => setShowResult(false),
+    }),
+    [],
+  )
+  useEffect(() => {
+    onModeChange?.(resultMode ? 'result' : 'edit')
+  }, [resultMode, onModeChange])
 
   /* ═══ 三个弹窗：出题预览（可跳过动画）/ 范文预览 / 删除确认（编辑态与结果态共用） ═══ */
   const dialogs = (
@@ -347,7 +380,48 @@ export default function WritingTab() {
           />
 
           <div className="mt-5">
-            <FieldLabel htmlFor="write-topic">作文题目</FieldLabel>
+            <FieldLabel
+              htmlFor="write-topic"
+              aside={
+                writingTopics.length > 0 ? (
+                  <div className="relative">
+                    <button
+                      ref={topicPanelTriggerRef}
+                      type="button"
+                      onClick={() => setTopicPanelOpen((o) => !o)}
+                      aria-expanded={topicPanelOpen}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors',
+                        topicPanelOpen
+                          ? 'border-ai-400 bg-ai-50 text-ai-600'
+                          : 'border-line-strong/70 text-ink-500 hover:border-ai-400 hover:bg-subtle hover:text-ink-700',
+                      )}
+                    >
+                      <History size={12} className="text-ink-400" />
+                      出题历史
+                      <span className="rounded-full bg-subtle px-1.5 py-px text-2xs tabular-nums text-ink-500">
+                        {writingTopics.length}
+                      </span>
+                    </button>
+                    {topicPanelOpen && (
+                      <TopicHistoryPanel
+                        topics={writingTopics}
+                        triggerRef={topicPanelTriggerRef}
+                        onClose={() => setTopicPanelOpen(false)}
+                        onPick={(t) => {
+                          setTopic(t.description)
+                          setTopicType(t.type)
+                          setTopicPanelOpen(false)
+                        }}
+                        onDelete={(key) => setDeleteTarget({ kind: 'topic', key })}
+                      />
+                    )}
+                  </div>
+                ) : undefined
+              }
+            >
+              作文题目
+            </FieldLabel>
             {/* 多行题目框：整题一次性完整显示，可拖动调节高度 */}
             <textarea
               id="write-topic"
@@ -445,76 +519,28 @@ export default function WritingTab() {
             </span>
           </div>
 
-          {/* 出题历史：点击条目恢复题目；随机出题时自动避重；可删除 */}
-          {writingTopics.length > 0 && (
-            <details className="group mt-5 border-t border-line pt-3">
-              <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium text-ink-500 transition-colors hover:text-ink-700">
-                <span className="flex items-center gap-1.5">
-                  <History size={14} className="text-ink-400" />
-                  出题历史
-                  <span className="rounded-full bg-subtle px-1.5 py-0.5 text-xs text-ink-400">{writingTopics.length}</span>
-                </span>
-                <ChevronDown size={14} className="text-ink-400 transition-transform group-open:rotate-180" />
-              </summary>
-              <ul className="mt-2 space-y-1">
-                {writingTopics.slice(0, 12).map((t) => (
-                  <li
-                    key={`${t.createdAt}-${t.title}`}
-                    className="group/item flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-subtle"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTopic(t.description)
-                        setTopicType(t.type)
-                      }}
-                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                    >
-                      <span
-                        className={cn(
-                          'shrink-0 rounded-full px-1.5 py-0.5 text-2xs font-medium',
-                          t.type === 'task1' ? 'bg-blue-soft text-blue' : 'bg-amber-soft text-amber',
-                        )}
-                      >
-                        {t.type === 'task1' ? 'T1' : 'T2'}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-sm text-ink-700">{t.title}</span>
-                      <span className="shrink-0 text-xs text-ink-300">{t.createdAt.slice(5, 10)}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget({ kind: 'topic', key: t.createdAt })}
-                      className="shrink-0 rounded-sm p-1 text-ink-300 opacity-0 transition-colors hover:bg-red-soft hover:text-red focus-visible:opacity-100 group-hover/item:opacity-100"
-                      title="删除"
-                      aria-label={`删除题目 ${t.title}`}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
         </FeatureCard>
 
+        {/* 右栏：趋势卡自然高度 + 历史卡 flex-1 吃满剩余，整栏与左表单卡等高对齐 */}
         {essays.length > 0 && (
-          <>
+          <div className="col-span-12 flex min-h-0 flex-col gap-6 xl:col-span-4">
             <ScoreTrendCard
-              span="col-span-12 xl:col-span-4"
+              span="w-full"
               index={1}
               essays={essays}
               targetScore={targetScore}
               onPick={openEssay}
             />
             <EssayHistoryList
-              span="col-span-12 xl:col-span-4"
+              span="flex-1 min-h-0"
               index={2}
+              fill
               essays={essays}
               activeId={activeEssayId}
               onOpen={openEssay}
               onDelete={(id) => setDeleteTarget({ kind: 'essay', id })}
             />
-          </>
+          </div>
         )}
 
         {dialogs}

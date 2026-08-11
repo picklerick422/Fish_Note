@@ -134,99 +134,105 @@ export default function WritingCompare({ essay, index = 3 }: WritingCompareProps
         aside={<CountPill tone="ai">{suggestions.length} 条</CountPill>}
       />
       <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-12">
-        {/* 左栏：原文（按句） */}
+        {/* 左栏：原文卡（独立边框分区，与右栏建议卡区分） */}
         <div className="xl:col-span-7">
-          <p className="mb-2 text-sm font-medium text-ink-500">原文</p>
-          <div
-            ref={leftRef}
-            className="max-h-[560px] space-y-0.5 overflow-y-auto rounded-md border border-line bg-surface p-3"
-          >
-            {align.blocks.map((b) => {
-              const topSev = b.suggestionIds
-                .map((i) => suggestions[i].severity)
-                .sort((x, y) => SEVERITY_ORDER[y] - SEVERITY_ORDER[x])[0]
-              const isActive = activeSent === b.index
-              return (
-                <div
-                  key={b.index}
-                  ref={(el) => {
-                    sentRefs.current[b.index] = el
-                  }}
-                  onClick={() => jumpToSentence(b.index)}
-                  className={cn(
-                    'rounded-sm px-2 py-1 transition-colors',
-                    topSev
-                      ? cn('cursor-pointer border-l-[3px] hover:brightness-95', SENTENCE_TINT[topSev])
-                      : 'text-ink-600',
-                    isActive && 'bg-ai-50/60 ring-1 ring-inset ring-ai-400',
-                  )}
-                >
-                  <span
+          <div className="overflow-hidden rounded-md border border-line bg-subtle/40">
+            <div className="flex items-center justify-between border-b border-line bg-surface px-3 py-2">
+              <span className="text-sm font-medium text-ink-500">原文</span>
+              <span className="text-2xs text-ink-400">{align.blocks.length} 句</span>
+            </div>
+            <div ref={leftRef} className="max-h-[560px] space-y-0.5 overflow-y-auto p-3">
+              {align.blocks.map((b) => {
+                const topSev = b.suggestionIds
+                  .map((i) => suggestions[i].severity)
+                  .sort((x, y) => SEVERITY_ORDER[y] - SEVERITY_ORDER[x])[0]
+                const isActive = activeSent === b.index
+                return (
+                  <div
+                    key={b.index}
+                    ref={(el) => {
+                      sentRefs.current[b.index] = el
+                    }}
+                    onClick={() => jumpToSentence(b.index)}
                     className={cn(
-                      'whitespace-pre-wrap text-md leading-relaxed',
-                      topSev ? 'text-ink-700' : 'text-ink-600',
+                      'rounded-sm px-2 py-1 transition-colors',
+                      topSev
+                        ? cn('cursor-pointer border-l-[3px] hover:brightness-95', SENTENCE_TINT[topSev])
+                        : 'text-ink-600',
+                      isActive && 'bg-ai-50/60 ring-1 ring-inset ring-ai-400',
                     )}
                   >
-                    {b.text}
-                  </span>
-                </div>
-              )
-            })}
+                    <span
+                      className={cn(
+                        'whitespace-pre-wrap text-md leading-relaxed',
+                        topSev ? 'text-ink-700' : 'text-ink-600',
+                      )}
+                    >
+                      {b.text}
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
           </div>
         </div>
 
-        {/* 右栏：建议 + 筛选 */}
+        {/* 右栏：建议卡（独立边框分区） */}
         <div className="xl:col-span-5">
-          <div className="mb-2 flex items-center justify-between">
-            <p className="text-sm font-medium text-ink-500">建议</p>
-            <CountPill>{filtered.length} / {suggestions.length} 条</CountPill>
-          </div>
-          <div className="mb-2 flex flex-wrap gap-1.5">
-            {SEV_CHIPS.map((c) => {
-              const active = sevFilter === c.value
-              return (
-                <button
-                  key={c.value}
-                  type="button"
-                  onClick={() => setSevFilter(c.value)}
-                  className={cn(
-                    'rounded-full px-2.5 py-1 text-sm font-medium transition-colors duration-150',
-                    active
-                      ? c.value === 'minor'
-                        ? 'bg-blue-soft text-blue'
-                        : c.value === 'major'
-                          ? 'bg-amber-soft text-amber'
-                          : c.value === 'critical'
-                            ? 'bg-red-soft text-red'
-                            : 'bg-subtle text-ink-700 ring-1 ring-inset ring-line-strong'
-                      : 'bg-subtle text-ink-500 hover:bg-line hover:text-ink-700',
-                  )}
-                >
-                  {c.label}
-                </button>
-              )
-            })}
-          </div>
-          <div className="mb-3">
-            <ChipGroup accent="ai" options={[...CAT_CHIPS]} value={catFilter} onChange={setCatFilter} />
-          </div>
-          <div ref={rightRef} className="max-h-[480px] space-y-2 overflow-y-auto pr-1">
-            {filtered.length === 0 ? (
-              <p className="py-6 text-center text-sm text-ink-400">当前筛选下没有建议</p>
-            ) : (
-              filtered.map((i) => (
-                <SuggestionCard
-                  key={i}
-                  suggestion={suggestions[i]}
-                  index={i}
-                  active={activeSug === i}
-                  unmatched={unmatchedSet.has(i)}
-                  // 联动滚动仅在点击事件处理器中读取 ref，规则静态分析误报
-                  // eslint-disable-next-line react-hooks/refs
-                  onFocus={() => jumpToSuggestion(i)}
-                />
-              ))
-            )}
+          <div className="overflow-hidden rounded-md border border-line bg-subtle/40">
+            <div className="flex items-center justify-between border-b border-line bg-surface px-3 py-2">
+              <span className="text-sm font-medium text-ink-500">建议</span>
+              <CountPill>{filtered.length} / {suggestions.length} 条</CountPill>
+            </div>
+            <div className="p-3">
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                {SEV_CHIPS.map((c) => {
+                  const active = sevFilter === c.value
+                  return (
+                    <button
+                      key={c.value}
+                      type="button"
+                      onClick={() => setSevFilter(c.value)}
+                      className={cn(
+                        'rounded-full px-2.5 py-1 text-sm font-medium transition-colors duration-150',
+                        active
+                          ? c.value === 'minor'
+                            ? 'bg-blue-soft text-blue'
+                            : c.value === 'major'
+                              ? 'bg-amber-soft text-amber'
+                              : c.value === 'critical'
+                                ? 'bg-red-soft text-red'
+                                : 'bg-subtle text-ink-700 ring-1 ring-inset ring-line-strong'
+                          : 'bg-subtle text-ink-500 hover:bg-line hover:text-ink-700',
+                      )}
+                    >
+                      {c.label}
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="mb-3">
+                <ChipGroup accent="ai" options={[...CAT_CHIPS]} value={catFilter} onChange={setCatFilter} />
+              </div>
+              <div ref={rightRef} className="max-h-[440px] space-y-2 overflow-y-auto pr-1">
+                {filtered.length === 0 ? (
+                  <p className="py-6 text-center text-sm text-ink-400">当前筛选下没有建议</p>
+                ) : (
+                  filtered.map((i) => (
+                    <SuggestionCard
+                      key={i}
+                      suggestion={suggestions[i]}
+                      index={i}
+                      active={activeSug === i}
+                      unmatched={unmatchedSet.has(i)}
+                      // 联动滚动仅在点击事件处理器中读取 ref，规则静态分析误报
+                      // eslint-disable-next-line react-hooks/refs
+                      onFocus={() => jumpToSuggestion(i)}
+                    />
+                  ))
+                )}
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -261,6 +267,8 @@ function SuggestionCard({
       className={cn(
         'cursor-pointer rounded-md border-l-[3px] p-3.5 transition-shadow',
         SEVERITY_STYLES[suggestion.severity],
+        // hover 浮现投影：整卡可点击（联动原文），让可点击状态可感知
+        'hover:shadow-card',
         active && 'ring-1 ring-inset ring-ai-400 shadow-card',
       )}
     >

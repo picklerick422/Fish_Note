@@ -24,6 +24,9 @@ interface EssayHistoryListProps {
   span: string
   index: number
   maxHeight?: string
+  /** 等高模式：卡片纵向撑满父容器，列表区 flex-1 吃满剩余空间（编辑态右栏等高布局用） */
+  fill?: boolean
+  className?: string
 }
 
 /** 批改历史列表：编辑态右栏（4col）与结果态底部（12col 通栏）共用 */
@@ -35,6 +38,8 @@ export default function EssayHistoryList({
   span,
   index,
   maxHeight = 'max-h-[420px]',
+  fill = false,
+  className,
 }: EssayHistoryListProps) {
   const [visible, setVisible] = useState(PAGE_SIZE)
   // 挂载（编辑态 ⇄ 结果态切换）时回到首页
@@ -42,9 +47,9 @@ export default function EssayHistoryList({
 
   const shown = essays.slice(0, visible)
   return (
-    <FeatureCard span={span} index={index}>
+    <FeatureCard span={span} index={index} className={cn(fill && 'flex min-h-0 flex-col', className)}>
       <CardHead title="批改历史" aside={<CountPill>{essays.length} 篇</CountPill>} />
-      <RowList className={cn('mt-3 overflow-y-auto', maxHeight)}>
+      <RowList className={cn('mt-3 overflow-y-auto', fill ? 'min-h-0 flex-1' : maxHeight)}>
         {shown.map((e) => {
           const tone = scoreTone(e.score.total)
           return (
@@ -62,7 +67,7 @@ export default function EssayHistoryList({
                 onClick={() => onOpen(e.id)}
                 className="flex min-w-0 flex-1 flex-col items-start text-left"
               >
-                <span className="w-full truncate text-md font-medium text-ink-900">{e.title}</span>
+                <span className="w-full truncate text-md font-medium text-ink-900">{e.summary ?? e.title}</span>
                 <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">
                   {e.createdAt.slice(0, 10)}
                 </span>
