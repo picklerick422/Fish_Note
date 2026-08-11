@@ -24,6 +24,7 @@ import {
   type LocalPrefs,
 } from '@/pages/settings/localPrefs'
 import { triggerThemeRipple } from '@/components/ThemeRipple'
+import { prefetchPage } from '@/lib/prefetch'
 
 type ThemeMode = LocalPrefs['themeMode']
 
@@ -99,7 +100,14 @@ export default function SidebarRail() {
           {NAV_ITEMS.map((item) => (
             <Tooltip key={item.to}>
               <TooltipTrigger asChild>
-                <NavLink to={item.to} end={item.end} aria-label={item.label} className="relative block">
+                <NavLink
+                  to={item.to}
+                  end={item.end}
+                  aria-label={item.label}
+                  className="relative block"
+                  // hover 预加载目标页 chunk：点击切换时省去下载+解析等待
+                  onPointerEnter={() => prefetchPage(item.to)}
+                >
                   {({ isActive }) => (
                     <span
                       className={cn(

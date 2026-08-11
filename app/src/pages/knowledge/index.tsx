@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
 import { FolderUp, List, Plus, Sparkles, X } from 'lucide-react'
@@ -152,16 +152,20 @@ export default function KnowledgePage() {
     [selectedId, updateNote],
   )
 
+  // 稳定回调内读取最新选中值：removeCard 依赖 selectedId 会导致选中切换时全列表重渲染
+  const selectedIdRef = useRef(selectedId)
+  useEffect(() => { selectedIdRef.current = selectedId })
+
   const removeCard = useCallback(
     (id: string) => {
       deleteNote(id)
-      if (selectedId === id) {
+      if (selectedIdRef.current === id) {
         setSelectedId(undefined)
         setEditing(false)
       }
       notify.success('已移入回收站')
     },
-    [deleteNote, selectedId],
+    [deleteNote],
   )
 
   // 重新提炼确认：以新级别重跑 AI，覆盖卡片内容与级别（提炼源文本沿用卡片已存的 draftRaw）
@@ -213,6 +217,18 @@ export default function KnowledgePage() {
     },
     [knowledgeNotes, updateNote, categorySel],
   )
+
+  /* 稳定回调：CardList 行组件 memo 依赖引用稳定（选中/编辑等不触发全列表重渲染） */
+  const handleSelect = useCallback((id: string) => { setSelectedId(id); setEditing(false) }, [])
+  const handleEdit = useCallback((id: string) => { setSelectedId(id); setEditing(true) }, [])
+  const handleReextract = useCallback(
+    (id: string) => { setReextractCard(knowledgeNotes.find((n) => n.id === id)) },
+    [knowledgeNotes],
+  )
+  // 移动端抽屉版：多一步关闭抽屉（同样保持引用稳定）
+  const handleSelectFromDrawer = useCallback((id: string) => { setSelectedId(id); setEditing(false); setListOpen(false) }, [])
+  const handleEditFromDrawer = useCallback((id: string) => { setSelectedId(id); setEditing(true); setListOpen(false) }, [])
+  const handleNewFromDrawer = useCallback(() => { createCard(); setListOpen(false) }, [createCard])
 
   // 导入文件夹管理：重命名仅改展示名（同步组内所有卡片）；删除仅解除关联，卡片保留
   const renameFolder = useCallback(
@@ -362,12 +378,12 @@ export default function KnowledgePage() {
             selectedId={selectedId}
             query={query}
             onQueryChange={setQuery}
-            onSelect={(id) => { setSelectedId(id); setEditing(false) }}
+            onSelect={handleSelect}
             onTogglePin={togglePin}
-            onEdit={(id) => { setSelectedId(id); setEditing(true) }}
+            onEdit={handleEdit}
             onDelete={removeCard}
             onNew={createCard}
-            onReextract={(id) => setReextractCard(knowledgeNotes.find((n) => n.id === id))}
+            onReextract={handleReextract}
             flashId={flashId}
             viewKey={categorySel.type === 'cat' ? `cat:${categorySel.name}` : categorySel.type === 'folder' ? `folder:${categorySel.key}` : categorySel.type}
           />
@@ -460,12 +476,12 @@ export default function KnowledgePage() {
                   selectedId={selectedId}
                   query={query}
                   onQueryChange={setQuery}
-                  onSelect={(id) => { setSelectedId(id); setListOpen(false) }}
+                  onSelect={handleSelectFromDrawer}
                   onTogglePin={togglePin}
-                  onEdit={(id) => { setSelectedId(id); setEditing(true); setListOpen(false) }}
+                  onEdit={handleEditFromDrawer}
                   onDelete={removeCard}
-                  onNew={() => { createCard(); setListOpen(false) }}
-                  onReextract={(id) => setReextractCard(knowledgeNotes.find((n) => n.id === id))}
+                  onNew={handleNewFromDrawer}
+                  onReextract={handleReextract}
                   flashId={flashId}
                   viewKey={categorySel.type === 'cat' ? `cat:${categorySel.name}` : categorySel.type === 'folder' ? `folder:${categorySel.key}` : categorySel.type}
                 />

@@ -1,5 +1,6 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
+import { useVirtualList } from '@/hooks/useVirtualList'
 import {
   ArrowDownUp,
   Check,
@@ -183,26 +184,41 @@ interface RowProps {
   flash?: boolean
   /** 列表序号：切换分类后入场 stagger（最多前 10 张） */
   index?: number
-  onSelect: () => void
-  onTogglePin: () => void
-  onEdit: () => void
-  onDelete: () => void
-  onReextract: () => void
+  /** 行挂载动画开关：数据变化（搜索/切分类）首次出现时播 stagger；滚动挂载不播 */
+  animate?: boolean
+  /** 删除动画开始：父级把该行高度立即视为 0，触发下方行补位动画 */
+  onDeleteStart?: (id: string) => void
+  /** 行内绑定 card.id，回调引用稳定以配合 memo */
+  onSelect: (id: string) => void
+  onTogglePin: (id: string) => void
+  onEdit: (id: string) => void
+  onDelete: (id: string) => void
+  onReextract: (id: string) => void
 }
 
 /** 切换分类后逐条入场（60ms stagger）；删除单卡时高度收起退出 */
 const ROW_TRANSITION = { duration: 0.28, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] }
 
-function CardRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit, onDelete, onReextract }: RowProps) {
+function CardRow({ card, active, flash, index = 0, animate, onDeleteStart, onSelect, onTogglePin, onEdit, onDelete, onReextract }: RowProps) {
   // 悬浮预览：hover/focus 触发，见 NotePreviewLayer
   const preview = useNotePreview(card.id)
-  const excerpt = card.contentMarkdown
-    .replace(/[#>*`\-\n]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 64)
+  // 行内派生文本只在卡片内容变化时重算（行组件 memo 后，其余行不再连带计算）
+  const excerpt = useMemo(
+    () => card.contentMarkdown.replace(/[#>*`\-\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 64),
+    [card.contentMarkdown],
+  )
   const SourceIcon = card.source ? SOURCE_ICON[card.source.type] : SOURCE_ICON.manual
   const sourceTip = card.source ? SOURCE_TIP[card.source.type] : SOURCE_TIP.manual
+
+  /* 删除退出：行自管理收起动画（height→0，240ms）后真正删除，
+   * 替代 AnimatePresence exit —— 虚拟列表的行随滚动挂载/卸载，不能由外层 AnimatePresence 管理 */
+  const [exiting, setExiting] = useState(false)
+  const startDelete = useCallback(() => {
+    if (exiting) return
+    setExiting(true)
+    onDeleteStart?.(card.id)
+    setTimeout(() => onDelete(card.id), 240)
+  }, [exiting, card.id, onDeleteStart, onDelete])
 
   return (
     <ContextMenu>
@@ -210,11 +226,11 @@ function CardRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit
         <motion.div
           {...preview}
           layout="position"
-          initial={{ y: 8, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          exit={{ height: 0, opacity: 0, marginBottom: 0, overflow: 'hidden', transition: { duration: 0.24 } }}
-          transition={{ delay: Math.min(index, 10) * 0.05, ...ROW_TRANSITION }}
-          onClick={onSelect}
+          // 挂载动画仅对数据变化（搜索/切分类）首现的行播放；滚动挂载的行 instant
+          initial={animate ? { y: 8, opacity: 0 } : false}
+          animate={exiting ? { height: 0, opacity: 0, overflow: 'hidden', transition: { duration: 0.24 } } : { y: 0, opacity: 1 }}
+          transition={{ delay: animate ? Math.min(index, 10) * 0.05 : 0, ...ROW_TRANSITION }}
+          onClick={() => onSelect(card.id)}
           className={cn(
             'group relative w-full cursor-pointer rounded-md border p-3 text-left transition-colors duration-150',
             active ? 'layer-sel-ai border-ai-400 bg-ai-50 shadow-card' : 'border-line hover:shadow-card',
@@ -255,7 +271,13 @@ function CardRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-36 rounded-md" onClick={(e) => e.stopPropagation()}>
-                <DropdownMenuItems card={card} onTogglePin={onTogglePin} onEdit={onEdit} onDelete={onDelete} onReextract={onReextract} />
+                <DropdownMenuItems
+                  card={card}
+                  onTogglePin={() => onTogglePin(card.id)}
+                  onEdit={() => onEdit(card.id)}
+                  onDelete={startDelete}
+                  onReextract={() => onReextract(card.id)}
+                />
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -287,7 +309,13 @@ function CardRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit
         </motion.div>
       </ContextMenuTrigger>
       <ContextMenuContent className="w-36 rounded-md" onClick={(e) => e.stopPropagation()}>
-        <ContextMenuItems card={card} onTogglePin={onTogglePin} onEdit={onEdit} onDelete={onDelete} onReextract={onReextract} />
+        <ContextMenuItems
+          card={card}
+          onTogglePin={() => onTogglePin(card.id)}
+          onEdit={() => onEdit(card.id)}
+          onDelete={startDelete}
+          onReextract={() => onReextract(card.id)}
+        />
       </ContextMenuContent>
     </ContextMenu>
   )
@@ -297,11 +325,20 @@ const CardRowMemo = memo(CardRow)
 
 /* ================= 文件管理样式行（文件夹分类） ================= */
 
-function FileRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit, onDelete, onReextract }: RowProps) {
+function FileRow({ card, active, flash, index = 0, animate, onDeleteStart, onSelect, onTogglePin, onEdit, onDelete, onReextract }: RowProps) {
   const fileName = card.source?.fileName ?? card.title
   const meta = fileMetaOf(fileName)
   // 悬浮预览：hover/focus 触发，见 NotePreviewLayer
   const preview = useNotePreview(card.id)
+
+  /* 删除退出：行自管理收起动画（height→0，240ms）后真正删除（替代 AnimatePresence exit） */
+  const [exiting, setExiting] = useState(false)
+  const startDelete = useCallback(() => {
+    if (exiting) return
+    setExiting(true)
+    onDeleteStart?.(card.id)
+    setTimeout(() => onDelete(card.id), 240)
+  }, [exiting, card.id, onDeleteStart, onDelete])
 
   return (
     <ContextMenu>
@@ -309,11 +346,11 @@ function FileRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit
         <motion.div
           {...preview}
           layout="position"
-          initial={{ y: 8, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          exit={{ height: 0, opacity: 0, marginBottom: 0, overflow: 'hidden', transition: { duration: 0.24 } }}
-          transition={{ delay: Math.min(index, 10) * 0.05, ...ROW_TRANSITION }}
-          onClick={onSelect}
+          // 挂载动画仅对数据变化（搜索/切分类）首现的行播放；滚动挂载的行 instant
+          initial={animate ? { y: 8, opacity: 0 } : false}
+          animate={exiting ? { height: 0, opacity: 0, overflow: 'hidden', transition: { duration: 0.24 } } : { y: 0, opacity: 1 }}
+          transition={{ delay: animate ? Math.min(index, 10) * 0.05 : 0, ...ROW_TRANSITION }}
+          onClick={() => onSelect(card.id)}
           className={cn(
             'group relative flex w-full cursor-pointer items-center gap-2.5 rounded-md border p-2.5 text-left transition-colors duration-150',
             active ? 'layer-sel-ai border-ai-400 bg-ai-50 shadow-card' : 'border-line hover:shadow-card',
@@ -364,13 +401,25 @@ function FileRow({ card, active, flash, index = 0, onSelect, onTogglePin, onEdit
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-36 rounded-md" onClick={(e) => e.stopPropagation()}>
-              <DropdownMenuItems card={card} onTogglePin={onTogglePin} onEdit={onEdit} onDelete={onDelete} onReextract={onReextract} />
+              <DropdownMenuItems
+                card={card}
+                onTogglePin={() => onTogglePin(card.id)}
+                onEdit={() => onEdit(card.id)}
+                onDelete={startDelete}
+                onReextract={() => onReextract(card.id)}
+              />
             </DropdownMenuContent>
           </DropdownMenu>
         </motion.div>
       </ContextMenuTrigger>
       <ContextMenuContent className="w-36 rounded-md" onClick={(e) => e.stopPropagation()}>
-        <ContextMenuItems card={card} onTogglePin={onTogglePin} onEdit={onEdit} onDelete={onDelete} onReextract={onReextract} />
+        <ContextMenuItems
+          card={card}
+          onTogglePin={() => onTogglePin(card.id)}
+          onEdit={() => onEdit(card.id)}
+          onDelete={startDelete}
+          onReextract={() => onReextract(card.id)}
+        />
       </ContextMenuContent>
     </ContextMenu>
   )
@@ -411,6 +460,18 @@ export default function CardList({
     })
     return list
   }, [cards, sortBy])
+
+  // 行挂载动画：数据变化（搜索/切分类）后前 10 行播 stagger 入场；
+  // 滚动挂载的行（index > 10）instant，避免滚动时行滑动出现
+  const [dataVersion, setDataVersion] = useState(0)
+  useEffect(() => { setDataVersion((v) => v + 1) }, [sorted])
+  // 虚拟列表：只渲染视口 ±overscan 内的行（卡片模式行高 ~110px，文件模式 ~60px）
+  const { containerRef, start, end, offsets, totalHeight, registerHeight } = useVirtualList(
+    sorted,
+    mode === 'file' ? 60 : 110,
+    { overscan: 10, gap: 4, padTop: 4, padBottom: 16 },
+    `${viewKey}|${mode}`,
+  )
 
   return (
     <div className="flex h-full w-full flex-col">
@@ -497,8 +558,8 @@ export default function CardList({
         </div>
       </div>
 
-      {/* 卡片/文件列表：切换分类时整体交叉淡入淡出（viewKey 变化），行内逐条 stagger 入场 */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
+      {/* 卡片/文件列表：切换分类时整体交叉淡入淡出（viewKey 变化）；行随滚动虚拟挂载 */}
+      <div ref={containerRef} className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={`${viewKey}|${mode}`}
@@ -506,39 +567,36 @@ export default function CardList({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            className="space-y-1"
+            className="relative w-full"
+            style={{ height: totalHeight }}
           >
-            <AnimatePresence initial={false}>
-              {sorted.map((card, i) =>
-                mode === 'file' ? (
-                  <FileRowMemo
-                    key={card.id}
+            {sorted.slice(start, end).map((card, k) => {
+              const i = start + k
+              const animate = i < 10 && dataVersion > 0
+              const Row = mode === 'file' ? FileRowMemo : CardRowMemo
+              return (
+                <div
+                  key={card.id}
+                  className="absolute left-0 right-0"
+                  style={{ top: offsets[i], transition: 'top 0.24s ease' }}
+                  ref={(el) => { if (el) registerHeight(i, el.offsetHeight) }}
+                >
+                  <Row
                     card={card}
                     index={i}
+                    animate={animate}
                     active={card.id === selectedId}
                     flash={card.id === flashId}
-                    onSelect={() => onSelect(card.id)}
-                    onTogglePin={() => onTogglePin(card.id)}
-                    onEdit={() => onEdit(card.id)}
-                    onDelete={() => onDelete(card.id)}
-                    onReextract={() => onReextract(card.id)}
+                    onSelect={onSelect}
+                    onTogglePin={onTogglePin}
+                    onEdit={onEdit}
+                    onDelete={onDelete}
+                    onReextract={onReextract}
+                    onDeleteStart={() => registerHeight(i, 0)}
                   />
-                ) : (
-                  <CardRowMemo
-                    key={card.id}
-                    card={card}
-                    index={i}
-                    active={card.id === selectedId}
-                    flash={card.id === flashId}
-                    onSelect={() => onSelect(card.id)}
-                    onTogglePin={() => onTogglePin(card.id)}
-                    onEdit={() => onEdit(card.id)}
-                    onDelete={() => onDelete(card.id)}
-                    onReextract={() => onReextract(card.id)}
-                  />
-                ),
-              )}
-            </AnimatePresence>
+                </div>
+              )
+            })}
           </motion.div>
         </AnimatePresence>
         {sorted.length === 0 && (

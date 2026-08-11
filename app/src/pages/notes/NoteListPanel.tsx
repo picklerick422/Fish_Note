@@ -3,7 +3,8 @@
  * 宽度 260~560px 可拖拽右缘调整；回收站模式下变为恢复/彻底删除列表。
  */
 import { useRef, type PointerEvent as RPointerEvent } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { motion } from 'framer-motion'
+import { useVirtualList } from '@/hooks/useVirtualList'
 import { ArrowDownUp, Check, Info, LayoutGrid, List, Plus, Search, X } from 'lucide-react'
 import { format } from 'date-fns'
 import EmptyState from '@/components/shared/EmptyState'
@@ -76,6 +77,11 @@ export default function NoteListPanel({
   onClearDateFilter,
 }: NoteListPanelProps) {
   const panelRef = useRef<HTMLDivElement>(null)
+
+  // 列表视图虚拟化：只渲染视口 ±overscan 内的行（几百上千条列表的挂载/滚动与总量脱钩）
+  const {
+    containerRef, start, end, offsets, totalHeight, registerHeight,
+  } = useVirtualList(notes, 130, { overscan: 10, gap: 8, padTop: 12, padBottom: 12 }, view)
 
   /* 右缘拖拽调宽（260~560）：pointer 事件同时覆盖鼠标与触屏 */
   const onHandleDown = (e: RPointerEvent) => {
@@ -243,8 +249,8 @@ export default function NoteListPanel({
         </div>
       )}
 
-      {/* 内容区 */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {/* 内容区（虚拟列表滚动容器；TrashList/空态共用此容器） */}
+      <div ref={containerRef} className="min-h-0 flex-1 overflow-y-auto">
         {isTrash ? (
           <TrashList notes={trashNotes} />
         ) : notes.length === 0 ? (
@@ -276,19 +282,27 @@ export default function NoteListPanel({
             />
           )
         ) : view === 'list' ? (
-          <div className="flex flex-col gap-2 p-3">
-            <AnimatePresence initial={false}>
-              {notes.map((n) => (
-                <NoteListCard
+          <div className="relative w-full" style={{ height: totalHeight }}>
+            {notes.slice(start, end).map((n, k) => {
+              const i = start + k
+              return (
+                <div
                   key={n.id}
-                  note={n}
-                  active={n.id === selectedId}
-                  flash={n.id === flashId}
-                  onClick={() => onSelect(n.id)}
-                  onConvert={onConvert ? () => onConvert(n) : undefined}
-                />
-              ))}
-            </AnimatePresence>
+                  className="absolute left-0 right-0 px-3"
+                  style={{ top: offsets[i], transition: 'top 0.24s ease' }}
+                  ref={(el) => { if (el) registerHeight(i, el.offsetHeight) }}
+                >
+                  <NoteListCard
+                    note={n}
+                    active={n.id === selectedId}
+                    flash={n.id === flashId}
+                    onSelect={onSelect}
+                    onConvert={onConvert}
+                    onDeleteStart={() => registerHeight(i, 0)}
+                  />
+                </div>
+              )
+            })}
           </div>
         ) : (
           <StickyWall notes={notes} selectedId={selectedId} onSelect={onSelect} />

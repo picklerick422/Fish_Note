@@ -1,9 +1,13 @@
-import { memo } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
-import rehypeHighlight from 'rehype-highlight'
+import { lazy, Suspense, memo } from 'react'
 import { cn } from '@/lib/utils'
-import { openExternalLink } from '@/lib/external'
+
+/**
+ * 统一 Markdown 渲染入口（gfm + 代码高亮，样式见 index.css .markdown-body）。
+ * 渲染内核（react-markdown + highlight.js，约 330KB）按需懒加载：
+ * Notes/知识库/首页等页面切换不再同步等待该 chunk，真正渲染 Markdown 时才加载。
+ * 链接统一拦截逻辑见 MarkdownBody。
+ */
+const MarkdownBody = lazy(() => import('./MarkdownBody'))
 
 interface MarkdownRendererProps {
   children: string
@@ -12,39 +16,12 @@ interface MarkdownRendererProps {
   highlight?: boolean
 }
 
-/**
- * 统一 Markdown 渲染入口（gfm + 代码高亮，样式见 index.css .markdown-body）。
- * 链接统一拦截：点击经 openExternalLink（鸿蒙壳内调起系统默认浏览器，浏览器内新标签），
- * target=_blank 作为键盘激活/中键等场景的兜底；autolinkLiterals 让正文里的裸 URL 也自动成链接。
- */
-const markdownComponents: Components = {
-  a: ({ href, children }) => (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      onClick={(e) => {
-        if (href && /^https?:\/\//i.test(href)) {
-          e.preventDefault()
-          openExternalLink(href)
-        }
-      }}
-    >
-      {children}
-    </a>
-  ),
-}
-
 function MarkdownRenderer({ children, className, highlight = true }: MarkdownRendererProps) {
   return (
     <div className={cn('markdown-body', className)}>
-      <ReactMarkdown
-        remarkPlugins={[[remarkGfm, { autolinkLiterals: true }]]}
-        rehypePlugins={highlight ? [[rehypeHighlight, { ignoreMissing: true }]] : []}
-        components={markdownComponents}
-      >
-        {children}
-      </ReactMarkdown>
+      <Suspense fallback={<div aria-busy="true" className="min-h-[36px]" />}>
+        <MarkdownBody highlight={highlight}>{children}</MarkdownBody>
+      </Suspense>
     </div>
   )
 }

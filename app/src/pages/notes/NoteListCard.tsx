@@ -2,6 +2,7 @@
  * 列表视图便签卡（notes.md §二 列表视图）：
  * 类型 chip + 置顶钉 + 颜色点 / 标题 / 两行摘要 / 相对时间 + hover 操作菜单。
  */
+import { memo, useCallback, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   Check,
@@ -58,20 +59,39 @@ interface NoteListCardProps {
   active: boolean
   /** 新建高亮闪烁 600ms */
   flash?: boolean
-  onClick: () => void
+  /** 行点击（行内绑定 note.id，回调引用稳定以配合 memo） */
+  onSelect: (id: string) => void
   /** 沉淀为知识卡片（复制生成，原便签保留） */
-  onConvert?: () => void
+  onConvert?: (note: Note) => void
+  /** 删除动画开始：父级把该行高度立即视为 0，触发下方行补位动画 */
+  onDeleteStart?: (id: string) => void
 }
 
-export default function NoteListCard({ note, active, flash, onClick, onConvert }: NoteListCardProps) {
+function NoteListCard({ note, active, flash, onSelect, onConvert, onDeleteStart }: NoteListCardProps) {
   const notebooks = useNotesStore((s) => s.notebooks)
   const togglePin = useNotesStore((s) => s.togglePin)
   const updateNote = useNotesStore((s) => s.updateNote)
   const deleteNote = useNotesStore((s) => s.deleteNote)
 
+  // 行内派生文本只在便签内容变化时重算（行组件 memo 后，其余行不再连带计算）
+  const excerpt = useMemo(() => plainExcerpt(note.contentMarkdown) || '（空白便签）', [note.contentMarkdown])
+  const wc = useMemo(() => wordCount(note.contentMarkdown), [note.contentMarkdown])
   const bgVars = noteBgVars(note.color)
   // 悬浮预览：hover/focus 触发，见 NotePreviewLayer
   const preview = useNotePreview(note.id)
+
+  /* 删除退出：行自管理收起动画（height→0，240ms）后真正删除，
+   * 替代 AnimatePresence exit —— 虚拟列表的行随滚动挂载/卸载，不能由外层 AnimatePresence 管理 */
+  const [exiting, setExiting] = useState(false)
+  const startDelete = useCallback(() => {
+    if (exiting) return
+    setExiting(true)
+    onDeleteStart?.(note.id)
+    setTimeout(() => {
+      deleteNote(note.id)
+      notify.success('已移入回收站')
+    }, 240)
+  }, [exiting, note.id, onDeleteStart, deleteNote])
 
   return (
     <ContextMenu>
@@ -79,11 +99,10 @@ export default function NoteListCard({ note, active, flash, onClick, onConvert }
         <motion.div
           {...preview}
           layout="position"
-          initial={{ y: 8, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          exit={{ height: 0, opacity: 0, marginBottom: 0, overflow: 'hidden', transition: { duration: 0.24 } }}
-          transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-          onClick={onClick}
+          // 挂载无动画（虚拟列表行随滚动挂载/卸载）；删除时自管理收起动画
+          initial={false}
+          animate={exiting ? { height: 0, opacity: 0, overflow: 'hidden', transition: { duration: 0.24 } } : { y: 0, opacity: 1 }}
+          onClick={() => onSelect(note.id)}
           className={cn(
             'group relative cursor-pointer rounded-md border p-3 transition-shadow duration-150 hover:shadow-card',
             active ? 'layer-sel border-brand-500 bg-brand-50' : 'border-line note-bg',
@@ -187,7 +206,7 @@ export default function NoteListCard({ note, active, flash, onClick, onConvert }
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
                 {onConvert && (
-                  <DropdownMenuItem onClick={onConvert} className="gap-2 text-body">
+                  <DropdownMenuItem onClick={() => onConvert(note)} className="gap-2 text-body">
                     <LibraryBig size={14} />
                     转为知识卡片
                   </DropdownMenuItem>
@@ -197,13 +216,7 @@ export default function NoteListCard({ note, active, flash, onClick, onConvert }
                   导出 .md
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onClick={() => {
-                    deleteNote(note.id)
-                    notify.success('已移入回收站')
-                  }}
-                  className="gap-2 text-body text-red focus:text-red"
-                >
+                <DropdownMenuItem onClick={startDelete} className="gap-2 text-body text-red focus:text-red">
                   <Trash2 size={14} />
                   删除
                 </DropdownMenuItem>
@@ -218,12 +231,12 @@ export default function NoteListCard({ note, active, flash, onClick, onConvert }
 
           {/* 行 3：摘要 */}
           <div className="mt-1 line-clamp-2 text-body leading-5 text-ink-500">
-            {plainExcerpt(note.contentMarkdown) || '（空白便签）'}
+            {excerpt}
           </div>
 
           {/* 行 4：时间 · 字数 */}
           <div className="mt-1.5 text-sm leading-[18px] tracking-[0.02em] text-ink-400">
-            {relTime(note.updatedAt)} · {wordCount(note.contentMarkdown)} 字
+            {relTime(note.updatedAt)} · {wc} 字
           </div>
         </motion.div>
       </ContextMenuTrigger>
@@ -275,7 +288,7 @@ export default function NoteListCard({ note, active, flash, onClick, onConvert }
           </ContextMenuSubContent>
         </ContextMenuSub>
         {onConvert && (
-          <ContextMenuItem onClick={onConvert} className="gap-2 text-body">
+          <ContextMenuItem onClick={() => onConvert(note)} className="gap-2 text-body">
             <LibraryBig size={14} />
             转为知识卡片
           </ContextMenuItem>
@@ -285,14 +298,7 @@ export default function NoteListCard({ note, active, flash, onClick, onConvert }
           导出 .md
         </ContextMenuItem>
         <ContextMenuSeparator />
-        <ContextMenuItem
-          variant="destructive"
-          onClick={() => {
-            deleteNote(note.id)
-            notify.success('已移入回收站')
-          }}
-          className="gap-2 text-body"
-        >
+        <ContextMenuItem variant="destructive" onClick={startDelete} className="gap-2 text-body">
           <Trash2 size={14} />
           删除
         </ContextMenuItem>
@@ -300,3 +306,6 @@ export default function NoteListCard({ note, active, flash, onClick, onConvert }
     </ContextMenu>
   )
 }
+
+/* memo：父级重渲染（选中切换、渐进追加等）时，未变化的行跳过渲染 */
+export default memo(NoteListCard)

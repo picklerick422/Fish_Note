@@ -249,6 +249,11 @@ export default function Notes() {
     return [...list].sort((a, b) => (b.deletedAt ?? '').localeCompare(a.deletedAt ?? ''))
   }, [notes, query])
 
+  // 移动端抽屉回调：多一步关闭抽屉（保持引用稳定，配合 NoteListCard 行 memo）
+  const selectFromDrawer = useCallback((id: string) => { setSelectedId(id); setListOpen(false) }, [])
+  const newFromDrawer = useCallback(() => { createNote(); setListOpen(false) }, [createNote])
+  const convertFromDrawer = useCallback((n: Note) => { setConverting(n); setListOpen(false) }, [])
+
   /* ---------------- 视图/筛选联动 ---------------- */
   const onViewChange = (v: ListView) => {
     setView(v)
@@ -378,9 +383,9 @@ export default function Notes() {
                   isTrash={sel.t === 'trash'}
                   trashNotes={trashNotes}
                   selectedId={selectedId}
-                  onSelect={(id) => { setSelectedId(id); setListOpen(false) }}
-                  onNew={() => { createNote(); setListOpen(false) }}
-                  onConvert={(n) => { setConverting(n); setListOpen(false) }}
+                  onSelect={selectFromDrawer}
+                  onNew={newFromDrawer}
+                  onConvert={convertFromDrawer}
                   flashId={flashId}
                   dateFilter={dateFilter}
                   onClearDateFilter={() => setDateFilter(null)}

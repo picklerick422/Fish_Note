@@ -3,22 +3,19 @@
  * 源码/预览双栏（可拖分栏、滚动同步、可点待办）+ 底部状态栏。
  */
 import {
-  memo,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
   type PointerEvent as RPointerEvent,
-  type RefObject,
 } from 'react'
 import { useNavigate } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
 import { format } from 'date-fns'
 import { Check, ChevronDown, Link2, Loader2, Plus, X } from 'lucide-react'
-import ReactMarkdown, { type Components } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
-import rehypeHighlight from 'rehype-highlight'
 import { getAIProvider, isAbortError } from '@/ai'
 import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import { useNotePreview } from '@/hooks/useNotePreview'
@@ -100,47 +97,8 @@ function useDebounced<T>(value: T, delay: number): T {
   return v
 }
 
-// ReactMarkdown 插件数组固定为模块级常量，避免每次渲染换引用
-const REMARK_PLUGINS = [remarkGfm]
-const REHYPE_PLUGINS = [rehypeHighlight]
-
-const PreviewPane = memo(function PreviewPane({
-  content,
-  onToggleTask,
-  scrollRef,
-  onScroll,
-}: {
-  content: string
-  onToggleTask: (lineIdx: number | undefined, seq: number) => void
-  scrollRef: RefObject<HTMLDivElement | null>
-  onScroll: () => void
-}) {
-  // components 依赖 content：内容变化时重建以重置复选框序号
-  const components = useMemo<Components>(() => {
-    let checkboxSeq = 0
-    return {
-      input: ({ node, disabled, ...rest }) => {
-        if (rest.type !== 'checkbox') return <input disabled={disabled} {...rest} />
-        const seq = checkboxSeq++
-        const line = node?.position?.start.line ? node.position.start.line - 1 : undefined
-        return (
-          <input {...rest} className="cursor-pointer" onChange={() => onToggleTask(line, seq)} />
-        )
-      },
-    }
-    // content 是有意依赖：内容变化时重建 components 以重置 checkboxSeq
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onToggleTask, content])
-  return (
-    <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-auto px-7 py-6">
-      <div className="markdown-body">
-        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={components}>
-          {content || '*暂无内容*'}
-        </ReactMarkdown>
-      </div>
-    </div>
-  )
-})
+// 预览区按需懒加载：vendor-markdown（约 330KB）不进入便签页首屏同步路径
+const PreviewPane = lazy(() => import('./PreviewPane'))
 
 /* ---------------- 主组件 ---------------- */
 
@@ -854,12 +812,14 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
           className={cn('min-w-0 overflow-hidden', viewMode === 'split' && 'border-l border-line')}
           style={{ pointerEvents: showPreview ? 'auto' : 'none' }}
         >
-          <PreviewPane
-            content={debouncedContent}
-            onToggleTask={toggleTaskAtLine}
-            scrollRef={previewRef}
-            onScroll={onPreviewScroll}
-          />
+          <Suspense fallback={<div aria-busy="true" className="h-full overflow-auto px-7 py-6" />}>
+            <PreviewPane
+              content={debouncedContent}
+              onToggleTask={toggleTaskAtLine}
+              scrollRef={previewRef}
+              onScroll={onPreviewScroll}
+            />
+          </Suspense>
         </motion.div>
       </div>
 
