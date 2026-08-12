@@ -83,8 +83,12 @@ export default function App() {
   // 涟漪动画立即切换回调：直接操作 DOM 切换主题（因为 useEffect 被 isRippling 跳过）
   const handleImmediateSwitch = useCallback(
     (target: 'light' | 'dark') => {
+      const root = document.documentElement
+      // 涟漪收尾原子切：挂临时禁过渡类，让 live 所有元素瞬时到位（与圆盘孔内 clone 一致），
+      // 避免带 transition-colors 的元素在收尾瞬间自发渐变造成「闪一下」
+      root.classList.add('theme-freeze')
       // 直接切换 .dark（涟漪动画本身就是视觉过渡，不需要 CSS transition）
-      document.documentElement.classList.toggle('dark', target === 'dark')
+      root.classList.toggle('dark', target === 'dark')
       // 同步壳暗色模式
       const shell = (window as unknown as { fishNoteShell?: FishNoteShell }).fishNoteShell
       if (shell?.setDarkMode) {
@@ -92,6 +96,8 @@ export default function App() {
       }
       // 同时更新 zustand（其他订阅者仍能感知主题变化）
       setTheme(target)
+      // 下一帧颜色已瞬时到位，移除禁过渡类（此时无颜色变化，不会触发二次过渡）
+      requestAnimationFrame(() => root.classList.remove('theme-freeze'))
     },
     [setTheme],
   )

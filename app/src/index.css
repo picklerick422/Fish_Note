@@ -201,6 +201,12 @@
   .dark .layer-sel { background: var(--sel-bg); }
   .dark .layer-sel-ai { background: var(--sel-ai-bg); }
 
+  /* 浅色 clone（深→浅切换）挂在实际 DOM 上、html 仍是 .dark：
+     `.dark .layer-sel` 是后代选择器，会透过 html.dark 祖先污染 clone 内选中态（覆盖成深色
+     --sel-bg）。用更高特异性在 clone 内还原浅色选中底（--brand-50 / --ai-50，随 .theme-light 作用域取浅色值）。 */
+  .theme-clone.theme-light .layer-sel { background: var(--brand-50); }
+  .theme-clone.theme-light .layer-sel-ai { background: var(--ai-50); }
+
   /* 便签卡/便签墙底色：浅/深主题两套值由 noteBgVars 写入 --nc-light/--nc-dark，
      主题切换只走 .dark 类翻转，不再触发 JS 按主题重算底色（便签多时不重渲） */
   .note-bg { background: var(--nc-light, var(--surface)); }
@@ -238,6 +244,15 @@
     transition-property: background-color, border-color, color, fill, stroke, box-shadow !important;
     transition-duration: 200ms !important;
     transition-timing-function: cubic-bezier(.4, 0, .2, 1) !important;
+  }
+
+  /* 涟漪收尾瞬时切主题用：禁用 live 元素自身的 transition-colors 渐变，
+     否则带过渡类的元素会在收尾瞬间从旧主题渐变 150ms，与瞬时到位的元素不同步 → 闪烁 */
+  html.theme-freeze,
+  html.theme-freeze *,
+  html.theme-freeze *::before,
+  html.theme-freeze *::after {
+    transition: none !important;
   }
 
   h1, h2, h3, h4, strong, b {

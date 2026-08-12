@@ -14,6 +14,20 @@
 /** 涟漪/水波层标记：clone 时剔除，防止把先前动画层克隆进截图 */
 export const STRIP_SEL = '[data-theme-ring],[data-theme-disc],[data-theme-freeze],[data-theme-ink]'
 
+/** 重置 clone 中 framer-motion 动画元素的中间态。
+ * 涟漪圆盘/位图在点击瞬间 clone 整页，若某元素正播入场动画（如侧边栏深浅切换按钮的
+ * 图标 rotate/opacity 切换），clone 会冻结该中间态（opacity≈0、transform 未归零），
+ * 孔内该元素显示为「透明/错位」= 按钮在涟漪期间消失。圆盘/位图语义是「目标主题的完整
+ * 终态页」，故把这类残留动画态重置为完成态。终态值（opacity:1 / transform:none）重置是
+ * no-op，不影响已完成元素；仅处理内联 style——设计上永久半透明的元素用 class 定义不受影响。 */
+export function resetCloneMotionState(clone: HTMLElement): void {
+  for (const el of clone.querySelectorAll<HTMLElement>('[style]')) {
+    const s = el.style
+    if (s.opacity && s.opacity !== '1') s.opacity = '1'
+    if (s.transform && s.transform !== 'none' && s.transform !== '') s.transform = 'none'
+  }
+}
+
 /** 位图面积上限（px）。控制纹理内存与 SVG 解码耗时（2 张 × 2MP × 4B + GPU 副本） */
 const SHOT_CAP = 2_000_000
 /** 单张截图超时 ms。超时返回 null，动画走 DOM 圆孔降级路径。
@@ -102,6 +116,8 @@ async function doShot(dark: boolean, viewW: number, viewH: number): Promise<HTML
     const bodyClone = document.body.cloneNode(true) as HTMLElement
     bodyClone.querySelectorAll(STRIP_SEL).forEach((el) => el.remove())
     bodyClone.querySelectorAll('iframe').forEach((f) => f.remove())
+    // 1.5 重置 framer-motion 动画中间态（位图是「目标主题完整页」，正在入场的元素显示为终态）
+    resetCloneMotionState(bodyClone)
     // 2. 样式表文本内联（SVG <img> 上下文不加载外部样式）
     const style = document.createElement('style')
     style.textContent = collectCSS()

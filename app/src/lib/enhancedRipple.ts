@@ -15,7 +15,7 @@
  */
 import { createRippleWater, RIPPLE_DURATION, RIPPLE_PARAMS } from './rippleWater'
 import type { RippleWaterHandle } from './rippleWater'
-import { shotTheme } from './themeShot'
+import { resetCloneMotionState, shotTheme } from './themeShot'
 
 /** 并发上限 = 水面涟漪槽数（同时存在的水波数） */
 const CAP = RIPPLE_PARAMS.MAX_RIPPLES
@@ -60,6 +60,9 @@ function buildThemeLayer(dark: boolean, root: HTMLElement): HTMLDivElement | nul
     bodyClone.querySelectorAll('iframe').forEach((f) => {
       f.src = 'about:blank'
     })
+    // 重置 framer-motion 动画中间态（圆盘是「目标主题完整页」：切换按钮图标等正在
+    // 入场的元素在 clone 中被冻结成 opacity≈0，孔内会「消失」，重置为完成态）
+    resetCloneMotionState(bodyClone)
     // 记录滚动偏移：clone 尚未布局，滚动值要挂到 DOM 后再写才生效。
     // 用「跳过节流元素」的锁步遍历对齐原树与 clone（clone = 原树剔除动画层）。
     const pairs: { el: HTMLElement; top: number; left: number }[] = []
