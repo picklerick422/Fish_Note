@@ -16,10 +16,12 @@ export const STRIP_SEL = '[data-theme-ring],[data-theme-disc],[data-theme-freeze
 
 /** 位图面积上限（px）。控制纹理内存与 SVG 解码耗时（2 张 × 2MP × 4B + GPU 副本） */
 const SHOT_CAP = 2_000_000
-/** 单张截图超时 ms。超时返回 null，动画走 DOM 圆孔降级路径 */
-const SHOT_TIMEOUT = 800
+/** 单张截图超时 ms。超时返回 null，动画走 DOM 圆孔降级路径。
+ * 全尺寸 SVG（foreignObject 补 xmlns 后）在 ArkWeb 上解码明显变慢，800ms 过紧会导致
+ * 频繁降级、丢失水面水波；放宽到 2000ms，位图晚到也只是从当前进度接续，不卡动画。 */
+const SHOT_TIMEOUT = 2000
 
-/** 截图缓存：key = `${dark}|${viewW}|${viewH}`。null 表示截图失败过，不再重试 */
+/** 截图缓存：key = `${dark}|${viewW}|${viewH}`。null 表示确实截图失败过，不再重试（超时不算失败） */
 const cache = new Map<string, HTMLCanvasElement | null>()
 
 /** 收集文档全部样式表文本（@import 跳过——相对路径在 SVG 上下文加载不了） */
@@ -111,23 +113,31 @@ async function doShot(dark: boolean, viewW: number, viewH: number): Promise<HTML
     syncScrollTransform(document.body, bodyClone)
     // 4. 图片内联
     await inlineImages(bodyClone)
-    // 5. 主题类 + body 背景内联到根（foreignObject 里无 body 元素，body 选择器不生效）
+    // 5. 主题类 + body 背景内联到根（foreignObject 里无 body 元素，body 选择器不生效）。
+    //    底色必须内联 var(--bg-base) 而不是 live 页的计算值：clone 根带 .dark/.theme-light，
+    //    变量按目标主题就地解析；若写死 live（旧主题）计算值，「新主题位图」会带着旧底色，
+    //    收尾摘层瞬间所有透出页面底色的元素（透明背景组件）闪回旧色一帧
     bodyClone.className = `theme-clone ${dark ? 'dark' : 'theme-light'}`
-    const cs = getComputedStyle(document.body)
     let bgCss = `margin:0;width:${viewW + docLeft}px;min-height:${viewH + docTop}px;`
-    bgCss += `background-color:${cs.backgroundColor};`
-    if (cs.backgroundImage !== 'none') {
-      bgCss += `background-image:${cs.backgroundImage};`
-      bgCss += `background-position:${cs.backgroundPosition};`
-      bgCss += `background-size:${cs.backgroundSize};`
-      bgCss += `background-repeat:${cs.backgroundRepeat};`
-    }
+    bgCss += `background-color:var(--bg-base);`
     if (docTop || docLeft) bgCss += `transform:translate(${-docLeft}px,${-docTop}px);`
     bodyClone.style.cssText = bgCss
-    // 6. XML 序列化（body 标签换成 div：div 默认无 margin，body 规则不匹配也无妨）
-    const xml = new XMLSerializer().serializeToString(bodyClone).replace('<body', '<div').replace('</body>', '</div>')
+    // 5.5 位图目标尺寸（面积 cap）：SVG 直接以该分辨率栅格化（viewBox 缩放整页），
+    //     解码量从「整窗原始分辨率」降为 ≤SHOT_CAP，ArkWeb 上 decode 更快更稳、少超时
+    const scale = Math.min(1, Math.sqrt(SHOT_CAP / (viewW * viewH)))
+    const rw = Math.max(1, Math.round(viewW * scale))
+    const rh = Math.max(1, Math.round(viewH * scale))
+    // 6. XML 序列化（body 标签换成 div：div 默认无 margin，body 规则不匹配也无妨）。
+    //    关键：foreignObject 内容必须声明 XHTML 命名空间，否则浏览器把 HTML 当 SVG
+    //    未知元素渲染，布局尺寸崩坏（整窗缩成一小块挤在角落）。
+    const xml = new XMLSerializer()
+      .serializeToString(bodyClone)
+      .replace('<body', '<div xmlns="http://www.w3.org/1999/xhtml"')
+      .replace('</body>', '</div>')
+    // 6.5 svg width/height = 输出像素（栅格化尺寸），viewBox 保持整窗坐标、foreignObject 仍按
+    //     整窗布局——内容正确且整体缩放，不会重蹈「缩角落」覆辙（那是 xmlns 缺失导致的布局崩坏）
     const svg =
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${viewW}" height="${viewH}" viewBox="0 0 ${viewW} ${viewH}">` +
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${rw}" height="${rh}" viewBox="0 0 ${viewW} ${viewH}">` +
       `<foreignObject width="${viewW}" height="${viewH}">${xml}</foreignObject></svg>`
     // 7. 解码
     const img = new Image()
@@ -137,16 +147,13 @@ async function doShot(dark: boolean, viewW: number, viewH: number): Promise<HTML
       img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
     })
     if (!loaded) return null
-    // 8. 画入位图 canvas（面积 cap：分辨率降低换取纹理内存与绘制耗时）
-    const scale = Math.min(1, Math.sqrt(SHOT_CAP / (viewW * viewH)))
-    const bw = Math.max(1, Math.round(viewW * scale))
-    const bh = Math.max(1, Math.round(viewH * scale))
+    // 8. 画入位图 canvas（SVG 已按 rw×rh 栅格化，1:1 拷贝，不再二次缩放）
     const canvas = document.createElement('canvas')
-    canvas.width = bw
-    canvas.height = bh
+    canvas.width = rw
+    canvas.height = rh
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
-    ctx.drawImage(img, 0, 0, viewW, viewH, 0, 0, bw, bh)
+    ctx.drawImage(img, 0, 0, rw, rh, 0, 0, rw, rh)
     // 9. taint 检查：外部资源会让 SVG 画布 tainted，纹理上传会抛错，提前判死
     ctx.getImageData(0, 0, 1, 1)
     return canvas
@@ -163,15 +170,18 @@ export async function shotTheme(dark: boolean, viewW: number, viewH: number): Pr
   const key = `${dark}|${viewW}|${viewH}`
   if (cache.has(key)) return cache.get(key)!
   const p = doShot(dark, viewW, viewH).then((c) => {
-    if (!cache.has(key)) cache.set(key, c)
+    // 成功结果始终写缓存——超时只是「本次」降级走 DOM 圆盘，不能把 null 写死挡住
+    // 晚到的成功位图（否则慢设备上首次超时后整个会话都拿不到水波位图）；
+    // 仅确实失败（doShot 返回 null）才缓存 null，避免每次切换都重试白费
+    if (c) cache.set(key, c)
+    else cache.set(key, null)
     return c
   })
   const raced = await Promise.race([
     p,
     new Promise<null>((res) =>
       setTimeout(() => {
-        // 超时：缓存失败结果，避免每次都重试白费
-        if (!cache.has(key)) cache.set(key, null)
+        // 超时：只让本次调用降级，不写缓存（doShot 仍在后台跑，成功后由上面的 then 写缓存）
         res(null)
       }, SHOT_TIMEOUT),
     ),

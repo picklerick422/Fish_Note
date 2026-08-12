@@ -7,8 +7,8 @@ import {
 } from '@/lib/enhancedRipple'
 
 // ── 配置 ────────────────────────────────────────────
-/** 圆孔揭示总时长 ms（圆盘 mask 与涟漪环共用） */
-const REVEAL_DURATION = 1000
+/** 圆孔揭示总时长 ms（圆盘 mask 与涟漪环共用）—— 放缓接近增强档（2000ms），观感更丝滑 */
+const REVEAL_DURATION = 1800
 const RING_COUNT = 5 // 涟漪环层数
 const RING_GAP = 22 // 环间距 px
 const RIPPLE_COLOR = 'var(--brand-300)' // 涟漪环颜色（brand-300 比 400 更亮，深浅主题都显眼）

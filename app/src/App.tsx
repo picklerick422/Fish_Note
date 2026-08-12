@@ -1,10 +1,11 @@
 import { Suspense, lazy, useCallback, useEffect } from 'react'
-import { HashRouter, Navigate, Route, Routes } from 'react-router'
+import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router'
 import { MotionConfig } from 'framer-motion'
 import { Toaster } from 'sonner'
 import Layout from '@/components/Layout'
 import RouteFallback from '@/components/shared/RouteFallback'
 import ThemeRipple, { isRippling } from '@/components/ThemeRipple'
+import { clearShotCache } from '@/lib/themeShot'
 import { notify } from '@/lib/toast'
 
 const Home = lazy(() => import('@/pages/Home'))
@@ -20,6 +21,15 @@ import { useNotesStore } from '@/store/useNotesStore'
 import { loadLocalPrefs, onLocalPrefsChange } from '@/pages/settings/localPrefs'
 
 type FishNoteShell = { setDarkMode?: (dark: boolean) => void }
+
+/** 路由变化 → 主题位图缓存失效：截图含整页内容，跨页切换复用旧页截图会在水波里露馅 */
+function ShotCacheGuard() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    clearShotCache()
+  }, [pathname])
+  return null
+}
 
 /** 存储配额告警节流：多个 store 几乎同时写满时，5 秒内只提示一次 */
 let lastQuotaToast = 0
@@ -50,13 +60,22 @@ export default function App() {
   useEffect(() => {
     if (isRippling) return
     const root = document.documentElement
-    root.classList.add('theme-anim')
-    root.classList.toggle('dark', theme === 'dark')
-    const timer = setTimeout(() => root.classList.remove('theme-anim'), 320)
+    const wantDark = theme === 'dark'
+    // 涟漪/水波收尾（handleImmediateSwitch）已在 DOM 上瞬时切好 .dark：此时不能再补挂
+    // theme-anim——已完成的切换不需要过渡，补挂会在收尾后开出 320ms 强制过渡窗口，
+    // 窗口期内任何主题派生的颜色变化都会被拖成 200ms 过渡（部分组件颜色闪动）
+    const alreadyApplied = root.classList.contains('dark') === wantDark
+    if (!alreadyApplied) {
+      root.classList.add('theme-anim')
+      root.classList.toggle('dark', wantDark)
+    }
+    const timer = alreadyApplied
+      ? 0
+      : setTimeout(() => root.classList.remove('theme-anim'), 320)
     // 同步系统状态栏/导航栏图标颜色到 ArkWeb 壳
     const shell = (window as unknown as { fishNoteShell?: FishNoteShell }).fishNoteShell
     if (shell?.setDarkMode) {
-      shell.setDarkMode(theme === 'dark')
+      shell.setDarkMode(wantDark)
     }
     return () => clearTimeout(timer)
   }, [theme])
@@ -114,6 +133,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
+        <ShotCacheGuard />
         <ThemeRipple onImmediateSwitch={handleImmediateSwitch} />
         {/* Toast 走设计令牌：浅色主题下不再固定黑底白字（原写死 rgba(16,20,24,.92)） */}
         <Toaster

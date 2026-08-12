@@ -2,22 +2,23 @@
  * 增强档深浅色切换动画 —— 真实液体水波（与标准档圆盘叠放完全独立的实现）。
  *
  * 结构（自下而上）：
- * 1. live 页（旧主题，真实 DOM）；
- * 2. 目标主题 DOM clone 层 + 圆孔 mask：孔缘 = 波前，孔内显示目标主题
- *    （波扫过的组件才变色，逐区渐进不突变）；
- * 3. 水面 canvas（z 最高）：高度场波动方程模拟（rippleWater），全屏折射新旧两
- *    主题位图——波峰经过处所有组件内容被真扭曲，叠加光影/高光。
+ * 1. live 页（旧主题，真实 DOM，动画期间不变）；
+ * 2. 目标主题 DOM clone 圆盘 + 圆孔 mask：仅作位图就绪前的占位揭示（线性扩散，
+ *    与水面波前同速；涟漪加入共享水面后由 onFrame 摘除）；
+ * 3. 共享水面 canvas（z 最高，唯一一个）：分析式波包引擎（rippleWater），所有涟漪
+ *    在同一个 shader 里累加波包梯度（CanvasUI 同款）——多涟漪波纹叠加可见 = 并行。
+ *    揭示 = 各涟漪揭示圆取并集（任一涟漪扫过即揭示，旧主题权重取 min），波包扫过处主题从旧变新。
  *
- * 并发：快速连点允许多个水面并存（CAP=5，同色切换也播水波），全部播完才切
- * 最后一次点击的目标主题（clone 层盖着 live 页，无感）；位图/WebGL 失败降级
- * 为纯 DOM 圆孔揭示；reduced-motion 直切。
+ * 并发：快速连点把涟漪逐个加入共享水面（CAP=MAX_RIPPLES=8），全部播完才切最后一次
+ * 点击的目标主题（共享位图的 themeNew）；位图/WebGL 失败降级为纯 DOM 圆盘揭示；
+ * reduced-motion 直切。
  */
-import { createRippleWater, RIPPLE_DURATION } from './rippleWater'
+import { createRippleWater, RIPPLE_DURATION, RIPPLE_PARAMS } from './rippleWater'
 import type { RippleWaterHandle } from './rippleWater'
 import { shotTheme } from './themeShot'
 
-/** 并发上限：快速连点允许多个水面并存（新的盖旧的），超过丢最旧 */
-const CAP = 5
+/** 并发上限 = 水面涟漪槽数（同时存在的水波数） */
+const CAP = RIPPLE_PARAMS.MAX_RIPPLES
 const FREEZE_LAYER_Z = 2147483646 // clone 揭示层（孔内新主题）
 const WATER_Z = 2147483647 // 水面 canvas（最高层，覆盖所有组件，pointer-events 穿透）
 /** clone 层内被剔除的动画层（防止把先前动画克隆进新层形成嵌套） */
@@ -25,15 +26,8 @@ const STRIP_SEL = '[data-theme-ring],[data-theme-disc],[data-theme-freeze],[data
 /** clone/位图失败直切时用的短过渡 */
 const FALLBACK_TRANSITION = 200
 
-/** 计算从 (x,y) 覆盖全视口所需最大半径 */
-function maxDist(x: number, y: number): number {
-  return Math.max(
-    Math.hypot(x, y),
-    Math.hypot(window.innerWidth - x, y),
-    Math.hypot(x, window.innerHeight - y),
-    Math.hypot(window.innerWidth - x, window.innerHeight - y),
-  )
-}
+/** 统一全屏最大半径（视口对角线）：所有涟漪的揭示/波纹都扩散到它，保证 2s 内覆盖全屏 */
+const globalMaxR = (): number => Math.hypot(window.innerWidth, window.innerHeight)
 
 /** 圆孔 mask（不透明圆内、透明圆外）：孔内显示目标主题 clone，孔外透出下层 live 页 */
 function applyDiscMask(layer: HTMLElement, x: number, y: number, r: number): void {
@@ -149,19 +143,24 @@ function fallbackSwitch(cb: (t: 'light' | 'dark') => void, target: 'light' | 'da
 }
 
 // ── 涟漪实例 ────────────────────────────────────────
-/** 单个动画实例的运行时状态：并发共存、互不取消，各自清理 */
+/** 单个涟漪的运行时状态：独立占位圆盘 + 加入共享水面后由 wave 渲染 */
 interface WaveInstance {
+  /** 点击点（视口 CSS 坐标） */
+  x: number
+  y: number
+  /** 创建时的主题：live 初始主题 / 点击目标主题 */
+  curDark: boolean
+  tgtDark: boolean
+  /** 点击时间戳（占位动画与涟漪 age 的公共起点） */
+  s0: number
   /** 目标主题圆盘层（clone）；同色路径为 null */
   disc: HTMLElement | null
-  /** 水面 canvas */
-  water: HTMLCanvasElement | null
-  /** 水波引擎 */
-  wave: RippleWaterHandle | null
-  s0: number
-  maxR: number
+  /** 占位 domLoop 的 raf */
   animRaf: number
-  /** 位图就绪后由 WebGL 水波接管圆孔驱动 */
-  webgl: boolean
+  /** 在共享水面中的涟漪槽位（joined 后有效） */
+  slot: number
+  /** 已加入共享水面（由 wave 渲染揭示，替代 DOM 圆盘） */
+  joined: boolean
   complete: boolean
   tornDown: boolean
 }
@@ -175,47 +174,113 @@ const activeList: WaveInstance[] = []
 /** 最后一次点击的目标主题：全部动画结束后 live 页切到这里 */
 let lastTarget: 'light' | 'dark' | null = null
 
-/** 全部实例播完：切最后一次目标主题，清掉所有 clone/水面，复位状态 */
-function maybeFinishAll(): void {
-  if (activeList.length === 0) {
-    rippleCb?.(false)
-    return
-  }
-  if (activeList.every((it) => it.complete || it.tornDown)) {
-    const t = lastTarget
-    lastTarget = null
-    for (const it of activeList) {
-      it.disc?.remove()
-      it.disc = null
-      it.water?.remove()
-      it.water = null
-      it.tornDown = true
+// ── 共享水面（模块级单例）：所有涟漪共用一个全屏 canvas 叠加渲染 = 并行 ──
+let sharedCanvas: HTMLCanvasElement | null = null
+let sharedWave: RippleWaterHandle | null = null
+/** 共享水面当前 themeNew 对应的主题（涟漪目标变化时 setThemes 更新） */
+let sharedTargetDark: boolean | null = null
+
+/** 涟漪加入共享水面：无 wave 则创建；目标主题变化则更新位图；返回是否成功加入 */
+function joinWave(inst: WaveInstance, newShot: HTMLCanvasElement, oldShot: HTMLCanvasElement): boolean {
+  const root = rootEl
+  if (!root) return false
+  if (!sharedWave) {
+    sharedCanvas = makeWaterCanvas()
+    root.appendChild(sharedCanvas)
+    sharedWave = createRippleWater({
+      canvas: sharedCanvas,
+      themeNew: newShot,
+      themeOld: oldShot,
+      viewW: window.innerWidth,
+      viewH: window.innerHeight,
+      maxR: globalMaxR(),
+      onFrame: onWaveFrame,
+    })
+    sharedTargetDark = inst.tgtDark
+    if (!sharedWave) {
+      // WebGL 不可用：摘画布，调用方走纯 DOM 占位降级
+      sharedCanvas.remove()
+      sharedCanvas = null
+      sharedTargetDark = null
+      return false
     }
-    activeList.length = 0
-    if (t) immediateCb?.(t)
+  } else if (inst.tgtDark !== sharedTargetDark) {
+    // 连点反向：目标主题变化，更新共享位图（涟漪加入后按新目标揭示）
+    sharedWave.setThemes(newShot, oldShot)
+    sharedTargetDark = inst.tgtDark
+  }
+  // 涟漪的初始 age = 已过时间（位图异步就绪的接续点，与 DOM 占位同半径）
+  const ageSec = Math.min((performance.now() - inst.s0) / RIPPLE_DURATION, 1) * (RIPPLE_DURATION / 1000)
+  inst.slot = sharedWave.addRipple(inst.x, inst.y, ageSec, () => instDone(inst))
+  inst.joined = inst.slot >= 0
+  return inst.joined
+}
+
+/** 共享水面每帧渲染后：摘除已加入涟漪的 DOM 占位圆盘（wave 已接管其揭示） */
+function onWaveFrame(): void {
+  for (const it of activeList) {
+    if (it.joined && it.disc) {
+      it.disc.remove()
+      it.disc = null
+    }
+  }
+}
+
+/**
+ * 收尾：切 live 页为最终主题（原子收尾——此时仍被水面盖住，摘层瞬间露出的即最终
+ * 主题画面，无中间帧、无闪回），摘全部占位圆盘，清共享水面。
+ */
+function finalizeWater(): void {
+  const t = lastTarget
+  lastTarget = null
+  if (t) immediateCb?.(t)
+  for (const it of activeList) {
+    it.disc?.remove()
+    it.disc = null
+    it.tornDown = true
+  }
+  activeList.length = 0
+  if (sharedWave) {
+    sharedWave.finish()
+    sharedWave = null
+  }
+  if (sharedCanvas) {
+    sharedCanvas.remove()
+    sharedCanvas = null
+  }
+  sharedTargetDark = null
+}
+
+/** 全部涟漪播完：切最终主题、清掉水面与占位圆盘、复位状态 */
+function maybeFinishAll(): void {
+  // 涟漪逐个播完移除，最后一个是空列表——同样需要收尾（切主题 + 清水面）
+  if (activeList.length === 0 || activeList.every((it) => it.complete || it.tornDown)) {
+    finalizeWater()
     rippleCb?.(false)
   }
 }
 
-/** 单个实例播完：停引擎、摘水面；clone 保留到全部结束（防止先结束者区域闪回旧主题） */
-function instanceDone(inst: WaveInstance): void {
+/** 单个涟漪播完（wave 涟漪完成 或 占位动画播完） */
+function instDone(inst: WaveInstance): void {
   if (inst.tornDown || inst.complete) return
   inst.complete = true
-  inst.wave?.finish()
-  inst.wave = null
-  inst.water?.remove()
-  inst.water = null
+  // 先摘掉本涟漪的占位圆盘，再移出列表：finalizeWater 只清「列表中剩余实例」的层，
+  // 若此处不清理，DOM 降级路径（截图失败 / WebGL 不可用 / 槽满）会残留一张全屏目标主题层
+  inst.disc?.remove()
+  inst.disc = null
+  const i = activeList.indexOf(inst)
+  if (i >= 0) activeList.splice(i, 1)
   maybeFinishAll()
 }
 
-/** 销毁单个实例（并发超限丢弃 / 卸载）。销毁后若剩余都播完 → 整体收尾 */
+/** 销毁单个涟漪（并发超限丢弃 / 卸载）。销毁后若剩余都播完 → 整体收尾 */
 function teardownInstance(inst: WaveInstance): void {
   if (inst.tornDown) return
   inst.tornDown = true
   cancelAnimationFrame(inst.animRaf)
-  inst.wave?.finish()
   inst.disc?.remove()
-  inst.water?.remove()
+  inst.disc = null
+  if (inst.joined && sharedWave) sharedWave.removeRipple(inst.slot)
   const i = activeList.indexOf(inst)
   if (i >= 0) activeList.splice(i, 1)
   maybeFinishAll()
@@ -232,11 +297,28 @@ export function mountEnhancedRipple(
   rootEl = root
   immediateCb = immediate
   rippleCb = onRippling
+  // 预热主题位图缓存：挂载空闲后把「当前主题 + 反主题」各截一张。首次切换若位图未就绪
+  // 只能走 DOM 圆盘降级（无水波）；预热后首次切换也秒接水面水波。路由变化由
+  // App 的 ShotCacheGuard 清缓存，避免跨页复用旧页截图。
+  window.setTimeout(() => {
+    const dark = document.documentElement.classList.contains('dark')
+    shotTheme(!dark, window.innerWidth, window.innerHeight)
+    shotTheme(dark, window.innerWidth, window.innerHeight)
+  }, 800)
 }
 
-/** 卸载：销毁所有活跃实例（ThemeRipple 组件卸载时调用） */
+/** 卸载：销毁所有活跃涟漪与共享水面（ThemeRipple 组件卸载时调用） */
 export function unmountEnhancedRipple(): void {
   for (const it of [...activeList]) teardownInstance(it)
+  if (sharedWave) {
+    sharedWave.finish()
+    sharedWave = null
+  }
+  if (sharedCanvas) {
+    sharedCanvas.remove()
+    sharedCanvas = null
+  }
+  sharedTargetDark = null
   rootEl = null
   immediateCb = null
   rippleCb = null
@@ -261,119 +343,82 @@ export function triggerEnhancedRipple(x: number, y: number, target: 'light' | 'd
   rippleCb?.(true)
   lastTarget = target
 
-  // 并发上限 CAP：超限丢最旧（最旧已被新动画盖住大半，丢失影响最小）
+  // 并发上限 CAP（= 水面涟漪槽数）：超限丢最旧
   while (activeList.length >= CAP) teardownInstance(activeList[0])
 
-  const maxR = maxDist(x, y) + 80
-  const s0 = performance.now()
   const inst: WaveInstance = {
+    x,
+    y,
+    curDark,
+    tgtDark,
+    s0: performance.now(),
     disc: null,
-    water: null,
-    wave: null,
-    s0,
-    maxR,
     animRaf: 0,
-    webgl: false,
+    slot: -1,
+    joined: false,
     complete: false,
     tornDown: false,
   }
-  const onDone = () => instanceDone(inst)
+  activeList.push(inst)
 
   if (same) {
-    // 同色切换：无主题变化、无圆孔，只播水面涟漪（单张当前主题位图）
-    activeList.push(inst)
+    // 同色切换：无主题变化、无圆盘，只播水面涟漪（单张当前主题位图）
     ;(async () => {
       const shot = await shotTheme(curDark, window.innerWidth, window.innerHeight)
       if (inst.tornDown || inst.complete) return
       if (!shot) {
-        onDone() // 位图失败：同色无动画可播，直接收尾
+        instDone(inst) // 位图失败：同色无动画可播，直接收尾
         return
       }
-      const waterCanvas = makeWaterCanvas()
-      root.appendChild(waterCanvas)
-      inst.water = waterCanvas
-      const wave = createRippleWater({
-        canvas: waterCanvas,
-        themeNew: shot,
-        themeOld: shot,
-        cx: x,
-        cy: y,
-        viewW: window.innerWidth,
-        viewH: window.innerHeight,
-        maxR,
-        onDone,
-      })
-      if (!wave) {
-        waterCanvas.remove()
-        inst.water = null
-        onDone()
-        return
+      if (!joinWave(inst, shot, shot)) {
+        // 水面不可用（WebGL 失败/槽满）：同色无占位圆盘可播，直接收尾。
+        // 若忽略返回值，实例会滞留在 activeList 永远不播完，阻塞整体收尾 → 水面残留
+        instDone(inst)
       }
-      inst.wave = wave
-    })().catch(() => onDone())
+    })().catch(() => instDone(inst))
     return
   }
 
-  // 不同色：构建目标主题 clone 层（孔内新主题），失败直切
+  // 不同色：构建目标主题 clone 圆盘（孔内新主题），失败直切
   const disc = buildThemeLayer(tgtDark, root)
   if (!disc) {
     fallbackSwitch(cb, target)
     lastTarget = null
-    rippleCb?.(false)
+    // 走统一收尾判定（不再提前置 rippleCb(false)）：若有其他涟漪仍在播，保持 isRippling
+    inst.tornDown = true
+    const i = activeList.indexOf(inst)
+    if (i >= 0) activeList.splice(i, 1)
+    maybeFinishAll()
     return
   }
   applyDiscMask(disc, x, y, 0)
   inst.disc = disc
-  activeList.push(inst)
 
-  // DOM 圆孔动画：位图就绪前 / WebGL 失败时驱动孔缘扩散（慢曲线 t^0.7）
+  // DOM 圆盘占位动画：位图就绪前 / 共享水面不可用时驱动孔缘扩散。
+  // 线性曲线（globalMaxR * p）与水面波前同速，涟漪加入共享水面时无半径跳变。
   const domLoop = (now: number) => {
-    if (inst.tornDown || inst.webgl) return
-    const p = Math.min((now - s0) / RIPPLE_DURATION, 1)
-    applyDiscMask(disc, x, y, maxR * Math.pow(p, 0.7))
+    if (inst.tornDown || inst.complete) return
+    const p = Math.min((now - inst.s0) / RIPPLE_DURATION, 1)
+    applyDiscMask(disc, x, y, globalMaxR() * p)
     if (p < 1) inst.animRaf = requestAnimationFrame(domLoop)
-    else onDone()
+    else instDone(inst) // 占位播完（位图始终未就绪的降级路径）
   }
   inst.animRaf = requestAnimationFrame(domLoop)
 
-  // 后台截图（缓存命中秒回）→ 就绪后水面接管，从当前进度接续
+  // 后台截图（缓存命中秒回）→ 就绪后涟漪加入共享水面，从当前进度接续
   ;(async () => {
     const [oldShot, newShot] = await Promise.all([
       shotTheme(curDark, window.innerWidth, window.innerHeight),
       shotTheme(tgtDark, window.innerWidth, window.innerHeight),
     ])
-    if (inst.tornDown || inst.webgl || inst.complete) return
-    if (!oldShot || !newShot) return // 截图失败：保持纯 DOM 圆孔动画
+    if (inst.tornDown || inst.complete) return
+    if (!oldShot || !newShot) return // 截图失败：保持纯 DOM 圆盘动画到播完
     cancelAnimationFrame(inst.animRaf)
-    inst.webgl = true
-    const waterCanvas = makeWaterCanvas()
-    root.appendChild(waterCanvas)
-    inst.water = waterCanvas
-    const p0 = Math.min((performance.now() - s0) / RIPPLE_DURATION, 1)
-    const wave = createRippleWater({
-      canvas: waterCanvas,
-      themeNew: newShot,
-      themeOld: oldShot,
-      cx: x,
-      cy: y,
-      viewW: window.innerWidth,
-      viewH: window.innerHeight,
-      maxR,
-      p0,
-      // 水面主锋与圆孔 mask 同步（同曲线）
-      onFrame: (_p, r) => applyDiscMask(disc, x, y, r),
-      onDone,
-    })
-    if (!wave) {
-      // WebGL 不可用：摘画布，恢复 DOM 圆孔动画
-      waterCanvas.remove()
-      inst.water = null
-      inst.webgl = false
+    if (!joinWave(inst, newShot, oldShot)) {
+      // 共享水面不可用（WebGL 失败）：恢复 DOM 占位动画
       inst.animRaf = requestAnimationFrame(domLoop)
-      return
     }
-    inst.wave = wave
   })().catch(() => {
-    /* 截图异常：保持 DOM 圆孔动画 */
+    /* 截图异常：保持 DOM 圆盘动画 */
   })
 }

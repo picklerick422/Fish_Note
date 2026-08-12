@@ -1,170 +1,177 @@
 /**
- * 真实液体水波引擎 —— 高度场波动方程实时模拟（参考 reference/index.html 水面涟漪）。
+ * 真实液体水波引擎 —— 分析式波包渲染（参考 CanvasUI Ripple：github.com/DavidHDev/canvas-ui）。
  *
- * 兼容性最大化（ArkWeb）：WebGL1 + RGBA8 纹理，高度以 16 位定点编码进 r/g 通道，
- * 不依赖任何浮点纹理扩展。模拟层用 ping-pong FBO 迭代离散波动方程（多波天然叠加）；
- * 渲染层用高度梯度做全屏折射——采样新旧两主题页面位图（孔内新 / 孔外旧，混合带
- * 平滑过渡），波峰经过处所有组件内容被真扭曲，并叠加光影/高光。
+ * 不维护高度场：对每个活跃涟漪在片元着色器里累加「高斯包络限定的正弦波列」解析梯度，
+ * 波前匀速外扩，多涟漪天然叠加（CanvasUI 同款）——这是并行的底层基础：所有涟漪共用一个
+ * 全屏水面 canvas，同一个 shader 里 grad = Σ 各涟漪波包，同一时刻多个涟漪波纹叠加可见。
  *
- * 水面 canvas 全屏不透明（调用方挂在最高 z 层），动画结束淡出后由调用方摘除。
- * 圆孔半径与调用方 DOM 圆孔 mask 同步（同曲线 t^0.7，onFrame 回调）。
+ * 渲染层用波包梯度做全屏折射——采样新旧两主题页面位图，波峰经过处所有组件内容被真扭曲，
+ * 叠加 RGB 通道错位色散、波峰 glint 亮斑、波谷 shade 暗影。
+ *
+ * 主题揭示：mixT 用「未折射」的像素距离计算，取所有涟漪揭示圆的最大值（任一涟漪扫过即
+ * 揭示为新主题），随各波前匀速外扩、单调不回退；折射偏移只作用于内容采样。最终主题 =
+ * 调用方最后一次点击的目标（共享位图的 themeNew）。
+ *
+ * 涟漪生命周期：addRipple 加入、内部每帧推进 age，age 超过（总时长 + 余波）视为播完——
+ * 从渲染中移除（amp=0）并回调调用方。涟漪全部播完时渲染循环自动停止，等待调用方收尾。
+ *
+ * 水面 canvas 全屏不透明（调用方挂在最高 z 层）。位图就绪前调用方用 DOM 圆盘占位，涟漪
+ * 加入后由本引擎渲染揭示，调用方在 onFrame 里摘除占位。
  */
 
-/** 动画总时长 ms（含扩散与余波，结束时 JS 侧淡出 150ms） */
-export const RIPPLE_DURATION = 2000
-/** 模拟场分辨率上限（参考文件 SIM_MAX） */
-const SIM_MAX = 640
-/** 每帧模拟步数：波动方程波速 √2 格/步 → 全屏（≤640 格）约 1.9s 覆盖，与总时长匹配 */
-const STEPS = 4
-/** 阻尼：波的衰减速度。单次动画场景下调高（0.999），让主波跨全屏仍明显、尾波快速变淡 */
-const DAMPING = 0.999
-/** 折射量（UV 空间）：峰值位移 ≈ 0.007 × 视口宽度，组件内容被真扭曲又不过度 */
-const REFRACT = 0.007
-/** 主题混合带（像素）：孔缘处新旧位图平滑过渡，接缝不可见 */
-const MIX_BAND = 26
+/**
+ * 全部可调参数集中一处，便于真机（ArkWeb）现场调参。
+ * 参考 CanvasUI DEFAULTS 映射到「全屏 2s」场景：波速约为 CanvasUI 的 5 倍，故波距拉大、
+ * 折射量下调防高速糊/串色。
+ */
+export const RIPPLE_PARAMS = {
+  /** 动画总时长 ms（主题揭示 + 波包主段） */
+  RIPPLE_DURATION: 2000,
+  /** 波前出屏后的余波收尾 ms：避免边缘波纹在收尾瞬间「pop」 */
+  SETTLE_MS: 200,
+  /** 波高增益（对应 CanvasUI amplitude 0.5，全屏揭示需更强存在感；0.7 实测偏弱，提到 1.0） */
+  AMPLITUDE: 1.0,
+  /** 波距（CSS px，对应 wavelength 80 → 波速×5 拉大到可辨） */
+  WAVELENGTH: 160,
+  /** 包络内环数（对应 rings 2） */
+  RINGS: 2,
+  /** 指数衰减（对应 decay 1 → 略低，2s 跨全屏保证远端仍有波） */
+  DECAY: 0.7,
+  /** 折射量（CSS px，对应 refraction 100 → 下调防高速糊） */
+  REFRACT: 50,
+  /** RGB 错位色散 0..1（对应 dispersion 0.5） */
+  DISPERSION: 0.5,
+  /** 波峰亮斑 / 波谷暗影强度（对应 shine 0.5；提到 0.7 让波峰高光更可辨） */
+  SHINE: 0.7,
+  /** 主题揭示过渡带（CSS px，高速扫过时加宽隐藏接缝） */
+  MIX_BAND: 32,
+  /** 并发涟漪上限（对应 CAP：同时存在的水波数） */
+  MAX_RIPPLES: 8,
+} as const
 
-/** 16 位定点高度编解码（存入 RGBA8 的两个通道） */
-const CODEC = `
-vec2 encodeH(float h){
-  float v = clamp(h * 0.5 + 0.5, 0.0, 1.0) * 65535.0;
-  float hi = floor(v / 256.0);
-  float lo = floor(v - hi * 256.0);
-  return vec2(hi, lo) / 255.0;
-}
-float decodeH(vec2 rg){
-  float v = (rg.x * 255.0 * 256.0 + rg.y * 255.0) / 65535.0;
-  return v * 2.0 - 1.0;
-}
-`
+/** 动画总时长 ms（主题揭示 + 波包主段） */
+export const RIPPLE_DURATION = RIPPLE_PARAMS.RIPPLE_DURATION
 
 const VS = `
 attribute vec2 aPos;
 varying vec2 vUv;
 void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`
 
-/** 波动方程模拟：rg = 当前高度, ba = 上一帧高度 */
-const FS_SIM = `
-precision highp float;
-uniform sampler2D uState;
-uniform vec2  uTexel;
-uniform float uDamping;
-varying vec2 vUv;
-${CODEC}
-float H(vec2 uv){ return decodeH(texture2D(uState, uv).rg); }
-void main(){
-  vec4 s = texture2D(uState, vUv);
-  float c = decodeH(s.rg);
-  float p = decodeH(s.ba);
-  float l = H(vUv - vec2(uTexel.x, 0.0));
-  float r = H(vUv + vec2(uTexel.x, 0.0));
-  float d = H(vUv - vec2(0.0, uTexel.y));
-  float u = H(vUv + vec2(0.0, uTexel.y));
-  // next = 邻域均值*2 - prev（离散波动方程）
-  float next = (l + r + u + d) * 0.5 - p;
-  next *= uDamping;
-  // 边缘吸收，避免反射假波
-  vec2 edge = smoothstep(vec2(0.0), uTexel * 10.0, vUv)
-            * smoothstep(vec2(0.0), uTexel * 10.0, vec2(1.0) - vUv);
-  next *= edge.x * edge.y;
-  gl_FragColor = vec4(encodeH(next), encodeH(c));
-}`
-
-/** 注入水滴：在点击处叠加高斯脉冲 */
-const FS_DROP = `
-precision highp float;
-uniform sampler2D uState;
-uniform vec2  uCenter;
-uniform float uRadius;
-uniform float uStrength;
-uniform float uAspect;
-varying vec2 vUv;
-${CODEC}
-void main(){
-  vec4 s = texture2D(uState, vUv);
-  float h = decodeH(s.rg);
-  vec2 d = vUv - uCenter; d.x *= uAspect;
-  h += uStrength * exp(-dot(d, d) / (uRadius * uRadius));
-  gl_FragColor = vec4(encodeH(h), s.ba);
-}`
-
-/** 渲染：全屏折射（新旧主题位图 mix）+ 光影 + 高光。水面覆盖一切（alpha=1） */
+/**
+ * 分析式波包渲染（GLSL ES 1.00，单 pass，多涟漪）。
+ * 坐标：位图以 UNPACK_FLIP_Y 上传，vUv 直接是 y-up 的屏幕 UV（frag = vUv * uResolution
+ * 为 y-up 像素坐标），涟漪 x,y 同为 y-up 像素——无需手动翻转。
+ * 涟漪槽 amp<=0 视为空（continue 跳过），循环边界为常量（可静态展开，规避 ES 1.00
+ * 「循环不可展开」校验风险），无需 uCount。
+ */
 const FS_RENDER = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
-uniform sampler2D uState;
-uniform sampler2D uBgNew;
-uniform sampler2D uBgOld;
-uniform vec2  uTexel;
-uniform vec2  uSize;
-uniform vec2  uCenterPx;
-uniform float uFront;
-uniform float uMixBand;
-uniform float uRefract;
+#else
+precision mediump float;
+#endif
 varying vec2 vUv;
-${CODEC}
-float H(vec2 uv){ return decodeH(texture2D(uState, uv).rg); }
+
+uniform sampler2D uBgNew;   // 孔内新主题位图（= 最终目标主题）
+uniform sampler2D uBgOld;   // 孔外旧主题位图（= live 初始主题）
+uniform vec2  uResolution;  // 画布位图像素
+uniform float uMixBand;     // 揭示过渡带（位图像素）
+uniform float uSpeed;       // 波前速度（位图像素/秒）
+uniform float uWavelength;  // 波距（位图像素）
+uniform float uWidth;       // 高斯包络宽（位图像素）
+uniform float uDecay;       // 指数衰减
+uniform float uRefraction;  // 折射量（位图像素）
+uniform float uDispersion;  // RGB 错位色散 0..1
+uniform float uShine;       // 波峰亮 / 波谷暗
+uniform vec4  uRipples[8];  // 涟漪槽：x,y（位图像素）、age（秒）、amp（<=0 为空）
+uniform float uAllRevealed; // 任一涟漪播完即全场揭示（其波前已覆盖全屏）：1=锁定新主题，防并行时先播完的涟漪区域闪回旧主题
+
+// 合成画面：在采样点 p 处按揭示进度混合新旧主题
+vec3 comp(vec2 p, float mixT){
+  vec2 c = clamp(p, vec2(0.0005), vec2(0.9995));
+  return mix(texture2D(uBgNew, c).rgb, texture2D(uBgOld, c).rgb, mixT);
+}
+
 void main(){
-  float hC = H(vUv);
-  float hL = H(vUv - vec2(uTexel.x, 0.0));
-  float hR = H(vUv + vec2(uTexel.x, 0.0));
-  float hD = H(vUv - vec2(0.0, uTexel.y));
-  float hU = H(vUv + vec2(0.0, uTexel.y));
-  vec2 grad = vec2(hR - hL, hU - hD);
+  vec2 frag = vUv * uResolution;
 
-  // 主题混合：孔内新 / 孔外旧（与 DOM 圆孔 mask 同曲线同步）
-  float d = length(vUv * uSize - uCenterPx);
-  float mixT = smoothstep(uFront - uMixBand, uFront + uMixBand, d);
+  // ── 分析式波包：累加所有活跃涟漪的包络×正弦波列解析梯度 ──
+  vec2 grad = vec2(0.0);
+  // mixT = 旧主题权重（1=未揭示显示旧主题，0=已揭示显示新主题）。
+  // 多涟漪必须取 min（= 揭示圆并集）：任一波前扫过即揭示为新主题；
+  // 各 smoothstep 随本涟漪波前单调递减，min 同样单调不回退。
+  // 初值叠加 uAllRevealed：一旦有涟漪播完（波前已扫过全屏），全场锁定为已揭示——
+  // 否则已播完涟漪的槽位被移除后，并行场景下其揭示区域会在其他涟漪存活期闪回旧主题。
+  float mixT = 1.0 - uAllRevealed;
+  float k  = 6.28318530718 / max(uWavelength, 1.0);
+  float w  = max(uWidth, 1.0);
+  float w2 = w * w;
+  for (int i = 0; i < 8; i++){
+    vec4 rp = uRipples[i];
+    // 空槽跳过。用 if 包裹而非 continue：个别 ES 1.00 实现（部分 ArkWeb/移动 GPU）
+    // 对含 continue 的循环校验更严，规避编译失败导致整档降级为纯 DOM 圆盘
+    if (rp.w > 0.001){
+      vec2 dv = frag - rp.xy;
+      float r = length(dv);
+      float front = uSpeed * rp.z;              // 波前已行距离
+      float s = r - front;                       // 距波前（正=未到，负=已过）
+      float env = exp(-s * s / w2) * exp(-uDecay * rp.z) * rp.w;
+      env *= smoothstep(0.0, 0.08, rp.z);        // 出生淡入，避免点击瞬间突兀
+      env *= inversesqrt(1.0 + front / max(uWavelength, 1.0) * 0.2); // 波前扩散衰减
+      if (env >= 0.0015){
+        // 高斯包络 × 正弦波列的解析导数（包络边缘不产生假梯度）
+        float dh = (k * cos(s * k) - 2.0 * s / w2 * sin(s * k)) * env;
+        grad += dv / max(r, 1.0) * dh * uWavelength * 0.16;
+      }
+      // 主题揭示：任一涟漪扫过即揭示（旧权重取 min = 揭示并集），用未折射的距离、随波前单调不回退
+      mixT = min(mixT, smoothstep(front - uMixBand, front + uMixBand, r));
+    }
+  }
 
-  // 折射：沿高度梯度偏移位图采样，波峰经过处组件内容被真扭曲
-  vec2 off = grad * uRefract;
-  vec3 col = mix(
-    texture2D(uBgNew, vUv + off).rgb,
-    texture2D(uBgOld, vUv + off).rgb,
-    mixT
-  );
+  // 波峰 glint 亮斑 / 波谷 shade 暗影（固定方向投影）
+  float g = dot(grad, vec2(-0.55, -0.8));
+  float glint = pow(clamp(g * 2.2, 0.0, 1.0), 2.0) * uShine;
+  float shade = pow(clamp(-g * 1.6, 0.0, 1.0), 2.0) * uShine * 0.3;
 
-  // 水体固有色
-  col *= vec3(0.96, 0.99, 1.01);
-
-  // 光影：波峰亮 / 波谷暗
-  vec3 N = normalize(vec3(-grad * 6.0, 1.0));
-  vec3 L = normalize(vec3(-0.45, 0.55, 0.70));
-  float diff = clamp(dot(N, L), 0.0, 1.0);
-  col *= 0.86 + 0.26 * diff;
-  col += vec3(0.10, 0.14, 0.16) * hC * 2.2;
-  col -= vec3(0.06, 0.08, 0.09) * max(-hC, 0.0) * 3.0;
-
-  // 高光：波峰棱线上的镜面亮斑
-  vec3 Hv = normalize(L + vec3(0.0, 0.0, 1.0));
-  float spec = pow(clamp(dot(N, Hv), 0.0, 1.0), 90.0);
-  col += vec3(1.0, 0.98, 0.92) * spec * 0.85;
-
+  // ── 折射：作用在合成画面上（RGB 通道错位 = 色散）──
+  vec2 offs = grad * uRefraction / uResolution;
+  vec3 col;
+  if (uDispersion > 0.001){
+    float d = uDispersion * 0.35;
+    col.r = comp(vUv + offs * (1.0 + d), mixT).r;
+    col.g = comp(vUv + offs,             mixT).g;
+    col.b = comp(vUv + offs * (1.0 - d), mixT).b;
+  } else {
+    col = comp(vUv + offs, mixT);
+  }
+  col += glint;       // 波峰亮
+  col *= 1.0 - shade; // 波谷暗
   gl_FragColor = vec4(col, 1.0);
 }`
 
 export interface RippleWaterOptions {
   /** 全屏水面 canvas（调用方已挂到最高 z 层） */
   canvas: HTMLCanvasElement
-  /** 新主题位图（孔内）；同色切换与 themeOld 传同一张 */
+  /** 新主题位图（最终目标）；同色切换与 themeOld 传同一张 */
   themeNew: HTMLCanvasElement | null
-  /** 旧主题位图（孔外） */
+  /** 旧主题位图（live 初始主题） */
   themeOld: HTMLCanvasElement | null
-  /** 点击点（视口 CSS 坐标） */
-  cx: number
-  cy: number
   viewW: number
   viewH: number
-  /** 圆孔覆盖全视口所需最大半径（视口 px） */
+  /** 统一全屏最大半径（视口对角线），所有涟漪揭示/波纹扩散到它 */
   maxR: number
-  /** 初始进度（位图异步就绪后的接续点：p0 = 已过时间 / RIPPLE_DURATION） */
-  p0?: number
-  /** 每帧进度回调：调用方同步 DOM 圆孔 mask（同曲线 t^0.7） */
-  onFrame?: (p: number, r: number) => void
-  /** 动画结束（含 150ms 淡出后） */
-  onDone: () => void
+  /** 每帧渲染后回调：调用方可摘除已加入涟漪的 DOM 占位圆盘 */
+  onFrame?: () => void
 }
 
 export interface RippleWaterHandle {
-  /** 提前销毁：取消渲染循环，立即淡出并回调 onDone */
+  /** 加入一个涟漪（age 秒，初始进度用于位图就绪接续）。返回槽位（-1 = 已满丢弃） */
+  addRipple: (x: number, y: number, ageSec: number, cb?: () => void) => number
+  /** 强制移除一个涟漪（并发超限丢弃 / 卸载），不触发完成回调 */
+  removeRipple: (slot: number) => void
+  /** 更换新旧主题位图（连点反向时目标主题变化） */
+  setThemes: (themeNew: HTMLCanvasElement | null, themeOld: HTMLCanvasElement | null) => void
+  /** 提前销毁：取消渲染循环，停止所有涟漪 */
   finish: () => void
 }
 
@@ -175,9 +182,10 @@ interface GLProgram {
 
 export function createRippleWater(opts: RippleWaterOptions): RippleWaterHandle | null {
   const { canvas } = opts
+  // alpha:true：append 水面到「首帧绘制」之间 canvas 透明、露出下层 DOM 占位，无黑帧
   const gl =
-    (canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false }) as WebGLRenderingContext | null) ||
-    (canvas.getContext('experimental-webgl', { alpha: false, antialias: false }) as WebGLRenderingContext | null)
+    (canvas.getContext('webgl', { alpha: true, antialias: false, depth: false, stencil: false }) as WebGLRenderingContext | null) ||
+    (canvas.getContext('experimental-webgl', { alpha: true, antialias: false }) as WebGLRenderingContext | null)
   if (!gl) return null
 
   const compile = (type: number, src: string, name: string): WebGLShader => {
@@ -202,15 +210,14 @@ export function createRippleWater(opts: RippleWaterOptions): RippleWaterHandle |
     const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) as number
     for (let i = 0; i < n; i++) {
       const info = gl.getActiveUniform(p, i)!
-      u[info.name] = gl.getUniformLocation(p, info.name)
+      // 数组 uniform 的 active name 形如 uRipples[0]：key 去下标、location 用原名（[0] 位置整数组上传）
+      u[info.name.replace('[0]', '')] = gl.getUniformLocation(p, info.name)
     }
     return { p, u }
   }
 
-  let simProg: GLProgram, dropProg: GLProgram, renderProg: GLProgram
+  let renderProg: GLProgram
   try {
-    simProg = makeProgram(FS_SIM, 'sim')
-    dropProg = makeProgram(FS_DROP, 'drop')
     renderProg = makeProgram(FS_RENDER, 'render')
   } catch {
     return null
@@ -228,9 +235,12 @@ export function createRippleWater(opts: RippleWaterOptions): RippleWaterHandle |
   if (!refCanvas) return null
   canvas.width = refCanvas.width
   canvas.height = refCanvas.height
+  // WebGL 不会在 canvas 尺寸变化后自动重置 viewport（规范明确由应用负责）：上下文创建时
+  // canvas 还是默认的 300×150，这里把位图尺寸赋上去之后若不手动设置，渲染只落在左下角
+  // 300×150 区域，其余像素保持透明——水面 canvas 看起来「完全不可见」
+  gl.viewport(0, 0, canvas.width, canvas.height)
   const scale = canvas.width / opts.viewW
-  const makeTex = (src: HTMLCanvasElement | null): WebGLTexture => {
-    const tex = gl.createTexture()!
+  const uploadTex = (tex: WebGLTexture, src: HTMLCanvasElement | null): void => {
     gl.bindTexture(gl.TEXTURE_2D, tex)
     if (src) {
       // canvas 2D 的 y 轴向下，WebGL 纹理 v=0 在底部：翻转后位图才不上下颠倒
@@ -238,136 +248,152 @@ export function createRippleWater(opts: RippleWaterOptions): RippleWaterHandle |
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src)
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
     } else {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]))
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]))
     }
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    return tex
   }
-  const texNew = makeTex(opts.themeNew)
-  const texOld = makeTex(opts.themeOld)
+  const texNew = gl.createTexture()!
+  const texOld = gl.createTexture()!
+  uploadTex(texNew, opts.themeNew)
+  uploadTex(texOld, opts.themeOld)
 
-  // 模拟场（RGBA8 ping-pong）
-  const makeSimTarget = (
-    w: number,
-    h: number,
-  ): { tex: WebGLTexture; fbo: WebGLFramebuffer; w: number; h: number } | null => {
-    const tex = gl.createTexture()!
-    gl.bindTexture(gl.TEXTURE_2D, tex)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
-    // 16 位编码的两个通道不能被线性插值
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    const fbo = gl.createFramebuffer()!
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return null
-    gl.clearColor(127 / 255, 1, 127 / 255, 1) // = encodeH(0)
-    gl.clear(gl.COLOR_BUFFER_BIT)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-    return { tex, fbo, w, h }
-  }
-  const simScale = Math.min(1, SIM_MAX / Math.max(opts.viewW, opts.viewH))
-  const simW = Math.max(64, Math.round(opts.viewW * simScale))
-  const simH = Math.max(64, Math.round(opts.viewH * simScale))
-  const simA = makeSimTarget(simW, simH)
-  const simB = makeSimTarget(simW, simH)
-  if (!simA || !simB) return null
-  let simCur = simA
-  let simNext = simB
-
-  const runPass = (prog: GLProgram, target: ReturnType<typeof makeSimTarget> | null, setup: (u: GLProgram['u']) => void) => {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fbo : null)
-    gl.viewport(0, 0, target ? target.w : canvas.width, target ? target.h : canvas.height)
-    gl.useProgram(prog.p)
-    setup(prog.u)
-    gl.drawArrays(gl.TRIANGLES, 0, 3)
-  }
-
-  // 开场注入：单颗主滴（大半径平滑脉冲——波列少，一道波跨过全屏）
-  const aspect = simW / simH
-  const drops = [{ cx: opts.cx / opts.viewW, cy: 1 - opts.cy / opts.viewH, radius: 0.045, strength: 1.3 }]
-  for (const d of drops) {
-    runPass(dropProg, simNext, (u) => {
-      gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, simCur.tex)
-      gl.uniform1i(u.uState, 0)
-      gl.uniform2f(u.uCenter, d.cx, d.cy)
-      gl.uniform1f(u.uRadius, d.radius)
-      gl.uniform1f(u.uStrength, d.strength)
-      gl.uniform1f(u.uAspect, aspect)
-    })
-    const tmp = simCur
-    simCur = simNext
-    simNext = tmp
-  }
-
-  const centerPx = [opts.cx * scale, opts.cy * scale]
-  const mixBandPx = MIX_BAND * scale
+  // ── 波纹与揭示的公共时间轴 ──
+  const { RIPPLE_DURATION: dur, SETTLE_MS, AMPLITUDE, WAVELENGTH, RINGS, DECAY, REFRACT, DISPERSION, SHINE, MIX_BAND, MAX_RIPPLES } = RIPPLE_PARAMS
+  const durSec = dur / 1000
+  const settleSec = SETTLE_MS / 1000
+  // y-up 位图像素坐标（视口 CSS 坐标换算：x 同向，y 翻转）
   const maxRPx = opts.maxR * scale
-  const s0 = performance.now()
-  const p0 = opts.p0 ?? 0
+  const uSpeed = maxRPx / durSec // 波速 = 揭示速度（所有涟漪统一）
+  const centerYFlip = opts.viewH * scale
+
+  const rippleData = new Float32Array(MAX_RIPPLES * 4)
+  const rippleStart = new Float32Array(MAX_RIPPLES) // 涟漪出生时间戳（performance.now）
+  const rippleCbs: ((() => void) | null)[] = new Array(MAX_RIPPLES).fill(null)
+  /** 任一涟漪播完即全场揭示完成（其波前已扫过全屏）：锁定 mixT=0，防止并行时先播完的
+      涟漪被移出渲染后、其揭示区域在其他涟漪存活期间闪回旧主题 */
+  let allRevealed = false
+
   let raf = 0
+  let running = false
   let finished = false
 
-  const render = (p: number) => {
-    const front = maxRPx * Math.pow(p, 0.7)
-    runPass(renderProg, null, (u) => {
-      gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, simCur.tex)
-      gl.uniform1i(u.uState, 0)
-      gl.activeTexture(gl.TEXTURE1)
-      gl.bindTexture(gl.TEXTURE_2D, texNew)
-      gl.uniform1i(u.uBgNew, 1)
-      gl.activeTexture(gl.TEXTURE2)
-      gl.bindTexture(gl.TEXTURE_2D, texOld)
-      gl.uniform1i(u.uBgOld, 2)
-      gl.uniform2f(u.uTexel, 1 / simW, 1 / simH)
-      gl.uniform2f(u.uSize, canvas.width, canvas.height)
-      gl.uniform2f(u.uCenterPx, centerPx[0], centerPx[1])
-      gl.uniform1f(u.uFront, front)
-      gl.uniform1f(u.uMixBand, mixBandPx)
-      gl.uniform1f(u.uRefract, REFRACT)
-    })
-    opts.onFrame?.(p, opts.maxR * Math.pow(p, 0.7))
+  const render = (): void => {
+    gl.useProgram(renderProg.p)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, texNew)
+    gl.uniform1i(renderProg.u.uBgNew, 0)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, texOld)
+    gl.uniform1i(renderProg.u.uBgOld, 1)
+    gl.uniform2f(renderProg.u.uResolution, canvas.width, canvas.height)
+    gl.uniform1f(renderProg.u.uMixBand, MIX_BAND * scale)
+    gl.uniform1f(renderProg.u.uSpeed, uSpeed)
+    gl.uniform1f(renderProg.u.uWavelength, WAVELENGTH * scale)
+    gl.uniform1f(renderProg.u.uWidth, WAVELENGTH * RINGS * 0.5 * scale)
+    gl.uniform1f(renderProg.u.uDecay, DECAY)
+    gl.uniform1f(renderProg.u.uRefraction, REFRACT * scale)
+    gl.uniform1f(renderProg.u.uDispersion, DISPERSION)
+    gl.uniform1f(renderProg.u.uShine, SHINE)
+    gl.uniform1f(renderProg.u.uAllRevealed, allRevealed ? 1 : 0)
+    gl.uniform4fv(renderProg.u.uRipples, rippleData)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
   const finishNow = () => {
     if (finished) return
     finished = true
     cancelAnimationFrame(raf)
-    canvas.style.transition = 'opacity 0.15s'
-    canvas.style.opacity = '0'
-    window.setTimeout(opts.onDone, 160)
+    running = false
   }
 
   const loop = (now: number) => {
     if (finished) return
-    const p = Math.min(1, p0 + (now - s0) / RIPPLE_DURATION)
-    // 波动模拟
-    for (let i = 0; i < STEPS; i++) {
-      runPass(simProg, simNext, (u) => {
-        gl.activeTexture(gl.TEXTURE0)
-        gl.bindTexture(gl.TEXTURE_2D, simCur.tex)
-        gl.uniform1i(u.uState, 0)
-        gl.uniform2f(u.uTexel, 1 / simW, 1 / simH)
-        gl.uniform1f(u.uDamping, DAMPING)
-      })
-      const tmp = simCur
-      simCur = simNext
-      simNext = tmp
+    let alive = 0
+    const doneCbs: (() => void)[] = []
+    for (let i = 0; i < MAX_RIPPLES; i++) {
+      if (rippleData[i * 4 + 3] <= 0) continue
+      const age = (now - rippleStart[i]) / 1000
+      rippleData[i * 4 + 2] = age
+      if (age >= durSec + settleSec) {
+        // 播完：从波纹渲染中移除（amp=0），锁定全场已揭示，通知调用方（enhancedRipple 收尾判定）
+        rippleData[i * 4 + 3] = 0
+        allRevealed = true
+        const cb = rippleCbs[i]
+        rippleCbs[i] = null
+        if (cb) doneCbs.push(cb)
+      } else {
+        alive++
+      }
     }
-    render(p)
-    if (p < 1) raf = requestAnimationFrame(loop)
-    else finishNow()
+    try {
+      render()
+      opts.onFrame?.()
+    } catch {
+      // 渲染异常（如 WebGL 上下文丢失）：终止循环并回调全部涟漪，让调用方收尾切主题，
+      // 否则水面 canvas 会以最后一帧残留全屏，永远无法被 finalize 移除
+      for (let i = 0; i < MAX_RIPPLES; i++) {
+        const cb = rippleCbs[i]
+        rippleCbs[i] = null
+        if (cb) cb()
+      }
+      running = false
+      return
+    }
+    for (const cb of doneCbs) cb()
+    if (alive === 0) {
+      running = false // 涟漪全部播完：停循环，等待调用方 finish 收尾
+      return
+    }
+    raf = requestAnimationFrame(loop)
   }
-  raf = requestAnimationFrame(loop)
+
+  const start = () => {
+    if (finished || running) return
+    running = true
+    raf = requestAnimationFrame(loop)
+  }
+
+  const addRipple = (x: number, y: number, ageSec: number, cb?: () => void): number => {
+    if (finished) return -1
+    let slot = -1
+    for (let i = 0; i < MAX_RIPPLES; i++) {
+      if (rippleData[i * 4 + 3] <= 0) {
+        slot = i
+        break
+      }
+    }
+    if (slot < 0) return -1 // 已满：丢弃（调用方 teardown 最旧）
+    const xPx = x * scale
+    const yPx = centerYFlip - y * scale // y-up 位图像素
+    rippleData[slot * 4] = xPx
+    rippleData[slot * 4 + 1] = yPx
+    rippleData[slot * 4 + 2] = ageSec
+    rippleData[slot * 4 + 3] = AMPLITUDE
+    rippleStart[slot] = performance.now() - ageSec * 1000 // 让首帧 age 正好 = ageSec（接续）
+    rippleCbs[slot] = cb ?? null
+    start()
+    return slot
+  }
+
+  const removeRipple = (slot: number): void => {
+    if (slot < 0 || slot >= MAX_RIPPLES) return
+    rippleData[slot * 4 + 3] = 0
+    rippleCbs[slot] = null
+  }
 
   return {
+    addRipple,
+    removeRipple,
+    setThemes: (themeNew, themeOld) => {
+      uploadTex(texNew, themeNew)
+      uploadTex(texOld, themeOld)
+      // 连点反向：揭示目标翻转，解除全场揭示锁定——已揭示区域此刻显示的是旧目标
+      // （= 新的 uBgOld），由新涟漪按新目标重新揭示
+      allRevealed = false
+    },
     finish: () => finishNow(),
   }
 }
