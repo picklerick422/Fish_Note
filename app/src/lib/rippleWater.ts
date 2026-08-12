@@ -47,6 +47,14 @@ export const RIPPLE_PARAMS = {
   MIX_BAND: 32,
   /** 并发涟漪上限（对应 CAP：同时存在的水波数） */
   MAX_RIPPLES: 8,
+  /** 外部揭示（标准圆盘半径）的液体摆动：角度瓣数 */
+  REVEAL_FREQ: 7,
+  /** 摆动相位旋转速度 rad/s（随涟漪 age 转动，水线像在旋转扩散） */
+  REVEAL_SPIN: 12,
+  /** 摆动随 age 指数衰减（水花落地后自然衰减到平稳圆） */
+  REVEAL_DECAY: 1.1,
+  /** 摆动幅度（波距的倍数；0 = 关闭摆动，退化为干净圆盘） */
+  REVEAL_AMP: 0.12,
 } as const
 
 /** 动画总时长 ms（主题揭示 + 波包主段） */
@@ -85,6 +93,16 @@ uniform float uDispersion;  // RGB 错位色散 0..1
 uniform float uShine;       // 波峰亮 / 波谷暗
 uniform vec4  uRipples[8];  // 涟漪槽：x,y（位图像素）、age（秒）、amp（<=0 为空）
 uniform float uAllRevealed; // 任一涟漪播完即全场揭示（其波前已覆盖全屏）：1=锁定新主题，防并行时先播完的涟漪区域闪回旧主题
+// 外部揭示（增强档：揭示边界由标准圆盘动画驱动，涟漪只负责折射）：
+uniform float uHasContent;   // <0.5 = 无位图：只输出透明水波高光/暗影（CanvasUI Ripple 降级分支）
+uniform float uRevealActive; // >0.5 = 使用外部圆盘揭示
+uniform vec2  uRevealCenter; // 圆盘中心（位图像素，y-up）
+uniform float uRevealR;      // 圆盘当前半径（位图像素）
+uniform float uRevealAge;    // 圆盘 age（秒，驱动液体摆动相位与衰减）
+uniform float uRevealFreq;
+uniform float uRevealSpin;
+uniform float uRevealDecay;
+uniform float uRevealAmp;
 
 // 合成画面：在采样点 p 处按揭示进度混合新旧主题
 vec3 comp(vec2 p, float mixT){
@@ -98,11 +116,8 @@ void main(){
   // ── 分析式波包：累加所有活跃涟漪的包络×正弦波列解析梯度 ──
   vec2 grad = vec2(0.0);
   // mixT = 旧主题权重（1=未揭示显示旧主题，0=已揭示显示新主题）。
-  // 多涟漪必须取 min（= 揭示圆并集）：任一波前扫过即揭示为新主题；
-  // 各 smoothstep 随本涟漪波前单调递减，min 同样单调不回退。
-  // 初值叠加 uAllRevealed：一旦有涟漪播完（波前已扫过全屏），全场锁定为已揭示——
-  // 否则已播完涟漪的槽位被移除后，并行场景下其揭示区域会在其他涟漪存活期闪回旧主题。
-  float mixT = 1.0 - uAllRevealed;
+  // 外部揭示激活时忽略 uAllRevealed（揭示完全由外部圆盘驱动）。
+  float mixT = mix(1.0 - uAllRevealed, 1.0, uRevealActive);
   float k  = 6.28318530718 / max(uWavelength, 1.0);
   float w  = max(uWidth, 1.0);
   float w2 = w * w;
@@ -123,15 +138,38 @@ void main(){
         float dh = (k * cos(s * k) - 2.0 * s / w2 * sin(s * k)) * env;
         grad += dv / max(r, 1.0) * dh * uWavelength * 0.16;
       }
-      // 主题揭示：任一涟漪扫过即揭示（旧权重取 min = 揭示并集），用未折射的距离、随波前单调不回退
-      mixT = min(mixT, smoothstep(front - uMixBand, front + uMixBand, r));
+      // 主题揭示：非外部模式才由波前揭示（旧权重取 min = 揭示并集）。
+      // 外部模式由下方「外部圆盘 + 液体摆动」统一驱动，涟漪只贡献折射。
+      if (uRevealActive < 0.5){
+        mixT = min(mixT, smoothstep(front - uMixBand, front + uMixBand, r));
+      }
     }
+  }
+
+  // 外部揭示：以标准圆盘半径为中心，叠加随角度摆动、随 age 衰减的液体水线，
+  // 取代干净圆孔边界（多涟漪时取 min 保持并集、整体单调外扩不回退）
+  if (uRevealActive > 0.5){
+    vec2 dvr = frag - uRevealCenter;
+    float rr = length(dvr);
+    float ang = atan(dvr.y, dvr.x);
+    float wob = sin(ang * uRevealFreq + uRevealAge * uRevealSpin)
+              * exp(-uRevealAge * uRevealDecay) * uRevealAmp;
+    float revealR = uRevealR + wob * uWavelength;
+    mixT = min(mixT, smoothstep(revealR - uMixBand, revealR + uMixBand, rr));
   }
 
   // 波峰 glint 亮斑 / 波谷 shade 暗影（固定方向投影）
   float g = dot(grad, vec2(-0.55, -0.8));
   float glint = pow(clamp(g * 2.2, 0.0, 1.0), 2.0) * uShine;
   float shade = pow(clamp(-g * 1.6, 0.0, 1.0), 2.0) * uShine * 0.3;
+
+  // 无位图（增强档位图未就绪/失败）：只输出透明的水波高光/暗影（CanvasUI Ripple 降级分支），
+  // 下层 live DOM 与标准圆盘透过显示，水波依然可见，不依赖截图时机
+  if (uHasContent < 0.5){
+    float a = clamp(glint * 0.9 + shade * 0.5, 0.0, 0.85);
+    gl_FragColor = vec4(vec3(glint * 0.9), a);
+    return;
+  }
 
   // ── 折射：作用在合成画面上（RGB 通道错位 = 色散）──
   vec2 offs = grad * uRefraction / uResolution;
@@ -162,6 +200,13 @@ export interface RippleWaterOptions {
   maxR: number
   /** 每帧渲染后回调：调用方可摘除已加入涟漪的 DOM 占位圆盘 */
   onFrame?: () => void
+  /** 每帧渲染前读取外部揭示（标准圆盘动画驱动的圆盘半径，CSS px / 秒）。
+      返回 null = 关闭外部揭示，走默认波前揭示。增强档覆盖层用它让「圆盘揭示」与
+      「涟漪折射」在同一个水面里完成。 */
+  getReveal?: () => { x: number; y: number; r: number; age: number } | null
+  /** 是否已有可采样的位图。false = 只渲染透明水波高光/暗影（位图就绪前的降级，水波仍可见）。
+      就绪后调用 setHasContent(true) + setThemes 升级为真折射。默认 true。 */
+  hasContent?: boolean
 }
 
 export interface RippleWaterHandle {
@@ -169,8 +214,10 @@ export interface RippleWaterHandle {
   addRipple: (x: number, y: number, ageSec: number, cb?: () => void) => number
   /** 强制移除一个涟漪（并发超限丢弃 / 卸载），不触发完成回调 */
   removeRipple: (slot: number) => void
-  /** 更换新旧主题位图（连点反向时目标主题变化） */
+  /** 更换新旧主题位图（连点反向时目标主题变化；位图尺寸变化时画布自动跟随） */
   setThemes: (themeNew: HTMLCanvasElement | null, themeOld: HTMLCanvasElement | null) => void
+  /** 切换位图折射开关：false = 只渲染透明水波高光（位图就绪前），true = 真折射 */
+  setHasContent: (b: boolean) => void
   /** 提前销毁：取消渲染循环，停止所有涟漪 */
   finish: () => void
 }
@@ -261,7 +308,7 @@ export function createRippleWater(opts: RippleWaterOptions): RippleWaterHandle |
   uploadTex(texOld, opts.themeOld)
 
   // ── 波纹与揭示的公共时间轴 ──
-  const { RIPPLE_DURATION: dur, SETTLE_MS, AMPLITUDE, WAVELENGTH, RINGS, DECAY, REFRACT, DISPERSION, SHINE, MIX_BAND, MAX_RIPPLES } = RIPPLE_PARAMS
+  const { RIPPLE_DURATION: dur, SETTLE_MS, AMPLITUDE, WAVELENGTH, RINGS, DECAY, REFRACT, DISPERSION, SHINE, MIX_BAND, MAX_RIPPLES, REVEAL_FREQ, REVEAL_SPIN, REVEAL_DECAY, REVEAL_AMP } = RIPPLE_PARAMS
   const durSec = dur / 1000
   const settleSec = SETTLE_MS / 1000
   // y-up 位图像素坐标（视口 CSS 坐标换算：x 同向，y 翻转）
@@ -275,6 +322,11 @@ export function createRippleWater(opts: RippleWaterOptions): RippleWaterHandle |
   /** 任一涟漪播完即全场揭示完成（其波前已扫过全屏）：锁定 mixT=0，防止并行时先播完的
       涟漪被移出渲染后、其揭示区域在其他涟漪存活期间闪回旧主题 */
   let allRevealed = false
+
+  /** 外部揭示状态（每帧渲染前由 getReveal 刷新，位图像素 + 秒） */
+  const reveal = { active: 0, x: 0, y: 0, r: 0, age: 0 }
+  /** 是否渲染位图折射；false 时走透明水波高光降级（位图就绪前仍可见水波） */
+  let hasContent = opts.hasContent ?? true
 
   let raf = 0
   let running = false
@@ -299,6 +351,15 @@ export function createRippleWater(opts: RippleWaterOptions): RippleWaterHandle |
     gl.uniform1f(renderProg.u.uShine, SHINE)
     gl.uniform1f(renderProg.u.uAllRevealed, allRevealed ? 1 : 0)
     gl.uniform4fv(renderProg.u.uRipples, rippleData)
+    gl.uniform1f(renderProg.u.uHasContent, hasContent ? 1 : 0)
+    gl.uniform1f(renderProg.u.uRevealActive, reveal.active)
+    gl.uniform2f(renderProg.u.uRevealCenter, reveal.x, reveal.y)
+    gl.uniform1f(renderProg.u.uRevealR, reveal.r)
+    gl.uniform1f(renderProg.u.uRevealAge, reveal.age)
+    gl.uniform1f(renderProg.u.uRevealFreq, REVEAL_FREQ)
+    gl.uniform1f(renderProg.u.uRevealSpin, REVEAL_SPIN)
+    gl.uniform1f(renderProg.u.uRevealDecay, REVEAL_DECAY)
+    gl.uniform1f(renderProg.u.uRevealAmp, REVEAL_AMP)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
@@ -311,6 +372,17 @@ export function createRippleWater(opts: RippleWaterOptions): RippleWaterHandle |
 
   const loop = (now: number) => {
     if (finished) return
+    // 外部揭示：渲染前刷新圆盘状态（CSS px → y-up 位图像素）
+    const g = opts.getReveal?.()
+    if (g) {
+      reveal.active = 1
+      reveal.x = g.x * scale
+      reveal.y = centerYFlip - g.y * scale
+      reveal.r = g.r * scale
+      reveal.age = g.age
+    } else {
+      reveal.active = 0
+    }
     let alive = 0
     const doneCbs: (() => void)[] = []
     for (let i = 0; i < MAX_RIPPLES; i++) {
@@ -318,7 +390,7 @@ export function createRippleWater(opts: RippleWaterOptions): RippleWaterHandle |
       const age = (now - rippleStart[i]) / 1000
       rippleData[i * 4 + 2] = age
       if (age >= durSec + settleSec) {
-        // 播完：从波纹渲染中移除（amp=0），锁定全场已揭示，通知调用方（enhancedRipple 收尾判定）
+        // 播完：从波纹渲染中移除（amp=0），锁定全场已揭示，通知调用方（覆盖层收尾判定）
         rippleData[i * 4 + 3] = 0
         allRevealed = true
         const cb = rippleCbs[i]
@@ -388,11 +460,22 @@ export function createRippleWater(opts: RippleWaterOptions): RippleWaterHandle |
     addRipple,
     removeRipple,
     setThemes: (themeNew, themeOld) => {
+      // 真实位图尺寸可能与占位 canvas 不同：画布尺寸跟随位图（渲染分辨率 = 位图分辨率，
+      // 1:1 采样；WebGL 不会在尺寸变化后自动重置 viewport，须手动设置，否则只渲染左下角）
+      const ref = themeNew ?? themeOld
+      if (ref && (canvas.width !== ref.width || canvas.height !== ref.height)) {
+        canvas.width = ref.width
+        canvas.height = ref.height
+        gl.viewport(0, 0, canvas.width, canvas.height)
+      }
       uploadTex(texNew, themeNew)
       uploadTex(texOld, themeOld)
       // 连点反向：揭示目标翻转，解除全场揭示锁定——已揭示区域此刻显示的是旧目标
       // （= 新的 uBgOld），由新涟漪按新目标重新揭示
       allRevealed = false
+    },
+    setHasContent: (b) => {
+      hasContent = b
     },
     finish: () => finishNow(),
   }

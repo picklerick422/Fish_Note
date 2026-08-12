@@ -140,9 +140,7 @@ async function doShot(dark: boolean, viewW: number, viewH: number): Promise<HTML
     bodyClone.style.cssText = bgCss
     // 5.5 位图目标尺寸（面积 cap）：SVG 直接以该分辨率栅格化（viewBox 缩放整页），
     //     解码量从「整窗原始分辨率」降为 ≤SHOT_CAP，ArkWeb 上 decode 更快更稳、少超时
-    const scale = Math.min(1, Math.sqrt(SHOT_CAP / (viewW * viewH)))
-    const rw = Math.max(1, Math.round(viewW * scale))
-    const rh = Math.max(1, Math.round(viewH * scale))
+    const { w: rw, h: rh } = shotResolution(viewW, viewH)
     // 6. XML 序列化（body 标签换成 div：div 默认无 margin，body 规则不匹配也无妨）。
     //    关键：foreignObject 内容必须声明 XHTML 命名空间，否则浏览器把 HTML 当 SVG
     //    未知元素渲染，布局尺寸崩坏（整窗缩成一小块挤在角落）。
@@ -208,4 +206,11 @@ export async function shotTheme(dark: boolean, viewW: number, viewH: number): Pr
 /** 清空截图缓存（页面内容大规模变化后可调用） */
 export function clearShotCache(): void {
   cache.clear()
+}
+
+/** 位图目标分辨率（SHOT_CAP 面积上限对应的缩放）。
+    供覆盖层在真实位图就绪前创建同尺寸占位 canvas，保证升级真折射时画布无需改尺寸。 */
+export function shotResolution(viewW: number, viewH: number): { w: number; h: number } {
+  const scale = Math.min(1, Math.sqrt(SHOT_CAP / (viewW * viewH)))
+  return { w: Math.max(1, Math.round(viewW * scale)), h: Math.max(1, Math.round(viewH * scale)) }
 }

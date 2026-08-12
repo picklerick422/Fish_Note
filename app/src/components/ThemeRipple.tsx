@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { loadLocalPrefs } from '@/pages/settings/localPrefs'
-import {
-  mountEnhancedRipple,
-  unmountEnhancedRipple,
-  triggerEnhancedRipple,
-} from '@/lib/enhancedRipple'
-import { resetCloneMotionState } from '@/lib/themeShot'
+import { mountCanvasRipple, type CanvasRippleHandle } from '@/lib/canvasRipple'
+import { resetCloneMotionState, shotTheme } from '@/lib/themeShot'
 
 // ── 配置 ────────────────────────────────────────────
 /** 圆孔揭示总时长 ms（圆盘 mask 动画）—— 放缓接近增强档（2000ms），观感更丝滑 */
@@ -144,6 +140,7 @@ function buildThemeLayer(dark: boolean, root: HTMLElement): HTMLDivElement | nul
 /** 全部圆盘播完后整体收尾：切 live 到最终主题（live 在 burst 期间保持初始主题，这里原子切换）+
     摘所有盘，复位 isRippling（留一帧） */
 function teardownAll(active: RippleInstance[]): void {
+  teardownEnhanced()
   if (lastTarget) immediateSwitch?.(lastTarget)
   lastTarget = null
   for (const inst of active) {
@@ -175,6 +172,7 @@ function teardownInstance(inst: RippleInstance, active: RippleInstance[]): void 
     列表空（兜底移除）：live 尚未切换，这里统一切到 lastTarget（幂等）。 */
 function maybeFinishBurst(active: RippleInstance[]): void {
   if (active.length === 0) {
+    teardownEnhanced()
     if (lastTarget) {
       immediateSwitch?.(lastTarget)
       lastTarget = null
@@ -196,12 +194,63 @@ let lastTarget: 'light' | 'dark' | null = null
 
 export let isRippling = false
 
-export function triggerThemeRipple(x: number, y: number, target: 'light' | 'dark') {
-  // 增强档（设置页「切换动画 = 增强」）：真实液体水波，独立实现
-  if (loadLocalPrefs().themeAnim === 'enhanced') {
-    triggerEnhancedRipple(x, y, target)
-    return
+// ── 增强档涟漪覆盖层（叠加在标准圆盘之上，最上层真折射）────────
+let overlayRootEl: HTMLElement | null = null
+let enhancedOverlay: CanvasRippleHandle | null = null
+/** burst 是否仍活跃：防止位图晚到后为已收尾的 burst 重建覆盖层 */
+let burstActive = false
+/** 增强档位图请求（连点复用同一 Promise，避免重复截图） */
+let enhancedShots: Promise<[HTMLCanvasElement, HTMLCanvasElement] | null> | null = null
+let enhancedShotsTarget: 'light' | 'dark' | null = null
+
+/** 收尾增强档覆盖层：销毁水面、复位位图请求（与 burst 收尾同步调用） */
+function teardownEnhanced(): void {
+  burstActive = false
+  enhancedOverlay?.destroy()
+  enhancedOverlay = null
+  enhancedShots = null
+  enhancedShotsTarget = null
+}
+
+/** 触发增强档覆盖层：点击瞬间同步挂载水面（透明水波高光立即可见），
+    再异步取位图升级为真折射。揭示边界由标准圆盘动画驱动。 */
+async function startEnhancedOverlay(
+  x: number,
+  y: number,
+  target: 'light' | 'dark',
+  s0: number,
+  discMaxR: number,
+): Promise<void> {
+  const root = overlayRootEl
+  if (!root) return
+  // 1) 立即挂载（不依赖位图）：透明水波高光从首帧可见；WebGL 不可用则保持纯圆盘
+  if (!enhancedOverlay) {
+    enhancedOverlay = mountCanvasRipple(root, window.innerWidth, window.innerHeight)
+    if (!enhancedOverlay) {
+      console.warn('[ThemeRipple] 增强档水面初始化失败（WebGL/着色器不可用），保持纯圆盘揭示')
+      return
+    }
   }
+  enhancedOverlay.update(x, y, s0, discMaxR)
+  // 2) 异步取位图（缓存命中秒回）→ 升级为真折射。位图失败/晚到：保持高光降级，水波仍在
+  const curDark = document.documentElement.classList.contains('dark')
+  const tgtDark = target === 'dark'
+  if (!enhancedShots || enhancedShotsTarget !== target) {
+    enhancedShotsTarget = target
+    enhancedShots = Promise.all([
+      shotTheme(tgtDark, window.innerWidth, window.innerHeight),
+      shotTheme(curDark, window.innerWidth, window.innerHeight),
+    ]).then(([ns, os]) =>
+      ns && os ? ([ns, os] as [HTMLCanvasElement, HTMLCanvasElement]) : null,
+    )
+  }
+  const shots = await enhancedShots
+  if (!shots || !burstActive) return // 位图失败 / burst 已收尾：维持当前降级/收尾状态
+  enhancedOverlay.setTextures(shots[0], shots[1])
+}
+
+export function triggerThemeRipple(x: number, y: number, target: 'light' | 'dark') {
+  // 两档都先跑标准圆盘揭示；增强档在 trigger 内再叠加涟漪覆盖层
   globalTrigger?.(x, y, target)
 }
 
@@ -255,6 +304,7 @@ export default function ThemeRipple({ onImmediateSwitch }: ThemeRippleProps) {
     if (sameTheme) return
 
     isRippling = true
+    burstActive = true
     lastTarget = target
     const tgtDark = target === 'dark'
     const maxR = maxDist(x, y) + 80
@@ -270,6 +320,12 @@ export default function ThemeRipple({ onImmediateSwitch }: ThemeRippleProps) {
 
     // 异步构建目标主题圆盘：放下一宏任务（克隆整页不可避免阻塞几十 ms）
     const s0 = performance.now()
+
+    // 增强档：在标准圆盘之上叠加 CanvasUI 式涟漪覆盖层（最上层真折射）。
+    // 圆盘揭示边界由本圆盘动画驱动（maxR + easeOutCubic），覆盖层按同一半径混合折射。
+    if (loadLocalPrefs().themeAnim === 'enhanced') {
+      void startEnhancedOverlay(x, y, target, s0, maxR)
+    }
     inst.buildTimer = window.setTimeout(() => {
       inst.buildTimer = undefined
       if (inst.tornDown) return
@@ -302,18 +358,20 @@ export default function ThemeRipple({ onImmediateSwitch }: ThemeRippleProps) {
 
   useEffect(() => {
     globalTrigger = trigger
+    overlayRootEl = containerRef.current
     const active = activeRef.current
-    // 增强档动画（真实液体水波）挂载：与标准档共用触发入口，isRippling 同步
-    mountEnhancedRipple(
-      containerRef.current!,
-      (t) => cbRef.current(t),
-      (r) => {
-        isRippling = r
-      },
-    )
+    // 预热主题位图（缓存）：让增强档首次切换也能秒接水面折射。
+    // 路由变化后缓存被 App 的 ShotCacheGuard 清空，新页面首次增强切换会先走圆盘、位图就绪再叠加
+    const prewarm = window.setTimeout(() => {
+      const dark = document.documentElement.classList.contains('dark')
+      void shotTheme(!dark, window.innerWidth, window.innerHeight)
+      void shotTheme(dark, window.innerWidth, window.innerHeight)
+    }, 800)
     return () => {
+      window.clearTimeout(prewarm)
       globalTrigger = null
-      unmountEnhancedRipple()
+      overlayRootEl = null
+      teardownEnhanced()
       // 卸载：清掉所有未播完的涟漪
       for (const inst of active) {
         inst.tornDown = true
