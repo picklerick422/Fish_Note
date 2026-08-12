@@ -128,11 +128,11 @@ export default function NotePreviewLayer() {
       ref={layerRef}
       onPointerEnter={enter}
       onPointerLeave={leave}
-      className="preview-popover fixed z-[200] animate-in fade-in zoom-in-95 overflow-hidden rounded-lg border border-line-strong bg-surface shadow-pop"
+      className="preview-popover fixed z-[200] animate-in fade-in zoom-in-95 flex flex-col overflow-hidden rounded-lg border border-line-strong bg-surface shadow-pop"
       style={{ left: pos.left, top: pos.top, width: pos.width, maxHeight: pos.maxH }}
     >
-      {/* 头部：标题 + 日期·字数 */}
-      <div className="flex items-start gap-1.5 border-b border-line px-3 pb-2 pt-2.5">
+      {/* 头部：标题 + 日期·字数（shrink-0：内容区滚动时头部固定） */}
+      <div className="flex shrink-0 items-start gap-1.5 border-b border-line px-3 pb-2 pt-2.5">
         <FileText size={13} className="mt-0.5 shrink-0 text-ink-400" />
         <div className="min-w-0 flex-1">
           <div className="line-clamp-2 text-body font-semibold leading-[18px] text-ink-900">
@@ -143,8 +143,9 @@ export default function NotePreviewLayer() {
           </div>
         </div>
       </div>
-      {/* 内容：完整 Markdown 渲染，超出滚动 */}
-      <div className="overflow-y-auto px-3 py-2.5">
+      {/* 内容：完整 Markdown 渲染，超出滚动（flex-1 min-h-0：父层 max-height 约束下
+          内容区拿到剩余高度，overflow-y-auto 才真正可滚 —— 之前 auto 高度被父层直接裁切） */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
         {note.contentMarkdown.trim() ? (
           <div className="min-h-[24px]">{cachedContent}</div>
         ) : (

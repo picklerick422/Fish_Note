@@ -294,20 +294,22 @@ export default function VocabReview({ queue, initial, onExit, onDone }: VocabRev
           </div>
         </div>
 
-        {/* 卡片 + 背后堆叠 */}
-        <div className="relative mt-4 w-full">
-          {/* 堆叠卡：贴主卡底部露出的后续卡边缘（顶部缩进 → 底部露出 26/36px），
+        {/* 卡片 + 背后堆叠（抽牌效果：牌堆摊在上方，当前卡完整显示在下方前景，
+            牌堆只露上缘 26/36px —— 顶部留 40px 净空给探出的堆叠边） */}
+        <div className="relative mt-10 w-full">
+          {/* 堆叠卡：顶部向上探出容器（露出牌面上边缘），底部收进主卡之下被实底盖住；
               逐张收窄 + 左右偏移 + 微旋转；z-0 低于主卡 z-10，真正藏在背后 */}
           <div className="pointer-events-none absolute inset-0 z-0" aria-hidden>
             {stackCards.map((next, i) => (
               <motion.div
                 key={`${next.id}-${i}`}
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: -10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.3, delay: 0.08 + i * 0.06, ease: EASE }}
-                className="absolute inset-x-0 bottom-0 rounded-xl border border-line bg-surface shadow-card"
+                className="absolute inset-x-0 rounded-xl border border-line bg-surface shadow-lg"
                 style={{
-                  height: `calc(100% - ${26 + i * 10}px)`,
+                  top: -(26 + i * 10),
+                  bottom: 26 + i * 10,
                   transform: `translateX(${i % 2 === 0 ? -10 : 10}px) rotate(${i % 2 === 0 ? -1.8 : 1.8}deg)`,
                 }}
               />
@@ -339,52 +341,71 @@ export default function VocabReview({ queue, initial, onExit, onDone }: VocabRev
               style={{ transformStyle: 'preserve-3d' }}
               onClick={() => setFlipped((f) => !f)}
               className={cn(
-                'grid w-full cursor-pointer rounded-xl border-2 p-6 shadow-card transition-shadow hover:shadow-hover',
-                feedback === 'correct' ? 'border-ok bg-ok-soft/40'
-                  : feedback === 'wrong' ? 'border-red bg-red-soft/40'
-                    : flipped ? 'border-ai-400 bg-surface' : 'border-brand-200/40 bg-gradient-to-br from-brand-50/50 to-ai-50/50',
+                'grid w-full cursor-pointer rounded-xl border-2 shadow-lg transition-shadow hover:shadow-xl',
+                // 边框用固定深色（不随主题深浅变浅）：正面主题蓝深边、翻面主题紫深边；
+                // 反馈态整卡变绿/红，边框同色放大反馈信息。
+                // 阴影不用 shadow-card/hover —— 深色下它们带白色外发光，彩底卡边缘会发亮
+                feedback === 'correct' ? 'border-ok'
+                  : feedback === 'wrong' ? 'border-red'
+                    : flipped ? 'border-[#7C3AED]' : 'border-[#3D5D8C]',
               )}
             >
-              {/* 正面 */}
+              {/* 正面（主题蓝）：底色铺满整张卡面（此前渐变只在内层 padding 矩形内，
+                  外圈透出透明底）——背景移到此层直接占满 grid 区域，白字保证对比度 */}
               <div
-                style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
-                className="col-start-1 row-start-1 flex min-h-[280px] w-full flex-col items-center overflow-y-auto"
+                style={{
+                  backfaceVisibility: 'hidden',
+                  WebkitBackfaceVisibility: 'hidden',
+                  background:
+                    feedback === 'correct' ? 'var(--ok)'
+                      : feedback === 'wrong' ? 'var(--red)'
+                        : 'linear-gradient(135deg, #4A6FA5, #3D5D8C)',
+                }}
+                className="col-start-1 row-start-1 flex min-h-[280px] w-full flex-col items-center overflow-y-auto rounded-xl px-6 py-8"
               >
                 <div className="my-auto flex flex-col items-center text-center">
-                  <span className="max-w-full break-words text-[44px] font-bold leading-none tracking-tight text-ink-900">
+                  <span className="max-w-full break-words text-[44px] font-bold leading-none tracking-tight text-white">
                     {current.word}
                   </span>
-                  <span className="mt-3 flex items-center gap-1.5 text-md text-ink-400">
+                  <span className="mt-3 flex items-center gap-1.5 text-md text-white/75">
                     <button
                       onClick={(e) => { e.stopPropagation(); speak(current.word) }}
                       aria-label={`朗读 ${current.word}`}
-                      className="rounded-sm p-0.5 text-ink-300 transition-colors hover:text-ink-700"
+                      className="rounded-sm p-0.5 text-white/70 transition-colors hover:text-white"
                     >
                       <Volume2 size={15} />
                     </button>
                     {current.phonetic && <span>{current.phonetic}</span>}
                   </span>
-                  <span className="mt-6 text-sm leading-[18px] tracking-[0.02em] text-ink-300">
+                  <span className="mt-6 text-sm leading-[18px] tracking-[0.02em] text-white/60">
                     点击翻转查看释义 · 空格键翻转
                   </span>
                 </div>
               </div>
 
-              {/* 背面（镜像 180°）。my-auto 居中：内容超高时 auto margin 塌缩为 0，顶部仍可滚动到 */}
+              {/* 背面（主题紫，镜像 180°）。my-auto 居中：内容超高时 auto margin 塌缩为 0，顶部仍可滚动到 */}
               <div
-                style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}
-                className="col-start-1 row-start-1 flex min-h-[280px] w-full flex-col items-center overflow-y-auto"
+                style={{
+                  backfaceVisibility: 'hidden',
+                  WebkitBackfaceVisibility: 'hidden',
+                  transform: 'rotateY(180deg)',
+                  background:
+                    feedback === 'correct' ? 'var(--ok)'
+                      : feedback === 'wrong' ? 'var(--red)'
+                        : 'linear-gradient(135deg, #8B5CF6, #7C3AED)',
+                }}
+                className="col-start-1 row-start-1 flex min-h-[280px] w-full flex-col items-center overflow-y-auto rounded-xl px-6 py-8"
               >
                 <div className="my-auto flex flex-col items-center px-2 text-center">
-                  <span className="text-md font-semibold text-ink-700">{current.word}</span>
-                  <p className="mt-2 text-[20px] font-semibold leading-relaxed text-ink-900">{current.meaning}</p>
+                  <span className="text-md font-semibold text-white/85">{current.word}</span>
+                  <p className="mt-2 text-[20px] font-semibold leading-relaxed text-white">{current.meaning}</p>
                   {current.exampleSentence && (
-                    <p className="mt-3 max-w-sm text-body leading-relaxed italic text-ink-500">
+                    <p className="mt-3 max-w-sm text-body leading-relaxed italic text-white/80">
                       "{current.exampleSentence}"
                     </p>
                   )}
                   {current.sourceText && (
-                    <p className="mt-2 text-xs leading-[18px] text-ink-300">原文语境：{current.sourceText}</p>
+                    <p className="mt-2 text-xs leading-[18px] text-white/60">原文语境：{current.sourceText}</p>
                   )}
                 </div>
               </div>
@@ -393,7 +414,8 @@ export default function VocabReview({ queue, initial, onExit, onDone }: VocabRev
         </div>
 
         {/* 判定按钮：常驻渲染 + height 0↔auto 动画。
-            按钮区出现/消失时父卡片高度随之平滑伸缩（真实高度动画，不依赖 layout FLIP） */}
+            按钮区出现/消失时父卡片高度随之平滑伸缩（真实高度动画，不依赖 layout FLIP）。
+            堆叠卡只向上探出，不再遮挡下方按钮区，无需定位提升 */}
         <motion.div
           initial={false}
           animate={{

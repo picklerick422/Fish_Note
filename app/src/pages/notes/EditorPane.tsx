@@ -597,9 +597,10 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
               markDirty()
             }
           }}
-          placeholder="无标题便签"
+          placeholder={ghostTitle ? '' : '无标题便签'}
           className="w-full bg-transparent text-3xl font-bold leading-7 text-ink-900 outline-none placeholder:text-ink-300"
         />
+        {/* 幽灵标题：与占位符同位置叠印，需在幽灵出现时清空 input placeholder（见上方 placeholder 取值） */}
         {ghostTitle && title.trim() === '' && (
           <div className="pointer-events-none absolute left-6 top-5 flex h-7 items-center gap-2">
             <span className="text-3xl font-bold italic leading-7 text-ink-400">{ghostTitle}</span>
@@ -782,7 +783,10 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
           className="flex min-w-0 overflow-hidden"
           style={{ pointerEvents: showEditor ? 'auto' : 'none' }}
         >
+          {/* key=note.id：切便签时重挂编辑器，清掉上一便签的幽灵补全/待发请求——
+              否则旧便签的补全文字会残留在新便签里（跨便签污染 + 与空白占位符叠印） */}
           <MarkdownEditor
+            key={note.id}
             value={content}
             onChange={handleContentChange}
             textareaRef={textareaRef}

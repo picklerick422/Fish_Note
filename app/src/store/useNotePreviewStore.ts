@@ -8,8 +8,8 @@
  */
 import { create } from 'zustand'
 
-/** hover 显示延迟（防快速划过列表误触发） */
-export const PREVIEW_SHOW_DELAY = 200
+/** hover 显示延迟：鼠标停顿 1s 才出现预览（防快速划过列表误触发） */
+export const PREVIEW_SHOW_DELAY = 1000
 /** 移出后关闭延迟（给滑入浮层留出窗口） */
 export const PREVIEW_HIDE_DELAY = 150
 

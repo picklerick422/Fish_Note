@@ -121,6 +121,23 @@ async function callChat(messages: AIChatMessage[], opts?: StreamOptions): Promis
   return full
 }
 
+/**
+ * FishNote 内置功能清单（注入计划类提示词，引导 AI 把任务落地到具体功能动作，
+ * 而不是泛泛的「复习单词」「练写作」——软件里能直接做的事就不需要额外找工具）。
+ * 与雅思备考相关的条目重点列出，学习/雅思场景生成计划时优先引用。
+ */
+const FISHNOTE_FEATURES_PROMPT = `FishNote 内置功能（生成计划时尽量把任务落到这些具体功能上，计划才可执行）：
+- 便签：Markdown 笔记，支持笔记本/标签/置顶，随手记录与检索
+- 回忆书：AI 对话式记忆检索，用自然语言提问即可召回历史便签
+- 报告：AI 自动生成日报/周报/月报
+- 雅思备考助手（学习场景重点利用）：
+  · 词汇闪卡：从文章提取生词，翻卡复习，词库管理，可双向复习
+  · 写作批改：AI 四维度评分（TR/CC/LR/GRA）+ 逐句修改建议，可练历年真题
+  · 学习计划：按目标分数与考试日期生成分阶段备考方案，到期任务自动出现在首页今日计划
+  · 番茄钟：专注计时，可与学习任务绑定
+
+落地写法：学习/雅思类任务优先写成具体功能动作（如「用词汇闪卡复习 20 个生词」「在写作批改中完成一篇 Task 2 并查看逐句建议」「开 25 分钟番茄钟做精听」），不要写泛泛的「复习单词」「练写作」。`
+
 /** 根据场景和时间范围构建计划生成 system prompt */
 function buildPlanSystemPrompt(today: string, timeRange: PlanTimeRange, scenario: PlanScenario): string {
   const timeLabels: Record<PlanTimeRange, string> = {
@@ -148,7 +165,8 @@ function buildPlanSystemPrompt(today: string, timeRange: PlanTimeRange, scenario
     study: {
       label: '学习充电',
       extra:
-        '把学习目标拆解为可执行的步骤，每步有明确的学习产出（如"完成第三章练习题""整理 React hooks 笔记"）。安排复习回顾时间点。',
+        '把学习目标拆解为可执行的步骤，每步有明确的学习产出（如"完成第三章练习题""整理 React hooks 笔记"）。安排复习回顾时间点。' +
+        '涉及雅思备考的任务，优先落在「雅思备考助手」的具体功能上（词汇闪卡/写作批改/学习计划/番茄钟，见下方功能清单）。',
     },
     life: {
       label: '生活综合',
@@ -176,6 +194,8 @@ function buildPlanSystemPrompt(today: string, timeRange: PlanTimeRange, scenario
 ${range}
 
 ${extra}
+
+${FISHNOTE_FEATURES_PROMPT}
 
 计划条数由输入内容自然决定：覆盖输入中的全部要点，模糊的事项可拆成可执行的子步骤；最多补充 1~2 条与输入强相关的衍生项（如准备、复盘），严禁添加与输入无关的任务。不要为了凑数凭空添加或强行合并。
 
@@ -441,6 +461,7 @@ class OpenAIProvider implements AIProvider {
       (fullPlan ? `今日计划完整笔记（含摘要，供整体理解当天计划）：\n${fullPlan}\n\n` : '') +
       `用户当前选中的条目：${input.item.text}（优先级 ${input.item.priority}${input.item.period ? `，时段 ${input.item.period}` : ''}${input.item.note ? `，备注：${input.item.note}` : ''}）\n\n` +
       (input.history.length > 0 ? `对话历史（供连贯修改参考）：\n${historyText}\n\n` : '') +
+      `${FISHNOTE_FEATURES_PROMPT}\n\n` +
       '请按用户指令修改选中条目，规则：\n' +
       '1. 先输出一句简短中文说明（50 字内，说明修改思路）\n' +
       '2. 再输出 JSON 代码块 ```plan-json\n[{...}]\n```，数组为修改后的计划条目（1~N 条，替换原条目；多条时按执行顺序排列）。字段：\n' +

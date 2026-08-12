@@ -223,7 +223,8 @@ export default function QuickCapture() {
       transition={{ delay: 0.32, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
       className={cn(
         'col-span-12 flex flex-col rounded-xl border bg-surface p-6 transition-shadow duration-200',
-        focused ? 'border-ai-500/60 shadow-ai' : 'border-line shadow-card',
+        // 聚焦态只留紫环：shadow-ai 自带 1px 紫描边，border 叠上去在深色下会发白发亮，置透明
+        focused ? 'border-transparent shadow-ai' : 'border-line shadow-card',
       )}
     >
       {/* 标题行 */}

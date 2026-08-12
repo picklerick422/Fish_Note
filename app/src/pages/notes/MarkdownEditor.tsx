@@ -1,7 +1,8 @@
 /**
  * 源码编辑器：等宽字体 + 行号 + 当前行高亮 + 轻量语法高亮覆盖层 + AI 幽灵补全。
  * 技术方案：透明文字的 textarea 叠在同字距的 <pre> 高亮层上（业界经典方案），
- * 幽灵补全以灰色斜体内联在高亮层光标处，气泡「Tab 接受 · Esc 忽略」按光标坐标定位。
+ * 幽灵补全以灰色斜体内联在高亮层光标处，气泡「Tab 接受 · Esc 忽略」位于光标上方
+ * （不遮挡新生成的文字），光标贴顶时翻到下方。
  */
 import {
   useCallback,
@@ -54,6 +55,7 @@ export default function MarkdownEditor({
   const gutterRef = useRef<HTMLDivElement>(null)
   const caretMarkRef = useRef<HTMLSpanElement>(null)
   const ghostBoxRef = useRef<HTMLDivElement>(null)
+  const tipRef = useRef<HTMLSpanElement>(null)
 
   const [ghost, setGhost] = useState<Ghost | null>(null)
   const [cursor, setCursor] = useState(0)
@@ -189,17 +191,21 @@ export default function MarkdownEditor({
     }
   }
 
-  /** 把「Tab 接受」气泡定位到光标处（相对 wrapper 坐标） */
+  /** 把「Tab 接受」气泡定位到光标处（相对 wrapper 坐标）。
+   *  提示条默认放在光标上方 —— 下方会压住刚生成的幽灵文字；光标贴顶部放不下时翻回下方。 */
   const positionGhostBox = useCallback(() => {
     const box = ghostBoxRef.current
     const mark = caretMarkRef.current
     const wrap = wrapRef.current
-    if (!box || !mark || !wrap) return
+    const tip = tipRef.current
+    if (!box || !mark || !wrap || !tip) return
     const m = mark.getBoundingClientRect()
     const w = wrap.getBoundingClientRect()
     const left = Math.min(Math.max(8, m.left - w.left), w.width - 160)
     box.style.left = `${left}px`
     box.style.top = `${m.top - w.top}px`
+    const TIP_H = 26
+    tip.style.top = m.top - w.top >= TIP_H + 6 ? `${-TIP_H - 6}px` : '24px'
   }, [])
 
   const handleScroll = () => {
@@ -310,7 +316,10 @@ export default function MarkdownEditor({
             className="pointer-events-none absolute z-30"
             style={{ left: 64, top: 40 }}
           >
-            <span className="absolute top-[24px] flex items-center gap-1 whitespace-nowrap rounded-sm bg-ai-50 px-1.5 py-0.5 text-sm text-ai-500 shadow-card">
+            <span
+              ref={tipRef}
+              className="absolute flex items-center gap-1 whitespace-nowrap rounded-sm bg-ai-50 px-1.5 py-0.5 text-sm text-ai-500 shadow-card"
+            >
               <kbd className="rounded border border-ai-400/40 bg-surface px-1 font-mono text-2xs">Tab</kbd>
               接受 ·
               <kbd className="rounded border border-ai-400/40 bg-surface px-1 font-mono text-2xs">Esc</kbd>

@@ -236,6 +236,18 @@ function buildPlanMock(raw: string, timeRange: PlanTimeRange, scenario: PlanScen
         period: 'evening',
       })
     }
+    // 学习场景 + 输入涉及雅思：补一条落到词汇闪卡的功能任务（镜像真实 AI 的功能引导）
+    if (scenario === 'study' && /雅思|ielts|单词|词汇|闪卡|写作|口语|听力|备考|真题/i.test(raw)) {
+      items.push({
+        id: `pi-${items.length}`,
+        text: '📖 打开雅思词汇闪卡，复习 10 个生词',
+        done: false,
+        order: items.length,
+        priority: 'medium',
+        note: '预估 15 分钟',
+        period: 'evening',
+      })
+    }
   }
 
   const priorityLabel = { high: '🔴 高优', medium: '🟡 中优', low: '🟢 低优' }

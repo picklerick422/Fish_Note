@@ -45,6 +45,7 @@ function EditPopover({
 }) {
   const [text, setText] = useState(item.text)
   const [priority, setPriority] = useState<PlanPriority>(item.priority)
+  const [period, setPeriod] = useState<PlanPeriod | undefined>(item.period)
   const [dueDate, setDueDate] = useState(item.dueDate ?? '')
   const [note, setNote] = useState(item.note)
   const boxRef = useRef<HTMLDivElement>(null)
@@ -99,6 +100,30 @@ function EditPopover({
         ))}
       </div>
 
+      <label className="mb-1.5 block text-sm text-ink-400">时段（再次点击已选时段可取消）</label>
+      <div className="mb-3 flex gap-2">
+        {(['morning', 'afternoon', 'evening'] as PlanPeriod[]).map((p) => (
+          <button
+            key={p}
+            onClick={() => setPeriod(period === p ? undefined : p)}
+            className={cn(
+              'rounded-sm px-3 py-1 text-sm font-medium transition-colors',
+              period === p
+                ? 'border border-current text-white'
+                : 'border border-line bg-surface text-ink-500 hover:bg-subtle',
+            )}
+            style={
+              period === p
+                ? // 选中色按时段语义：上午=amber（晨光）、下午=品牌蓝、晚上=主题紫
+                  { backgroundColor: p === 'morning' ? 'var(--amber)' : p === 'afternoon' ? 'var(--brand-500)' : 'var(--ai-500)' }
+                : {}
+            }
+          >
+            {PERIOD_META[p].icon} {PERIOD_META[p].label}
+          </button>
+        ))}
+      </div>
+
       <label className="mb-1.5 block text-sm text-ink-400">备注</label>
       <input
         type="text"
@@ -125,7 +150,7 @@ function EditPopover({
         </button>
         <button
           onClick={() => {
-            onSave({ text: text.trim() || item.text, priority, note: note.trim(), dueDate: dueDate || undefined })
+            onSave({ text: text.trim() || item.text, priority, period, note: note.trim(), dueDate: dueDate || undefined })
             onClose()
           }}
           className="rounded-sm bg-ai-500 px-4 py-1.5 text-sm font-medium text-white hover:bg-ai-600"

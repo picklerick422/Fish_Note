@@ -524,9 +524,24 @@ export default function FishAssistant() {
           : undefined
       }
     >
-      {/* 常驻内容层：空态场景 / 消息列表 + 输入条。功能子页打开时隐藏但保持挂载，
-          保证回忆书浮动相位在模式切换与子页往返间不重置 */}
-      <div className={`flex min-h-0 flex-1 flex-col ${isFeature ? 'invisible' : ''}`}>
+      {/* 常驻内容层：空态场景 / 消息列表 + 输入条。功能子页打开时淡出后隐藏（保持挂载，
+          保证回忆书浮动相位在模式切换与子页往返间不重置）。
+          淡出替代瞬时 invisible：底部输入条随过渡一起消失，而不是子页加载后突兀弹走；
+          visibility 在淡出结束后才翻 hidden（framer 支持按 delay 分属性过渡），
+          返回时立即恢复可见并淡入，与子页退出动画交叉淡变。 */}
+      <motion.div
+        initial={false}
+        animate={{
+          opacity: isFeature ? 0 : 1,
+          visibility: isFeature ? 'hidden' : 'visible',
+        }}
+        transition={{
+          opacity: { duration: 0.18, ease: 'easeOut' },
+          visibility: { delay: isFeature ? 0.18 : 0 },
+        }}
+        aria-hidden={isFeature}
+        className="flex min-h-0 flex-1 flex-col"
+      >
         {messages.length === 0 ? (
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className="flex min-h-full flex-col items-center justify-center px-4 py-6">
@@ -554,11 +569,13 @@ export default function FishAssistant() {
         )}
         {chatInputBar}
         {sourceDrawer}
-      </div>
+      </motion.div>
 
       {/* ═══ IELTS 功能子页面：绝对定位覆盖，常驻内容层在其下保持挂载 ═══ */}
-      {isFeature && (
-        <AnimatePresence mode="wait">
+      {/* AnimatePresence 必须常驻挂载、条件写在内部：写在外部会在 isFeature 翻转时整个
+          卸载，子页的 exit 动画从不执行 —— 返回雅思中心时子页是瞬移消失而非滑出 */}
+      <AnimatePresence mode="wait">
+        {isFeature && (
           <div key={activeFeature} className="absolute inset-0 z-10 flex flex-col">
             <FeatureShell
               title={FEATURE_LABELS[activeFeature ?? ''] ?? ''}
@@ -581,8 +598,8 @@ export default function FishAssistant() {
               {renderFeature()}
             </FeatureShell>
           </div>
-        </AnimatePresence>
-      )}
+        )}
+      </AnimatePresence>
 
       {/* 收藏 AI 答案为知识卡片 */}
       <ConfirmCardDialog
