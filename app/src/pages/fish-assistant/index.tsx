@@ -37,14 +37,14 @@ import FeatureShell from './FeatureShell'
 import WritingTab, { type WritingTabHandle } from './WritingTab'
 import PlanTab from './PlanTab'
 import VocabTab, { type VocabTabHandle } from './VocabTab'
-import PomodoroTab from './PomodoroTab'
+import SpeakingTab, { type SpeakingTabHandle } from './SpeakingTab'
 import ChatTab from './ChatTab'
 
 const FEATURE_LABELS: Record<string, string> = {
   writing: '写作批改',
   plan: '学习计划',
   vocab: '词汇闪卡',
-  pomodoro: '番茄钟',
+  speaking: '口语练习',
   chat: '雅思对话',
 }
 
@@ -177,13 +177,17 @@ export default function FishAssistant() {
   const activeFeature = useIELTSStore((s) => s.activeFeature)
   const setActiveFeature = useIELTSStore((s) => s.setActiveFeature)
 
-  // 写作批改内部层级（编辑态/结果态）：结果态时顶部返回键行为变为「返回上一级（编辑态）」
+  // 写作批改内部层级（编辑态/结果态/范文解析详情页）：结果态/详情页时顶部返回键行为变为「返回上一级」
   const writingRef = useRef<WritingTabHandle>(null)
-  const [writingMode, setWritingMode] = useState<'edit' | 'result'>('edit')
+  const [writingMode, setWritingMode] = useState<'edit' | 'result' | 'analysis'>('edit')
 
   // 词汇闪卡内部层级（词汇页/闪卡复习）：复习中返回键回到词汇页
   const vocabRef = useRef<VocabTabHandle>(null)
   const [vocabMode, setVocabMode] = useState<'overview' | 'review'>('overview')
+
+  // 口语练习内部层级（选题首页/练习/结果）：练习与结果中返回键回到选题首页
+  const speakingRef = useRef<SpeakingTabHandle>(null)
+  const [speakingMode, setSpeakingMode] = useState<'home' | 'practice' | 'result'>('home')
 
   // 小鱼动画控制：仅手动切换开关时播放，刷新页面/子页面返回均不播放
   const [fishAnimPlayed, setFishAnimPlayed] = useState(true)
@@ -235,8 +239,9 @@ export default function FishAssistant() {
     setActiveFeature(null)
     setWritingMode('edit')
     setVocabMode('overview')
+    setSpeakingMode('home')
     setFishAnimPlayed(true) // 从子页面返回 → 不播动画
-  }, [setIELTSView, setActiveFeature, setWritingMode, setVocabMode, setFishAnimPlayed])
+  }, [setIELTSView, setActiveFeature, setWritingMode, setVocabMode, setSpeakingMode, setFishAnimPlayed])
 
   const setPending = useCallback((id: string | null) => {
     pendingRef.current = id
@@ -258,7 +263,9 @@ export default function FishAssistant() {
         ? '问它任何关于你记录过的事'
         : ieltsView === 'hub'
           ? '雅思学习助手'
-          : `雅思 · ${FEATURE_LABELS[activeFeature ?? ''] ?? ''}`,
+          : writingMode === 'analysis' && activeFeature === 'writing'
+            ? '雅思 · 范文解析'
+            : `雅思 · ${FEATURE_LABELS[activeFeature ?? ''] ?? ''}`,
       actions: (
         <div className="flex items-center gap-3">
           {messages.length > 0 && (
@@ -280,7 +287,7 @@ export default function FishAssistant() {
         </div>
       ),
     },
-    [ieltsEnabled, ieltsView, activeFeature, messages.length],
+    [ieltsEnabled, ieltsView, activeFeature, writingMode, messages.length],
   )
 
   /* ── 派生数据 ── */
@@ -437,7 +444,7 @@ export default function FishAssistant() {
       case 'writing': return <WritingTab ref={writingRef} onModeChange={setWritingMode} />
       case 'plan': return <PlanTab />
       case 'vocab': return <VocabTab ref={vocabRef} onModeChange={setVocabMode} />
-      case 'pomodoro': return <PomodoroTab />
+      case 'speaking': return <SpeakingTab ref={speakingRef} onModeChange={setSpeakingMode} />
       case 'chat': return <ChatTab />
       default: return null
     }
@@ -578,18 +585,29 @@ export default function FishAssistant() {
         {isFeature && (
           <div key={activeFeature} className="absolute inset-0 z-10 flex flex-col">
             <FeatureShell
-              title={FEATURE_LABELS[activeFeature ?? ''] ?? ''}
-              // 返回键分级：写作批改结果态 → 返回编辑态；词汇闪卡复习 → 返回词汇页；其余 → 返回雅思中心
+              // 标题分级：写作批改的范文解析详情页显示「范文解析」，其余按功能名
+              title={
+                activeFeature === 'writing' && writingMode === 'analysis'
+                  ? '范文解析'
+                  : (FEATURE_LABELS[activeFeature ?? ''] ?? '')
+              }
+              // 返回键分级：写作批改结果态/范文解析详情页 → 返回编辑态；词汇闪卡复习 → 返回词汇页；
+              // 口语练习练习中/结果页 → 返回选题首页（练习中由 SpeakingTab 内处理草稿确认）；其余 → 返回雅思中心
               backLabel={
-                activeFeature === 'writing' && writingMode === 'result' ? '返回编辑'
+                activeFeature === 'writing' && (writingMode === 'result' || writingMode === 'analysis') ? '返回编辑'
                   : activeFeature === 'vocab' && vocabMode === 'review' ? '退出复习'
-                    : '返回'
+                    : activeFeature === 'speaking' && speakingMode !== 'home' ? '返回选题'
+                      : '返回'
               }
               onBack={() => {
                 if (activeFeature === 'writing' && writingMode === 'result') {
                   writingRef.current?.backToEdit()
+                } else if (activeFeature === 'writing' && writingMode === 'analysis') {
+                  writingRef.current?.exitAnalysis()
                 } else if (activeFeature === 'vocab' && vocabMode === 'review') {
                   vocabRef.current?.backToOverview()
+                } else if (activeFeature === 'speaking' && speakingMode !== 'home') {
+                  speakingRef.current?.backToHome()
                 } else {
                   handleBackToHub()
                 }
@@ -621,7 +639,7 @@ export default function FishAssistant() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="rounded-sm">取消</AlertDialogCancel>
-            <AlertDialogAction className="rounded-sm bg-red text-white hover:bg-red/90" onClick={handleClear}>
+            <AlertDialogAction className="rounded-sm bg-red text-white hover:bg-red" onClick={handleClear}>
               清空对话
             </AlertDialogAction>
           </AlertDialogFooter>

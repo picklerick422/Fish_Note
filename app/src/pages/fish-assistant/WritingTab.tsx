@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import { FileText, History, Sparkles } from 'lucide-react'
-import type { WritingEssay, WritingTopic, WritingTopicType } from '@/types'
+import type { ModelEssayAnalysisRecord, WritingEssay, WritingTopic, WritingTopicType } from '@/types'
 import { getAIProvider, isAbortError } from '@/ai'
 import { notify } from '@/lib/toast'
 import { useIELTSStore } from '@/store/useIELTSStore'
@@ -22,6 +22,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { ActionButton, CardHead, FieldLabel, FeatureCard, fieldClass } from './ui'
+import EssayAnalysis from './EssayAnalysis'
 import EssayHistoryList from './EssayHistoryList'
 import ScoreTrendCard from './ScoreTrendCard'
 import TopicHistoryPanel from './TopicHistoryPanel'
@@ -33,23 +34,31 @@ const A = 'ai' as const
 /** 各题型的建议词数下限：Task 1 图表描述 150，Task 2 议论文 250 */
 const WORD_MIN: Record<WritingTopicType, number> = { task1: 150, task2: 250 }
 
+/** 写作页内部层级（顶部返回键分级用）：编辑态 → 结果态 → 范文解析详情页 */
+export type WritingMode = 'edit' | 'result' | 'analysis'
+
 /** 写作批改暴露给父组件的方法（返回键分级用） */
 export interface WritingTabHandle {
   /** 结果态 → 编辑态（题目与内容保留，旧记录保持选中） */
   backToEdit: () => void
+  /** 范文解析详情页 → 返回上一级（父组件按来源恢复编辑态/结果态） */
+  exitAnalysis: () => void
 }
 
 interface WritingTabProps {
   /** React 19：ref 作为普通 prop 传入，父组件经 useImperativeHandle 调用内部方法 */
   ref?: Ref<WritingTabHandle>
-  /** 编辑态/结果态切换通知：父组件据此让顶部返回键返回「上一级」 */
-  onModeChange?: (mode: 'edit' | 'result') => void
+  /** 内部层级切换通知：父组件据此让顶部返回键返回「上一级」 */
+  onModeChange?: (mode: WritingMode) => void
 }
 
 export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
   const essays = useIELTSStore((s) => s.essays)
   const addEssay = useIELTSStore((s) => s.addEssay)
   const deleteEssay = useIELTSStore((s) => s.deleteEssay)
+  const analysisRecords = useIELTSStore((s) => s.analysisRecords)
+  const addAnalysisRecord = useIELTSStore((s) => s.addAnalysisRecord)
+  const deleteAnalysisRecord = useIELTSStore((s) => s.deleteAnalysisRecord)
   const writingTopics = useIELTSStore((s) => s.writingTopics)
   const addWritingTopic = useIELTSStore((s) => s.addWritingTopic)
   const deleteWritingTopic = useIELTSStore((s) => s.deleteWritingTopic)
@@ -73,11 +82,18 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
   const [answerOpen, setAnswerOpen] = useState(false)
   // 批改可中止：AbortController 挂到 correctWriting 的 signal 上
   const abortRef = useRef<AbortController | null>(null)
-  // 删除二次确认：批改记录 / 出题历史共用
-  const [deleteTarget, setDeleteTarget] = useState<{ kind: 'essay'; id: string } | { kind: 'topic'; key: string } | null>(null)
+  // 删除二次确认：批改记录 / 出题历史 / 范文解析记录共用
+  const [deleteTarget, setDeleteTarget] = useState<
+    { kind: 'essay'; id: string } | { kind: 'topic'; key: string } | { kind: 'analysis'; id: string } | null
+  >(null)
   // 出题历史下拉面板（题目栏右侧按钮触发）
   const [topicPanelOpen, setTopicPanelOpen] = useState(false)
   const topicPanelTriggerRef = useRef<HTMLButtonElement>(null)
+
+  // 范文解析详情页（analysis 态）：recordId 为空 = 尚未生成完成；生成完成后落盘 analysisRecords
+  const [analysisView, setAnalysisView] = useState<{ recordId: string | null; topic: string; essay: string } | null>(null)
+  const [analysisGenerating, setAnalysisGenerating] = useState(false)
+  const [analysisError, setAnalysisError] = useState(false)
 
   const activeEssay = essays.find((e) => e.id === activeEssayId) ?? null
   const wordCount = content.trim() ? content.trim().split(/\s+/).filter(Boolean).length : 0
@@ -161,6 +177,69 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
     notify.success('范文已填入，可在此基础上修改')
   }
 
+  /* ═══ 范文解析（analysis 态）：Dialog 入口 → 详情页自动生成 → 落盘 analysisRecords ═══ */
+
+  // 生成批次号：用户中途退出或重新发起解析时，丢弃过期批次的回填，避免串页
+  const analysisRunIdRef = useRef(0)
+
+  /** 调 AI 解析范文：成功落盘 analysisRecords 并回填 recordId（详情页从「解析中」切换为结果）；失败可重试 */
+  const runAnalysis = useCallback(
+    async (topic: string, essay: string) => {
+      const runId = ++analysisRunIdRef.current
+      setAnalysisGenerating(true)
+      setAnalysisError(false)
+      try {
+        const items = await record(
+          'ielts_write',
+          `解析范文：${topic.slice(0, 30)}`,
+          getAIProvider().analyzeModelEssay({ topic, essay }),
+        )
+        if (runId !== analysisRunIdRef.current) return // 已发起新一轮解析，丢弃过期结果
+        if (items.length > 0) {
+          const rec: ModelEssayAnalysisRecord = {
+            id: uid('anl'),
+            topic,
+            modelEssay: essay,
+            items,
+            createdAt: new Date().toISOString(),
+          }
+          addAnalysisRecord(rec)
+          // 用户已退出解析页（返回/删除）→ 只落盘，不把用户拉回详情页
+          setAnalysisView((v) => (v ? { recordId: rec.id, topic, essay } : v))
+        } else {
+          setAnalysisError(true)
+        }
+      } catch {
+        if (runId !== analysisRunIdRef.current) return
+        setAnalysisError(true)
+      } finally {
+        if (runId === analysisRunIdRef.current) setAnalysisGenerating(false)
+      }
+    },
+    [record, addAnalysisRecord],
+  )
+
+  /** 从生成范文 Dialog 进入解析详情页（recordId 为空，进入后立即开始生成） */
+  const openAnalysisFromDraft = useCallback(() => {
+    if (!answerDraft.trim()) return
+    setAnswerOpen(false)
+    setAnalysisView({ recordId: null, topic: topic.trim(), essay: answerDraft.trim() })
+    void runAnalysis(topic.trim(), answerDraft.trim())
+  }, [answerDraft, topic, runAnalysis])
+
+  /** 从历史列表打开解析记录（recordId 已存在，直接展示） */
+  const openAnalysis = useCallback(
+    (id: string) => {
+      const rec = analysisRecords.find((r) => r.id === id)
+      if (!rec) return
+      setAnalysisError(false)
+      setAnalysisView({ recordId: id, topic: rec.topic, essay: rec.modelEssay })
+    },
+    [analysisRecords],
+  )
+
+  const exitAnalysis = useCallback(() => setAnalysisView(null), [])
+
   /** AI 批改：可中止（取消按钮 → abort），取消不弹错误 */
   const handleSubmit = useCallback(async () => {
     if (!topic.trim() || !content.trim() || correcting) return
@@ -212,6 +291,8 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
   const cancelCorrecting = useCallback(() => abortRef.current?.abort(), [])
 
   const openEssay = useCallback((id: string) => {
+    // 从解析详情页历史切到批改记录时退出 analysis 态（结果态展示）
+    setAnalysisView(null)
     setActiveEssayId(id)
     setShowResult(true)
   }, [])
@@ -243,12 +324,16 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
       deleteEssay(deleteTarget.id)
       if (activeEssayId === deleteTarget.id) closeResult()
       notify.success('已删除批改记录')
+    } else if (deleteTarget.kind === 'analysis') {
+      deleteAnalysisRecord(deleteTarget.id)
+      if (analysisView?.recordId === deleteTarget.id) setAnalysisView(null)
+      notify.success('已删除范文解析记录')
     } else {
       deleteWritingTopic(deleteTarget.key)
       notify.success('已删除出题记录')
     }
     setDeleteTarget(null)
-  }, [deleteTarget, deleteEssay, deleteWritingTopic, activeEssayId, closeResult])
+  }, [deleteTarget, deleteEssay, deleteAnalysisRecord, deleteWritingTopic, activeEssayId, analysisView, closeResult])
 
   const resultMode = Boolean(activeEssay && showResult)
 
@@ -259,12 +344,14 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
     ref,
     () => ({
       backToEdit: () => setShowResult(false),
+      exitAnalysis: () => setAnalysisView(null),
     }),
     [],
   )
   useEffect(() => {
-    onModeChange?.(resultMode ? 'result' : 'edit')
-  }, [resultMode, onModeChange])
+    const mode: WritingMode = analysisView ? 'analysis' : resultMode ? 'result' : 'edit'
+    onModeChange?.(mode)
+  }, [analysisView, resultMode, onModeChange])
 
   /* ═══ 三个弹窗：出题预览（可跳过动画）/ 范文预览 / 删除确认（编辑态与结果态共用） ═══ */
   const dialogs = (
@@ -279,7 +366,7 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
             </DialogTitle>
           </DialogHeader>
           {topicDraft && (
-            <div className="rounded-md border border-line bg-subtle/50 p-4">
+            <div className="rounded-md border border-line bg-subtle p-4">
               <span
                 className={cn(
                   'inline-flex rounded-full px-2 py-0.5 text-xs font-medium',
@@ -345,22 +432,30 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
               <FileText size={13} />
               填入输入框
             </AISparkleButton>
+            <AISparkleButton size="sm" disabled={generatingAnswer || !answerDraft.trim()} onClick={openAnalysisFromDraft}>
+              <Sparkles size={13} />
+              解析范文
+            </AISparkleButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* 删除二次确认（批改记录 / 出题历史） */}
+      {/* 删除二次确认（批改记录 / 范文解析 / 出题历史） */}
       <AlertDialog open={deleteTarget !== null} onOpenChange={(o) => !o && setDeleteTarget(null)}>
         <AlertDialogContent className="rounded-xl bg-surface">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-ink-900">
-              {deleteTarget?.kind === 'essay' ? '删除这篇批改记录？' : '删除这道出题记录？'}
+              {deleteTarget?.kind === 'essay'
+                ? '删除这篇批改记录？'
+                : deleteTarget?.kind === 'analysis'
+                  ? '删除这条范文解析记录？'
+                  : '删除这道出题记录？'}
             </AlertDialogTitle>
             <AlertDialogDescription>删除后不可恢复。</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="rounded-sm">取消</AlertDialogCancel>
-            <AlertDialogAction className="rounded-sm bg-red text-white hover:bg-red/90" onClick={confirmDelete}>
+            <AlertDialogAction className="rounded-sm bg-red text-white hover:bg-red" onClick={confirmDelete}>
               删除
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -369,8 +464,9 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
     </>
   )
 
-  /* ═══ 编辑态：表单卡（8col）+ 右栏（分数趋势 + 批改历史） ═══ */
-  if (!resultMode) {
+  /* ═══ 编辑态：表单卡（8col）+ 右栏（分数趋势 + 批改历史） ═══
+     注意：解析详情页优先级高于编辑态，须先排除 analysisView，否则下方分支成为死代码 */
+  if (!resultMode && !analysisView) {
     return (
       <>
         <FeatureCard span={cn('col-span-12', essays.length > 0 && 'xl:col-span-8')} index={0}>
@@ -394,7 +490,7 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
                         'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors',
                         topicPanelOpen
                           ? 'border-ai-400 bg-ai-50 text-ai-600'
-                          : 'border-line-strong/70 text-ink-500 hover:border-ai-400 hover:bg-subtle hover:text-ink-700',
+                          : 'border-line-strong text-ink-500 hover:border-ai-400 hover:bg-subtle hover:text-ink-700',
                       )}
                     >
                       <History size={12} className="text-ink-400" />
@@ -449,7 +545,7 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
                 disabled={generatingTopic}
                 className={cn(
                   'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                  'border-line-strong/70 text-ink-500 hover:border-ai-500 hover:bg-ai-500 hover:text-white disabled:opacity-50',
+                  'border-line-strong text-ink-500 hover:border-ai-500 hover:bg-ai-500 hover:text-white disabled:opacity-50',
                 )}
               >
                 <Sparkles size={12} className={cn(generatingTopic && 'animate-pulse')} />
@@ -497,7 +593,7 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
               <button
                 type="button"
                 onClick={cancelCorrecting}
-                className="inline-flex h-9 items-center gap-1.5 rounded-sm border border-line-strong/70 px-3 text-md font-medium text-ink-600 transition-colors hover:border-red hover:bg-red-soft hover:text-red"
+                className="inline-flex h-9 items-center gap-1.5 rounded-sm border border-line-strong px-3 text-md font-medium text-ink-600 transition-colors hover:border-red hover:bg-red-soft hover:text-red"
               >
                 取消批改
               </button>
@@ -507,7 +603,7 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
               onClick={handleGenerateAnswer}
               disabled={!topic.trim() || generatingAnswer}
               className={cn(
-                'inline-flex h-9 items-center gap-1.5 rounded-sm border border-line-strong/70 px-3 text-md font-medium text-ink-600 transition-colors',
+                'inline-flex h-9 items-center gap-1.5 rounded-sm border border-line-strong px-3 text-md font-medium text-ink-600 transition-colors',
                 'hover:border-ai-500 hover:bg-ai-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-50',
               )}
             >
@@ -521,16 +617,19 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
 
         </FeatureCard>
 
-        {/* 右栏：趋势卡自然高度 + 历史卡 flex-1 吃满剩余，整栏与左表单卡等高对齐 */}
-        {essays.length > 0 && (
+        {/* 右栏：趋势卡自然高度 + 历史卡 flex-1 吃满剩余，整栏与左表单卡等高对齐。
+            仅有解析记录（无批改记录）时也渲染历史栏，保证解析记录可回看 */}
+        {(essays.length > 0 || analysisRecords.length > 0) && (
           <div className="col-span-12 flex min-h-0 flex-col gap-6 xl:col-span-4">
-            <ScoreTrendCard
-              span="w-full"
-              index={1}
-              essays={essays}
-              targetScore={targetScore}
-              onPick={openEssay}
-            />
+            {essays.length > 0 && (
+              <ScoreTrendCard
+                span="w-full"
+                index={1}
+                essays={essays}
+                targetScore={targetScore}
+                onPick={openEssay}
+              />
+            )}
             <EssayHistoryList
               span="flex-1 min-h-0"
               index={2}
@@ -539,10 +638,43 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
               activeId={activeEssayId}
               onOpen={openEssay}
               onDelete={(id) => setDeleteTarget({ kind: 'essay', id })}
+              analyses={analysisRecords}
+              activeAnalysisId={null}
+              onOpenAnalysis={openAnalysis}
+              onDeleteAnalysis={(id) => setDeleteTarget({ kind: 'analysis', id })}
             />
           </div>
         )}
 
+        {dialogs}
+      </>
+    )
+  }
+
+  /* ═══ 范文解析详情页（analysis 态）：从生成范文 Dialog / 历史列表进入 ═══ */
+  if (analysisView) {
+    return (
+      <>
+        <EssayAnalysis
+          record={
+            analysisView.recordId
+              ? (analysisRecords.find((r) => r.id === analysisView.recordId) ?? null)
+              : null
+          }
+          draft={{ topic: analysisView.topic, essay: analysisView.essay }}
+          generating={analysisGenerating}
+          error={analysisError}
+          onRetry={() => void runAnalysis(analysisView.topic, analysisView.essay)}
+          onExit={exitAnalysis}
+          essays={essays}
+          essaysActiveId={activeEssayId}
+          onOpenEssay={openEssay}
+          onDeleteEssay={(id) => setDeleteTarget({ kind: 'essay', id })}
+          analyses={analysisRecords}
+          activeAnalysisId={analysisView.recordId}
+          onOpenAnalysis={openAnalysis}
+          onDeleteAnalysis={(id) => setDeleteTarget({ kind: 'analysis', id })}
+        />
         {dialogs}
       </>
     )
@@ -558,6 +690,10 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
         onModify={modifyEssay}
         onOpenEssay={openEssay}
         onDeleteEssay={(id) => setDeleteTarget({ kind: 'essay', id })}
+        analyses={analysisRecords}
+        activeAnalysisId={null}
+        onOpenAnalysis={openAnalysis}
+        onDeleteAnalysis={(id) => setDeleteTarget({ kind: 'analysis', id })}
       />
       {dialogs}
     </>

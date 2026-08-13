@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react'
-import { BookOpen, Plus, Search, Star, Trash2, Volume2 } from 'lucide-react'
+import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react'
+import { BookOpen, Languages, Plus, Search, Star, Trash2, Volume2 } from 'lucide-react'
 import type { VocabDifficulty, VocabItem } from '@/types'
+import { getAIProvider } from '@/ai'
 import { useVocabStore } from '@/store/useVocabStore'
 import { speak } from '@/lib/speak'
 import { uid } from '@/lib/utils'
@@ -42,6 +43,7 @@ export default function VocabLibrary() {
   const addVocabItems = useVocabStore((s) => s.addVocabItems)
   const removeVocabItem = useVocabStore((s) => s.removeVocabItem)
   const toggleStar = useVocabStore((s) => s.toggleStar)
+  const updateVocabItem = useVocabStore((s) => s.updateVocabItem)
 
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<ListFilter>('all')
@@ -56,7 +58,37 @@ export default function VocabLibrary() {
   const [phonetic, setPhonetic] = useState('')
   const [meaning, setMeaning] = useState('')
   const [example, setExample] = useState('')
+  const [exampleTranslation, setExampleTranslation] = useState('')
   const [addDiff, setAddDiff] = useState<VocabDifficulty>('medium')
+
+  // 一键补齐翻译：有例句但缺翻译的词条，批量一次 AI 调用生成并落盘
+  const [translating, setTranslating] = useState(false)
+  const missingTranslations = useMemo(
+    () => vocabList.filter((v) => v.exampleSentence && !v.exampleTranslation),
+    [vocabList],
+  )
+  const handleFillTranslations = useCallback(async () => {
+    if (translating || missingTranslations.length === 0) return
+    setTranslating(true)
+    try {
+      const translations = await getAIProvider().translate(
+        missingTranslations.map((v) => v.exampleSentence),
+      )
+      let filled = 0
+      missingTranslations.forEach((v, i) => {
+        const t = translations[i]?.trim()
+        if (t) {
+          updateVocabItem(v.id, { exampleTranslation: t })
+          filled++
+        }
+      })
+      notify.success(filled > 0 ? `已补齐 ${filled} 条例句翻译` : '未生成新的翻译，请重试')
+    } catch {
+      notify.error('翻译生成失败，请重试')
+    } finally {
+      setTranslating(false)
+    }
+  }, [translating, missingTranslations, updateVocabItem])
 
   const dueCount = useMemo(
     () => vocabList.filter((v) => v.nextReview <= new Date().toISOString()).length,
@@ -110,6 +142,7 @@ export default function VocabLibrary() {
       phonetic: phonetic.trim(),
       meaning: m,
       exampleSentence: example.trim(),
+      exampleTranslation: exampleTranslation.trim() || undefined,
       tag: 'IELTS',
       starred: false,
       mastery: 0,
@@ -121,7 +154,7 @@ export default function VocabLibrary() {
     addVocabItems([item])
     notify.success(`已添加 "${w}"，可立即开始复习`)
     setAddOpen(false)
-    setWord(''); setPhonetic(''); setMeaning(''); setExample(''); setAddDiff('medium')
+    setWord(''); setPhonetic(''); setMeaning(''); setExample(''); setExampleTranslation(''); setAddDiff('medium')
   }
 
   return (
@@ -160,10 +193,21 @@ export default function VocabLibrary() {
         </select>
         <button
           onClick={() => setAddOpen(true)}
-          className="flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-blue-soft px-3.5 text-md font-medium text-blue transition-shadow hover:shadow-card"
+          className="flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-blue-soft px-3.5 text-md font-medium text-blue transition-shadow hover:shadow-btn-hover"
         >
           <Plus size={15} />手动添加
         </button>
+        {missingTranslations.length > 0 && (
+          <button
+            onClick={() => void handleFillTranslations()}
+            disabled={translating}
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-line-strong px-3.5 text-md font-medium text-ink-600 transition-colors hover:border-blue hover:bg-blue-soft hover:text-blue disabled:cursor-not-allowed disabled:opacity-50"
+            title="为有例句但缺中文翻译的词条批量生成翻译"
+          >
+            <Languages size={14} className={cn(translating && 'animate-pulse')} />
+            {translating ? '翻译中…' : `补齐翻译（${missingTranslations.length}）`}
+          </button>
+        )}
       </div>
 
       {/* 过滤 chips */}
@@ -297,6 +341,16 @@ export default function VocabLibrary() {
               />
             </div>
             <div>
+              <FieldLabel htmlFor="add-example-translation">例句翻译</FieldLabel>
+              <input
+                id="add-example-translation"
+                value={exampleTranslation}
+                onChange={(e) => setExampleTranslation(e.target.value)}
+                placeholder="例句的中文翻译（可选，闪卡背面显示）"
+                className={fieldClass('blue')}
+              />
+            </div>
+            <div>
               <FieldLabel>难度</FieldLabel>
               <ChipGroup
                 accent="blue"
@@ -315,7 +369,7 @@ export default function VocabLibrary() {
               </button>
               <button
                 type="submit"
-                className="h-9 rounded-md bg-blue px-5 text-md font-medium text-white shadow-card transition-shadow hover:shadow-hover"
+                className="h-9 rounded-md bg-blue px-5 text-md font-medium text-white shadow-btn transition-shadow hover:shadow-btn-hover"
               >
                 添加
               </button>

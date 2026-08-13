@@ -8,9 +8,9 @@ import { CardHead, ChipGroup, CountPill, EASE, FeatureCard } from './ui'
 
 /** 严重程度 → 建议卡片左侧色条 + 底色（全部走令牌，深浅色自动适配） */
 const SEVERITY_STYLES: Record<string, string> = {
-  minor: 'border-l-blue/50 bg-blue-soft/30',
-  major: 'border-l-amber/50 bg-amber-soft/30',
-  critical: 'border-l-red/50 bg-red-soft/40',
+  minor: 'border-l-blue bg-blue-soft',
+  major: 'border-l-amber bg-amber-soft',
+  critical: 'border-l-red bg-red-soft',
 }
 const SEVERITY_LABELS: Record<string, string> = {
   minor: '轻微',
@@ -19,9 +19,9 @@ const SEVERITY_LABELS: Record<string, string> = {
 }
 /** 严重程度 → 原文句子着色（左栏） */
 const SENTENCE_TINT: Record<string, string> = {
-  minor: 'border-l-blue/60 bg-blue-soft/20',
-  major: 'border-l-amber/60 bg-amber-soft/20',
-  critical: 'border-l-red/60 bg-red-soft/30',
+  minor: 'border-l-blue bg-blue-soft',
+  major: 'border-l-amber bg-amber-soft',
+  critical: 'border-l-red bg-red-soft',
 }
 const SEVERITY_ORDER: Record<string, number> = { minor: 0, major: 1, critical: 2 }
 
@@ -136,7 +136,7 @@ export default function WritingCompare({ essay, index = 3 }: WritingCompareProps
       <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-12">
         {/* 左栏：原文卡（独立边框分区，与右栏建议卡区分） */}
         <div className="xl:col-span-7">
-          <div className="overflow-hidden rounded-md border border-line bg-subtle/40">
+          <div className="overflow-hidden rounded-md border border-line bg-subtle">
             <div className="flex items-center justify-between border-b border-line bg-surface px-3 py-2">
               <span className="text-sm font-medium text-ink-500">原文</span>
               <span className="text-2xs text-ink-400">{align.blocks.length} 句</span>
@@ -159,7 +159,7 @@ export default function WritingCompare({ essay, index = 3 }: WritingCompareProps
                       topSev
                         ? cn('cursor-pointer border-l-[3px] hover:brightness-95', SENTENCE_TINT[topSev])
                         : 'text-ink-600',
-                      isActive && 'bg-ai-50/60 ring-1 ring-inset ring-ai-400',
+                      isActive && 'bg-ai-50 ring-1 ring-inset ring-ai-400',
                     )}
                   >
                     <span
@@ -179,7 +179,7 @@ export default function WritingCompare({ essay, index = 3 }: WritingCompareProps
 
         {/* 右栏：建议卡（独立边框分区） */}
         <div className="xl:col-span-5">
-          <div className="overflow-hidden rounded-md border border-line bg-subtle/40">
+          <div className="overflow-hidden rounded-md border border-line bg-subtle">
             <div className="flex items-center justify-between border-b border-line bg-surface px-3 py-2">
               <span className="text-sm font-medium text-ink-500">建议</span>
               <CountPill>{filtered.length} / {suggestions.length} 条</CountPill>

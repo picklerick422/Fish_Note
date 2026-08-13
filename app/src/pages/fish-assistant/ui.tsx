@@ -26,7 +26,7 @@ import { cn } from '@/lib/utils'
 /* ══════════════ 强调色 ══════════════ */
 
 /** 每个子页有一个主强调色，用于图标、聚焦环、主按钮与进度环 */
-export type Accent = 'brand' | 'ai' | 'blue' | 'amber'
+export type Accent = 'brand' | 'ai' | 'blue' | 'amber' | 'ok'
 
 interface AccentTokens {
   /** 图标底色块 */
@@ -55,7 +55,7 @@ export const ACCENT: Record<Accent, AccentTokens> = {
   ai: {
     chip: 'bg-ai-50 text-ai-500',
     solid: 'bg-ai-500 text-white hover:bg-ai-600',
-    soft: 'bg-ai-50 text-ai-600 ring-1 ring-inset ring-ai-400/40',
+    soft: 'bg-ai-50 text-ai-600 ring-1 ring-inset ring-ai-400',
     ring: 'var(--ai-100)',
     stroke: 'var(--ai-500)',
     text: 'text-ai-600',
@@ -70,11 +70,19 @@ export const ACCENT: Record<Accent, AccentTokens> = {
   },
   amber: {
     chip: 'bg-amber-soft text-amber',
-    solid: 'bg-amber text-white hover:bg-amber/90',
-    soft: 'bg-amber-soft text-amber ring-1 ring-inset ring-amber/30',
+    solid: 'bg-amber text-white hover:bg-amber',
+    soft: 'bg-amber-soft text-amber ring-1 ring-inset ring-amber',
     ring: 'var(--amber-soft)',
     stroke: 'var(--amber)',
     text: 'text-amber',
+  },
+  ok: {
+    chip: 'bg-ok-soft text-ok',
+    solid: 'bg-ok text-white hover:bg-ok',
+    soft: 'bg-ok-soft text-ok ring-1 ring-inset ring-ok',
+    ring: 'var(--ok-soft)',
+    stroke: 'var(--ok)',
+    text: 'text-ok',
   },
 }
 
@@ -188,7 +196,9 @@ export function fieldClass(accent: Accent, extra?: string) {
       ? 'focus:border-ai-400 focus:shadow-[0_0_0_3px_var(--ai-100)]'
       : accent === 'amber'
         ? 'focus:border-amber focus:shadow-[0_0_0_3px_var(--amber-soft)]'
-        : 'focus:border-brand-400 focus:shadow-[0_0_0_3px_var(--brand-100)]',
+        : accent === 'ok'
+          ? 'focus:border-ok focus:shadow-[0_0_0_3px_var(--ok-soft)]'
+          : 'focus:border-brand-400 focus:shadow-[0_0_0_3px_var(--brand-100)]',
     extra,
   )
 }
@@ -213,7 +223,7 @@ interface ChipGroupProps<T extends string | number> {
 
 /**
  * 胶囊单选组。
- * 此前 PlanTab（×3）、VocabTab、PomodoroTab 各自内联了一份几乎相同的实现，
+ * 此前 PlanTab（×3）、VocabTab、原番茄钟 Tab 各自内联了一份几乎相同的实现，
  * 但选中态边框/底色互不相同。统一为 ring-inset，避免选中时因多出 1px
  * 边框导致胶囊尺寸跳动。
  */
@@ -276,10 +286,11 @@ export function ActionButton({
         'transition-[background-color,box-shadow,color] duration-150',
         'disabled:pointer-events-none disabled:opacity-40',
         size === 'sm' ? 'h-8 px-3.5 text-body' : 'h-10 px-5 text-md',
-        // hover 语言统一：solid 阴影加深，soft/ghost 浮现投影 + 底色变化，让可点击状态可感知
-        variant === 'solid' && cn(ACCENT[accent].solid, 'shadow-card hover:shadow-hover'),
-        variant === 'soft' && cn(ACCENT[accent].soft, 'hover:shadow-card'),
-        variant === 'ghost' && cn('bg-transparent hover:bg-subtle hover:shadow-card', ACCENT[accent].text),
+        // hover 语言统一：solid 阴影加深，soft/ghost 浮现投影 + 底色变化，让可点击状态可感知。
+        // 阴影用 --shadow-btn 系（纯黑投影）：shadow-card 深色下带白色柔光，按钮上会呈「白边框」
+        variant === 'solid' && cn(ACCENT[accent].solid, 'shadow-btn hover:shadow-btn-hover'),
+        variant === 'soft' && cn(ACCENT[accent].soft, 'hover:shadow-btn-hover'),
+        variant === 'ghost' && cn('bg-transparent hover:bg-subtle hover:shadow-btn-hover', ACCENT[accent].text),
         className,
       )}
     >

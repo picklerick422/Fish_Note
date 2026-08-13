@@ -10,6 +10,8 @@ import type {
   GenerateStudyPlanInput, StudyPlanGroup,
   KnowledgeDraft, KnowledgeLevel,
   WritingTopic, GenerateWritingTopicInput, GenerateModelAnswerInput,
+  ModelEssayAnalysisItem, AnalyzeModelEssayInput,
+  SpeakingTopic, GenerateSpeakingTopicInput, GradeSpeakingInput, GradeSpeakingResult,
 } from '@/types'
 import type { MemoryScope } from '@/pages/memory/scope'
 
@@ -125,8 +127,21 @@ export interface AIProvider {
   /** IELTS 写作随机出题（Task 1/2，prompt 级避开历史题目） */
   generateWritingTopic(input: GenerateWritingTopicInput, opts?: StreamOptions): Promise<WritingTopic>
 
+  /** IELTS 口语出题：按 Part 生成一道新题（题干级避开历史题目） */
+  generateSpeakingTopic(input: GenerateSpeakingTopicInput, opts?: StreamOptions): Promise<SpeakingTopic>
+
+  /** IELTS 口语评分：表达优化诊断 + 句式升级 + 高分表达替换 + 参考回答（组题统一评分 / 单题重写复查） */
+  gradeSpeaking(input: GradeSpeakingInput, opts?: StreamOptions): Promise<GradeSpeakingResult>
+
   /** IELTS 写作范文生成（按题目生成 9 分风格范文，支持流式） */
   generateModelAnswer(input: GenerateModelAnswerInput, opts?: StreamOptions): Promise<string>
+
+  /** IELTS 范文解析：分析范文中值得学习的优秀之处，返回 5-8 条由简入深分级的解析 */
+  analyzeModelEssay(input: AnalyzeModelEssayInput, opts?: StreamOptions): Promise<ModelEssayAnalysisItem[]>
+
+  /** 中译辅助：把若干段英文翻译成中文（返回与输入一一对应的翻译数组）。
+   *  润色双语对照与词汇例句「一键补齐翻译」共用。 */
+  translate(texts: string[], opts?: StreamOptions): Promise<string[]>
 
   /** 今日计划单条 AI 完善：多轮对话修改/拆分单条计划 */
   refinePlanItem(input: RefinePlanItemInput, opts?: StreamOptions): Promise<RefinePlanItemResult>

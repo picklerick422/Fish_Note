@@ -297,21 +297,24 @@ export default function VocabReview({ queue, initial, onExit, onDone }: VocabRev
         {/* 卡片 + 背后堆叠（抽牌效果：牌堆摊在上方，当前卡完整显示在下方前景，
             牌堆只露上缘 26/36px —— 顶部留 40px 净空给探出的堆叠边） */}
         <div className="relative mt-10 w-full">
-          {/* 堆叠卡：顶部向上探出容器（露出牌面上边缘），底部收进主卡之下被实底盖住；
-              逐张收窄 + 左右偏移 + 微旋转；z-0 低于主卡 z-10，真正藏在背后 */}
+          {/* 堆叠卡：顶部向上探出容器（露出牌面上边缘），底部收进主卡之下被实底盖住。
+              牌堆层次 = 逐张收窄（bottom 递增）+ 左右错位 + 微旋转 + 透明度递减。
+              ⚠️ 偏移/旋转必须走 framer 的 x/rotate 属性——style.transform 字符串会被
+              motion 的动画重建覆盖而失效（旧实现里两张卡完全重叠，无堆叠层次）；
+              initial={false}：切卡时牌堆直接就位，不重播入场动画，避免每切一张闪烁。 */}
           <div className="pointer-events-none absolute inset-0 z-0" aria-hidden>
             {stackCards.map((next, i) => (
               <motion.div
-                key={`${next.id}-${i}`}
-                initial={{ opacity: 0, y: -10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3, delay: 0.08 + i * 0.06, ease: EASE }}
-                className="absolute inset-x-0 rounded-xl border border-line bg-surface shadow-lg"
-                style={{
-                  top: -(26 + i * 10),
-                  bottom: 26 + i * 10,
-                  transform: `translateX(${i % 2 === 0 ? -10 : 10}px) rotate(${i % 2 === 0 ? -1.8 : 1.8}deg)`,
+                key={`stack-${next.id}-${idx + i}`}
+                initial={false}
+                animate={{
+                  opacity: 0.95 - i * 0.25,
+                  x: i % 2 === 0 ? -12 * (i + 1) : 12 * (i + 1),
+                  rotate: i % 2 === 0 ? -1.6 * (i + 1) : 1.6 * (i + 1),
                 }}
+                transition={{ duration: 0.3, ease: EASE }}
+                className="absolute inset-x-0 rounded-xl border border-line bg-surface shadow-lg"
+                style={{ top: -(26 + i * 10), bottom: 26 + i * 10 }}
               />
             ))}
           </div>
@@ -404,8 +407,10 @@ export default function VocabReview({ queue, initial, onExit, onDone }: VocabRev
                       "{current.exampleSentence}"
                     </p>
                   )}
-                  {current.sourceText && (
-                    <p className="mt-2 text-xs leading-[18px] text-white/60">原文语境：{current.sourceText}</p>
+                  {current.exampleTranslation && (
+                    <p className="mt-2 max-w-sm text-body leading-relaxed text-white/70">
+                      {current.exampleTranslation}
+                    </p>
                   )}
                 </div>
               </div>

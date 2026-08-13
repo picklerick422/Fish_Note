@@ -3,7 +3,7 @@
  * 读取 useSettingsStore 中的 baseURL / apiKey / model / temperature。
  */
 import { format } from 'date-fns'
-import type { NoteSource, PlanScenario, PlanTimeRange, ThinkingStep, CorrectWritingInput, CorrectWritingResult, GenerateVocabInput, VocabItem, GenerateStudyPlanInput, StudyPlanGroup, PlanItem, KnowledgeDraft, KnowledgeLevel, WritingTopic, WritingTopicType, GenerateWritingTopicInput, GenerateModelAnswerInput } from '@/types'
+import type { NoteSource, PlanScenario, PlanTimeRange, ThinkingStep, CorrectWritingInput, CorrectWritingResult, GenerateVocabInput, VocabItem, GenerateStudyPlanInput, StudyPlanGroup, PlanItem, KnowledgeDraft, KnowledgeLevel, WritingTopic, WritingTopicType, GenerateWritingTopicInput, GenerateModelAnswerInput, ModelEssayAnalysisItem, AnalyzeModelEssayInput, SpeakingTopic, GenerateSpeakingTopicInput, GradeSpeakingInput, GradeSpeakingResult } from '@/types'
 import { KNOWLEDGE_LEVELS, DEFAULT_KNOWLEDGE_LEVEL } from '@/types'
 import type {
   AIChatMessage,
@@ -567,16 +567,210 @@ class OpenAIProvider implements AIProvider {
     throw new Error('AI 未返回有效题目，请重试')
   }
 
+  /* ---------------- IELTS 口语：AI 出题 + 表达评分 ---------------- */
+
+  async generateSpeakingTopic(input: GenerateSpeakingTopicInput, opts?: StreamOptions): Promise<SpeakingTopic> {
+    const partDesc = input.part === 'part1' ? 'Part 1 日常问答' : input.part === 'part2' ? 'Part 2 话题卡独白' : 'Part 3 讨论观点'
+    const excludeHint = input.exclude.length > 0
+      ? `\n以下是已出过的题目，必须生成题干不同的新题（避免雷同）：\n${input.exclude.map((t) => `- ${t}`).join('\n')}`
+      : ''
+    const systemPrompt = `你是 IELTS 口语出题专家。生成一道贴近真题风格、有代表性的${partDesc}题目。
+返回 JSON 包裹在 \`\`\`speaking-topic 代码块中：
+{
+  "topic": "话题名（不超过 12 字，用于记录归属）",
+  "question": "完整题目（英文，与真题风格一致）"${input.part === 'part2' ? ',\n  "prompts": ["提示要点 1", "提示要点 2", "提示要点 3", "提示要点 4"]' : ''}
+}
+${input.part === 'part2' ? 'Part 2 的 question 为 "Describe ..." 形式的话题卡主句，prompts 给出 4 个展开提示要点。' : ''}${excludeHint}`
+    const reply = await callChat([
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: `请生成一道 IELTS 口语${input.part === 'part1' ? ' Part 1' : input.part === 'part2' ? ' Part 2' : ' Part 3'} 题目` },
+    ], opts)
+    try {
+      const m = reply.match(/```speaking-topic\s*\n([\s\S]*?)```/)
+      if (m) {
+        const parsed = JSON.parse(m[1].trim())
+        const topic = String(parsed.topic ?? '').trim()
+        const question = String(parsed.question ?? '').trim()
+        if (question) {
+          const prompts = Array.isArray(parsed.prompts)
+            ? parsed.prompts.map((p: unknown) => String(p).trim()).filter(Boolean).slice(0, 6)
+            : []
+          return { part: input.part, topic: topic || 'AI 新题', question, prompts: prompts.length ? prompts : undefined }
+        }
+      }
+    } catch { /* fallback */ }
+    throw new Error('AI 未返回有效题目，请重试')
+  }
+
+  async gradeSpeaking(input: GradeSpeakingInput, opts?: StreamOptions): Promise<GradeSpeakingResult> {
+    const partDesc = input.part === 'part1' ? 'Part 1 日常问答' : input.part === 'part2' ? 'Part 2 话题卡独白' : 'Part 3 讨论观点'
+    const recheckHint = input.recheck
+      ? '\n本轮是「根据反馈重写」后的复查：重点检查考生是否用上了上一轮建议的句式与表达，指出仍可提升的地方，语气以鼓励为主。'
+      : ''
+    const overallJson = input.recheck ? '' : '"overall": "整体点评（80-120 字，指出最大提升空间）",\n    "bandHint": "约 6.0–6.5",\n    '
+    const systemPrompt = `你是资深 IELTS 口语考官兼表达教练。你的目标不是打分，而是帮考生练出更地道的表达和更高级的句式。${recheckHint}
+考生正在练习${partDesc}。对考生的每个回答给出：
+1. diagnosis：一段问题诊断（语法错误、用词重复、句式单一、中式表达等），引用考生原句具体指出；
+2. upgrades：2 条句式升级建议（before 为考生原句摘录，after 为改写后的高分句式，note 用中文说明升级了什么手法，如从句、强调句、虚拟语气倒装）；
+3. expressions：2-3 个高分表达替换（phrase 为地道短语、meaning 为中文释义、example 为例句）；
+4. referenceAnswer：一段 80-120 词的参考回答，体现上述句式与表达。
+${input.recheck ? '' : '另外给出 overall 与 bandHint。'}
+返回 JSON 包裹在 \`\`\`speaking-grade 代码块中，items 数量与输入题目一一对应：
+{
+    ${overallJson}"items": [
+    { "diagnosis": "...", "upgrades": [{ "before": "...", "after": "...", "note": "..." }], "expressions": [{ "phrase": "...", "meaning": "...", "example": "..." }], "referenceAnswer": "..." }
+  ]
+}`
+    const payload = input.items
+      .map((it, i) => `【第${i + 1}题】${it.question}${it.prompts?.length ? `\n提示要点：${it.prompts.join('；')}` : ''}\n考生回答：\n${it.answer}`)
+      .join('\n\n')
+    const reply = await callChat([
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: `话题：${input.topic}\n\n${payload}` },
+    ], opts)
+    return this._parseSpeakingGrade(reply, input)
+  }
+
+  private _parseSpeakingGrade(reply: string, input: GradeSpeakingInput): GradeSpeakingResult {
+    /* 模型 JSON 原始形状：字段一律 unknown，逐项清洗 */
+    interface RawUpgrade { before?: unknown; after?: unknown; note?: unknown }
+    interface RawExpression { phrase?: unknown; meaning?: unknown; example?: unknown }
+    interface RawGradeItem { diagnosis?: unknown; upgrades?: unknown; expressions?: unknown; referenceAnswer?: unknown }
+    try {
+      const m = reply.match(/```speaking-grade\s*\n([\s\S]*?)```/)
+      if (m) {
+        const parsed = JSON.parse(m[1].trim())
+        const items = Array.isArray(parsed.items)
+          ? parsed.items.slice(0, input.items.length).map((it: RawGradeItem) => ({
+              diagnosis: String(it?.diagnosis ?? '').trim(),
+              upgrades: Array.isArray(it?.upgrades)
+                ? it.upgrades.slice(0, 4).map((u: RawUpgrade) => ({
+                    before: String(u?.before ?? '').trim(),
+                    after: String(u?.after ?? '').trim(),
+                    note: String(u?.note ?? '').trim(),
+                  })).filter((u) => u.after.length > 0)
+                : [],
+              expressions: Array.isArray(it?.expressions)
+                ? it.expressions.slice(0, 5).map((e: RawExpression) => ({
+                    phrase: String(e?.phrase ?? '').trim(),
+                    meaning: String(e?.meaning ?? '').trim(),
+                    example: String(e?.example ?? '').trim(),
+                  })).filter((e) => e.phrase.length > 0)
+                : [],
+              referenceAnswer: String(it?.referenceAnswer ?? '').trim(),
+            }))
+          : []
+        if (items.length > 0) {
+          const overall = input.recheck ? undefined : String(parsed.overall ?? '').trim()
+          const bandHint = input.recheck ? undefined : String(parsed.bandHint ?? '').trim()
+          return { overall, bandHint, items }
+        }
+      }
+    } catch { /* fallback */ }
+    throw new Error('AI 未返回有效评分，请重试')
+  }
+
   async generateModelAnswer(input: GenerateModelAnswerInput, opts?: StreamOptions): Promise<string> {
     const isTask1 = input.type === 'task1'
-    const systemPrompt = `你是 IELTS 写作范文专家，按 8.5-9.0 分标准写一篇${isTask1 ? 'Task 1 图表描述' : 'Task 2 议论文'}范文。
-要求：结构清晰（引言-主体-结论），Task 2 明确立场并展开论证；词汇多样、句式复杂多变；直接输出范文正文，不要任何前后缀或解释说明。`
+    const systemPrompt = isTask1
+      ? `你是 IELTS 写作范文专家，按 8.5-9.0 分标准撰写 Task 1 图表描述范文。
+
+【结构】引言（改写题干）→ Overview 段（概括总体趋势与显著特征，不含具体数字）→ 主体 1-2 段（按类别或时间段分组，选 2-3 个关键数据做对比：最大值/最小值、最大增幅/降幅、交叉点、转折点）。只描述图表事实，不推测原因。
+
+【语言】时态与图表时间一致（过去数据用过去时）；使用趋势动词与程度副词（rise/climb/plunge/level off 等）和比较句式（while/compared with/three times as...as）；避免机械重复 "it can be seen that"。开头必须改写题干，禁止 "The chart shows that..." 直抄式开头。
+
+【输出】只输出范文正文（约 150-180 词），分段落，不要任何标题、前后缀或解释。`
+      : `你是 IELTS 写作范文专家，按 8.5-9.0 分标准撰写 Task 2 议论文范文。
+
+【结构】先识别题型并采用对应结构：
+- Discuss both views：引言（改写题干 + 表明己见）→ 第一方观点段 → 第二方观点段 → 己见段 → 结论
+- Opinion（agree/disagree / extent）：引言（明确立场）→ 两个论证段 → 让步+反驳段 → 结论
+- Problem-solution：引言 → 问题段（2-3 个问题）→ 解决方案段（对应问题逐一回应）→ 结论
+主体段每段一个中心论点，按「主题句 → 展开解释 → 具体例证」推进，观点要有延展深度而非空洞罗列。
+
+【语言】
+- 开头必须改写题干（paraphrase），禁止 "Nowadays"、"With the development of..." 等模板化开头
+- 词汇精确多样，使用自然搭配与学术表达，避免中式英语与空泛套话，不堆砌生僻词
+- 句式长短交错，复合句、分词、从句、条件句等混合使用，句式多样但不牺牲准确性
+- 衔接自然，段间逻辑递进，连接词使用多样，避免 first/second/finally 机械罗列
+- 结论总结全文观点，不引入新论点
+
+【输出】只输出范文正文（约 280-320 词），分段落，不要任何标题、前后缀或解释。`
     return callChat([
       { role: 'system', content: systemPrompt },
       { role: 'user', content: isTask1
-        ? `图表题：${input.topic}\n请写 Task 1 范文（约 150-180 词）：概述总体趋势 + 2-3 个关键数据对比，使用数据比较句式。`
-        : `题目：${input.topic}\n请写 Task 2 范文（250-350 词）。` },
+        ? `图表题：${input.topic}\n请写 Task 1 范文。`
+        : `题目：${input.topic}\n请写 Task 2 范文。` },
     ], opts)
+  }
+
+  /* ---------------- IELTS 范文解析 ---------------- */
+
+  /** 范文解析：分析范文中值得学习的优秀之处，5-8 条按难度由简入深（入门→进阶→高阶），并返回亮点所在句子序号供原文标注 */
+  async analyzeModelEssay(input: AnalyzeModelEssayInput, opts?: StreamOptions): Promise<ModelEssayAnalysisItem[]> {
+    const systemPrompt = `你是 IELTS 写作老师，专门帮备考雅思的考生从范文中提取能直接复用的提升点。
+分析下面这篇范文，找出 5-8 条优秀、值得学习的地方，返回纯 JSON 数组（不要代码块包裹），按学习难度由简入深排序：
+- basic（入门）：地道词汇、固定搭配、自然表达 —— 目标 6 分以下的考生优先补这些
+- advanced（进阶）：句式结构、语法亮点 —— 目标 6-7 分的考生重点学
+- expert（高阶）：衔接手法、论证逻辑、段落推进 —— 目标 7.5+ 冲高分的考生钻研
+
+每项固定字段：
+{ "level": "basic" 或 "advanced" 或 "expert",
+  "sentenceIndex": 亮点所在句在范文中的序号（整数，从 0 开始数；句子按句号/问号/感叹号后跟空格或换行为界切分，一条解析对应一个句子序号），
+  "excerpt": "原文摘录（必须与范文原句逐字一致，含标点）",
+  "highlight": "亮点说明：结合 IELTS 四项评分标准（Task Response / Coherence & Cohesion / Lexical Resource / Grammatical Range）讲清楚它好在哪、主要提升了哪个维度；面向考生写——「考官眼里这句话意味着什么」「6 分考生通常只写 XXX，差别在哪」，不要空泛套话",
+  "transfer": "迁移建议：先说明怎么用进自己的作文，再必须给出「例句：」开头的完整可套用例句——用范文中的这个句式/搭配/论证手法，写一个考生作文里能直接替换使用的同构句子" }
+
+每个 sentenceIndex 只能出现一次；同一句里有多个亮点时只保留最重要的一条。`
+    const reply = await callChat([
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: `题目：${input.topic}\n\n范文：\n${input.essay}` },
+    ], opts)
+    try {
+      const json = reply.replace(/```json\s*|```/g, '').trim()
+      const arr = JSON.parse(json)
+      if (Array.isArray(arr)) {
+        const items = arr
+          .filter((it) => it && typeof it.excerpt === 'string' && it.highlight)
+          .map((it) => ({
+            level: (['basic', 'advanced', 'expert'].includes(it.level) ? it.level : 'basic') as ModelEssayAnalysisItem['level'],
+            // 序号非法（非整数/负数）则置 undefined，前端走字符串匹配兜底
+            sentenceIndex:
+              typeof it.sentenceIndex === 'number' && Number.isInteger(it.sentenceIndex) && it.sentenceIndex >= 0
+                ? it.sentenceIndex
+                : undefined,
+            excerpt: String(it.excerpt ?? '').trim(),
+            highlight: String(it.highlight ?? '').trim(),
+            transfer: String(it.transfer ?? '').trim(),
+          }))
+          .filter((it) => it.excerpt && it.highlight)
+        // 防御：按难度由简入深排序（basic → advanced → expert），保证展示顺序稳定
+        const order = { basic: 0, advanced: 1, expert: 2 } as const
+        return items.sort((a, b) => order[a.level] - order[b.level])
+      }
+    } catch { /* fallback */ }
+    throw new Error('范文解析结果解析失败')
+  }
+
+  /* ---------------- IELTS 写作：中译辅助 ---------------- */
+
+  /** 中译辅助：一次调用翻译 N 段英文，返回与输入一一对应的中文数组（JSON 交换） */
+  async translate(texts: string[], opts?: StreamOptions): Promise<string[]> {
+    if (texts.length === 0) return []
+    const systemPrompt = `你是中英翻译专家。把用户提供的每段英文翻译成地道、通顺的中文，保留原段落结构（段落内换行保留）。
+返回纯 JSON 数组（不要代码块包裹），与输入段落一一对应，例如：["第一段译文", "第二段译文"]`
+    const reply = await callChat([
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: JSON.stringify(texts) },
+    ], opts)
+    try {
+      const json = reply.replace(/```json\s*|```/g, '').trim()
+      const arr = JSON.parse(json)
+      if (Array.isArray(arr) && arr.length === texts.length) {
+        return arr.map((t) => String(t ?? ''))
+      }
+    } catch { /* fallback */ }
+    throw new Error('翻译结果解析失败')
   }
 
   /* ---------------- IELTS 词汇生成 ---------------- */
@@ -585,7 +779,7 @@ class OpenAIProvider implements AIProvider {
     const diffHint = input.difficulty === 'easy' ? '四级核心词' : input.difficulty === 'medium' ? '雅思 6-7 分高频词' : '雅思 7.5+ 学术词汇'
     const excludeHint = input.excludeWords?.length ? `排除以下词（太简单）：${input.excludeWords.join(', ')}` : ''
     const systemPrompt = `你是 IELTS 词汇老师。从文章中挑选 ${input.count || 8} 个${diffHint}。${excludeHint}
-返回纯 JSON 数组（不要代码块包裹），每项含：word, phonetic(音标), meaning(中文释义), exampleSentence(文章原文例句), difficulty("${input.difficulty}")`
+返回纯 JSON 数组（不要代码块包裹），每项含：word, phonetic(音标), meaning(中文释义), exampleSentence(文章原文例句), exampleTranslation(例句的中文翻译), difficulty("${input.difficulty}")`
     const reply = await callChat([
       { role: 'system', content: systemPrompt },
       { role: 'user', content: input.text },
@@ -604,6 +798,7 @@ class OpenAIProvider implements AIProvider {
           phonetic: item.phonetic || '',
           meaning: item.meaning || '',
           exampleSentence: item.exampleSentence || '',
+          exampleTranslation: item.exampleTranslation || '',
           tag: 'IELTS',
           starred: false,
           mastery: 0,

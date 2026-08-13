@@ -58,7 +58,8 @@ const AISparkleButton = forwardRef<HTMLButtonElement, AISparkleButtonProps>(func
         />
       )}
       {showIcon && <Sparkles size={16} className={loading ? 'animate-pulse' : undefined} />}
-      <span className="relative">{children}</span>
+      {/* inline-flex：children 里的图标（preflight 将 svg 设为 display:block）与文字保持同行不折行 */}
+      <span className="relative inline-flex items-center">{children}</span>
     </motion.button>
   )
 })

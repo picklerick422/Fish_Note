@@ -10,6 +10,8 @@ import type {
   GenerateStudyPlanInput, StudyPlanGroup,
   KnowledgeDraft,
   WritingTopic, GenerateWritingTopicInput, GenerateModelAnswerInput,
+  ModelEssayAnalysisItem, AnalyzeModelEssayInput,
+  SpeakingTopic, GenerateSpeakingTopicInput, GradeSpeakingInput, GradeSpeakingResult,
 } from '@/types'
 import { KNOWLEDGE_LEVELS, DEFAULT_KNOWLEDGE_LEVEL } from '@/types'
 import type {
@@ -693,12 +695,103 @@ class MockEngine implements AIProvider {
     return topic
   }
 
+  /* ---------------- IELTS 口语：AI 出题 + 表达评分（固定题库演示） ---------------- */
+
+  async generateSpeakingTopic(input: GenerateSpeakingTopicInput, opts?: StreamOptions): Promise<SpeakingTopic> {
+    await sleep(900)
+    throwIfAborted(opts?.signal)
+    const bank = MOCK_SPEAKING_BANK[input.part]
+    // 避重：优先取未出过的题（按题干全文匹配）；题库出完则循环第一道
+    const fresh = bank.find((t) => !input.exclude.includes(t.question))
+    const topic = fresh ?? bank[0]
+    recordTokens(`speaking-topic ${input.part}`, topic.question)
+    return topic
+  }
+
+  async gradeSpeaking(input: GradeSpeakingInput, opts?: StreamOptions): Promise<GradeSpeakingResult> {
+    await sleep(1200)
+    throwIfAborted(opts?.signal)
+    const items = input.items.map((it) => {
+      const before = firstSentence(it.answer)
+      if (input.recheck) {
+        return {
+          diagnosis: `复查：这一版比上一轮有明显进步，内容更具体、结构更完整。还可以继续打磨：句与句之间多用连接词衔接，收尾时回扣题目观点，让回答更有整体感。`,
+          upgrades: [
+            { before, after: `What strikes me most is that ${before.toLowerCase().replace(/[.!?。！？]$/, '')}, which has genuinely changed the way I look at things.`, note: '升级为「强调句 + 非限制性定语从句」，观点更突出、衔接更紧凑。' },
+            { before, after: `Had I not gone through this, I would never have realised how much it could teach me.`, note: '虚拟语气倒装句式，适合在结尾升华观点，是 7+ 分的标志性句式。' },
+          ],
+          expressions: [
+            { phrase: 'on reflection', meaning: '回过头来看（替换 thinking about it now）', example: 'On reflection, I believe that decision was absolutely right.' },
+            { phrase: 'a game changer', meaning: '带来质变的事物/经历', example: 'Learning to code turned out to be a game changer for my career.' },
+          ],
+          referenceAnswer: `Looking back at my answer, I would now say that this experience has been far more rewarding than I first realised. The most valuable part, I think, was the confidence it gave me — the confidence to express myself clearly and to embrace mistakes as part of growth. On reflection, I believe that is exactly what speaking practice is all about: not perfection, but progress.`,
+        }
+      }
+      return {
+        diagnosis: `诊断：整体意思表达清楚，但存在两个典型问题——①「${before.slice(0, 24)}…」句式偏平铺直叙，缺少从句变化；②用词较基础（good、important 等高频词反复出现），可以用更精准的地道表达替换。`,
+        upgrades: [
+          { before, after: `What strikes me most about this is that ${before.toLowerCase().replace(/[.!?。！？]$/, '')}, which has genuinely shaped the way I see things.`, note: '把平铺直叙升级为「强调句 + 非限制性定语从句」，观点更突出、衔接更紧凑。' },
+          { before, after: `Were it not for this experience, I doubt I would have developed such a strong sense of it.`, note: '虚拟语气倒装句式，适合在 Part 2/3 结尾升华观点，是 7+ 分的标志性句式。' },
+        ],
+        expressions: [
+          { phrase: 'play a pivotal role in', meaning: '在…中起关键作用（比 play an important role 更书面）', example: 'Family education plays a pivotal role in shaping a child’s values.' },
+          { phrase: 'It dawned on me that', meaning: '我逐渐意识到…（地道替换 I realized that）', example: 'It dawned on me that practice matters far more than talent.' },
+          { phrase: 'a double-edged sword', meaning: '双刃剑（利弊类话题高频）', example: 'Social media is a double-edged sword for teenagers.' },
+        ],
+        referenceAnswer: `When it comes to this question, the first thing that comes to mind is the profound influence it has had on my daily life. For one thing, it has pushed me to step out of my comfort zone and try things I would never have dared to attempt before. For another, the experience has taught me that consistent effort, rather than raw talent, is what really makes the difference. Looking back, I genuinely believe this is one of the most rewarding experiences I have ever had.`,
+      }
+    })
+    const overall = input.recheck
+      ? undefined
+      : `整体点评：本次 ${input.items.length} 道题都围绕「${input.topic}」展开。你的回答结构完整、态度真诚，最大的提升空间在于**句式多样性**与**词汇的地道度**——试着把答案中的平铺句改写为从句与强调句，并用给出的替换表达替换高频基础词。Part 2 注意用「总起 → 细节 → 感受升华」的结构撑满内容。`
+    const bandHint = input.recheck ? undefined : '约 6.0–6.5'
+    recordTokens(`speaking x${input.items.length}${input.recheck ? ' recheck' : ''}`, input.topic)
+    return { overall, bandHint, items }
+  }
+
   async generateModelAnswer(input: GenerateModelAnswerInput, opts?: StreamOptions): Promise<string> {
     await sleep(600)
     throwIfAborted(opts?.signal)
     const essay = input.type === 'task1' ? MOCK_MODEL_ANSWER_T1 : MOCK_MODEL_ANSWER_T2
     const out = await streamText(essay, opts, 28)
     recordTokens(input.topic, out)
+    return out
+  }
+
+  /* ---------------- IELTS 范文解析 ---------------- */
+
+  /** 范文解析（mock：从范文句子提取 canned 三段式解析，演示结构；sentenceIndex 保留原范文序号） */
+  async analyzeModelEssay(input: AnalyzeModelEssayInput, opts?: StreamOptions): Promise<ModelEssayAnalysisItem[]> {
+    await sleep(1200)
+    throwIfAborted(opts?.signal)
+    // 切分规则与前端渲染/提示词一致（句末标点后跟空格/换行）；filter/slice 时保留原始序号
+    const sentences = input.essay
+      .split(/(?<=[.!?])\s+/)
+      .map((s, i) => ({ s: s.trim(), i }))
+      .filter(({ s }) => s.length > 10 && !s.startsWith('<!--'))
+      .slice(0, 6)
+    const levels: ModelEssayAnalysisItem['level'][] = ['basic', 'advanced', 'expert']
+    const items: ModelEssayAnalysisItem[] = sentences.map(({ s, i }, idx) => ({
+      level: levels[idx % 3],
+      sentenceIndex: i,
+      excerpt: s,
+      highlight: `（离线演示）这句${idx % 3 === 0 ? '用词准确地道（Lexical Resource），是值得积累的搭配' : idx % 3 === 1 ? '句式结构丰富（Grammatical Range），长短句交错有节奏感' : '作为段落论点的支撑（Coherence & Cohesion），逻辑衔接自然'}，6 分考生通常只会写平铺直叙的短句。`,
+      transfer: `（离线演示）写作时在${idx % 3 === 0 ? '描述类段落' : idx % 3 === 1 ? '论述类段落' : '论点支撑处'}借鉴这种表达。例句：${s.slice(0, 40)}… 可以套用到你的作文里。`,
+    }))
+    await streamText(`解析完成，共 ${items.length} 条学习点（由简入深）`, opts, 28)
+    recordTokens(input.topic, JSON.stringify(items))
+    return items
+  }
+
+  /* ---------------- IELTS 写作：中译辅助 ---------------- */
+
+  /** 中译辅助（mock 无真实语义理解，返回演示占位翻译） */
+  async translate(texts: string[], opts?: StreamOptions): Promise<string[]> {
+    await sleep(500)
+    throwIfAborted(opts?.signal)
+    const out = texts.map((t, i) => `（离线演示翻译 ${i + 1}）${t.slice(0, 12)}… 的中文译文`)
+    await streamText(`翻译完成 ${out.length} 段`, opts, 28)
+    recordTokens(JSON.stringify(texts), JSON.stringify(out))
     return out
   }
 
@@ -716,30 +809,30 @@ class MockEngine implements AIProvider {
     const diffFilter = { easy: (w: string) => w.length <= 6, medium: (w: string) => w.length >= 5 && w.length <= 9, hard: (w: string) => w.length >= 7 }
     const candidates = uniqueWords.filter(diffFilter[difficulty]).slice(0, input.count || 8)
 
-    const mockDB: Record<string, { meaning: string; example: string }> = {
-      environment: { meaning: '环境', example: 'Protecting the environment is crucial.' },
-      sustainable: { meaning: '可持续的', example: 'We need sustainable energy solutions.' },
-      significant: { meaning: '显著的', example: 'There was a significant improvement.' },
-      analysis: { meaning: '分析', example: 'A thorough analysis is required.' },
-      government: { meaning: '政府', example: 'The government introduced new policies.' },
-      technology: { meaning: '技术', example: 'Technology has transformed education.' },
-      research: { meaning: '研究', example: 'Recent research suggests new approaches.' },
-      evidence: { meaning: '证据', example: 'There is strong evidence to support this.' },
-      approach: { meaning: '方法', example: 'A different approach might work better.' },
-      demonstrate: { meaning: '展示', example: 'The study demonstrates the importance of practice.' },
-      consequence: { meaning: '后果', example: 'Climate change has serious consequences.' },
-      phenomenon: { meaning: '现象', example: 'This is a common phenomenon.' },
-      perspective: { meaning: '视角', example: 'From a global perspective, this matters.' },
-      fundamental: { meaning: '基本的', example: 'Reading is a fundamental skill.' },
-      comprehensive: { meaning: '全面的', example: 'We need a comprehensive review.' },
+    const mockDB: Record<string, { meaning: string; example: string; translation: string }> = {
+      environment: { meaning: '环境', example: 'Protecting the environment is crucial.', translation: '保护环境至关重要。' },
+      sustainable: { meaning: '可持续的', example: 'We need sustainable energy solutions.', translation: '我们需要可持续的能源解决方案。' },
+      significant: { meaning: '显著的', example: 'There was a significant improvement.', translation: '情况有了显著改善。' },
+      analysis: { meaning: '分析', example: 'A thorough analysis is required.', translation: '需要进行全面分析。' },
+      government: { meaning: '政府', example: 'The government introduced new policies.', translation: '政府出台了新政策。' },
+      technology: { meaning: '技术', example: 'Technology has transformed education.', translation: '技术已经改变了教育。' },
+      research: { meaning: '研究', example: 'Recent research suggests new approaches.', translation: '最近的研究提出了新方法。' },
+      evidence: { meaning: '证据', example: 'There is strong evidence to support this.', translation: '有强有力的证据支持这一点。' },
+      approach: { meaning: '方法', example: 'A different approach might work better.', translation: '换个方法可能会更有效。' },
+      demonstrate: { meaning: '展示', example: 'The study demonstrates the importance of practice.', translation: '该研究展示了实践的重要性。' },
+      consequence: { meaning: '后果', example: 'Climate change has serious consequences.', translation: '气候变化会带来严重后果。' },
+      phenomenon: { meaning: '现象', example: 'This is a common phenomenon.', translation: '这是一种常见现象。' },
+      perspective: { meaning: '视角', example: 'From a global perspective, this matters.', translation: '从全球视角来看，这一点很重要。' },
+      fundamental: { meaning: '基本的', example: 'Reading is a fundamental skill.', translation: '阅读是一项基本技能。' },
+      comprehensive: { meaning: '全面的', example: 'We need a comprehensive review.', translation: '我们需要进行一次全面审查。' },
     }
 
     const items: VocabItem[] = candidates.map((word, i) => {
       const lower = word.toLowerCase()
-      const mock = mockDB[lower] || { meaning: `(${difficulty === 'easy' ? '基础' : difficulty === 'medium' ? '进阶' : '高级'}词汇)`, example: `The concept of ${word} is widely discussed.` }
+      const mock = mockDB[lower] || { meaning: `(${difficulty === 'easy' ? '基础' : difficulty === 'medium' ? '进阶' : '高级'}词汇)`, example: `The concept of ${word} is widely discussed.`, translation: `「${word}」这一概念被广泛讨论。` }
       return {
         id: `vocab-${i}-${Date.now()}`, word, phonetic: `/${lower}/`, meaning: mock.meaning,
-        exampleSentence: mock.example, tag: 'IELTS', starred: false, mastery: 0,
+        exampleSentence: mock.example, exampleTranslation: mock.translation, tag: 'IELTS', starred: false, mastery: 0,
         nextReview: new Date().toISOString(), difficulty,
         sourceText: text.slice(Math.max(0, text.indexOf(word) - 30), text.indexOf(word) + word.length + 30),
         createdAt: new Date().toISOString(),
@@ -835,6 +928,38 @@ const MOCK_TOPIC_BANK: Record<WritingTopic['type'], WritingTopic[]> = {
       description:
         'Some people argue that technological developments have made our lives more complicated rather than easier.\n\nTo what extent do you agree or disagree?',
     },
+  ],
+}
+
+/* ===== IELTS 口语 mock 素材：AI 出题固定题库（离线演示） ===== */
+
+/** 取回答的首句（mock 反馈的 before 摘录用） */
+function firstSentence(text: string): string {
+  const m = text.match(/[^.!?。！？]+[.!?。！？]?/)
+  return (m ? m[0].trim() : text.trim()).slice(0, 80) || '（空）'
+}
+
+const MOCK_SPEAKING_BANK: Record<SpeakingTopic['part'], SpeakingTopic[]> = {
+  part1: [
+    { part: 'part1', topic: '音乐', question: 'What kind of music do you usually listen to, and when do you listen to it?' },
+    { part: 'part1', topic: '运动', question: 'Do you prefer team sports or individual sports? Why?' },
+    { part: 'part1', topic: '阅读', question: 'What was the last book you read? Would you recommend it?' },
+    { part: 'part1', topic: '购物', question: 'Do you prefer shopping online or in physical stores?' },
+    { part: 'part1', topic: '节日', question: 'Which festival do you look forward to the most every year?' },
+  ],
+  part2: [
+    { part: 'part2', topic: '帮助他人的经历', question: 'Describe a time when you helped someone.', prompts: ['Who you helped', 'What you did to help', 'Why the person needed help', 'And explain how you felt about it'] },
+    { part: 'part2', topic: '迟到的经历', question: 'Describe a time when you were late for something important.', prompts: ['When and where it happened', 'Why you were late', 'What happened as a result', 'And explain how you felt afterwards'] },
+    { part: 'part2', topic: '团队合作', question: 'Describe a time when you worked in a team.', prompts: ['What the task was', 'Who you worked with', 'What your role was', 'And explain what you learned from it'] },
+    { part: 'part2', topic: '放松的地方', question: 'Describe a place where you go to relax.', prompts: ['Where it is', 'What it looks like', 'How often you go there', 'And explain why you find it relaxing'] },
+    { part: 'part2', topic: '有意义的礼物', question: 'Describe a gift that means a lot to you.', prompts: ['What the gift is', 'Who gave it to you', 'When you received it', 'And explain why it is special to you'] },
+  ],
+  part3: [
+    { part: 'part3', topic: '城市生活', question: 'Why do so many young people prefer living in big cities?' },
+    { part: 'part3', topic: '教育', question: 'Should schools focus more on practical skills than on academic knowledge?' },
+    { part: 'part3', topic: '科技', question: 'How has the internet changed the way people communicate?' },
+    { part: 'part3', topic: '环境', question: 'What can individuals do to protect the environment in daily life?' },
+    { part: 'part3', topic: '工作', question: 'Do you think job satisfaction is more important than a high salary?' },
   ],
 }
 

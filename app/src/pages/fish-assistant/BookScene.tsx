@@ -59,7 +59,7 @@ export default function BookScene({ showFish, animateEmergence, phase }: BookSce
             [0, 1, 2].map((i) => (
               <motion.span
                 key={i}
-                className="absolute left-1/2 top-1/2 h-2 w-2 rounded-full bg-ai-400/60 pointer-events-none"
+                className="absolute left-1/2 top-1/2 h-2 w-2 rounded-full bg-ai-400 pointer-events-none"
                 initial={{ opacity: 0, y: 0, x: 0, scale: 0 }}
                 animate={{ opacity: [0, 0.7, 0], y: [0, -48 - i * 18], x: [0, (i - 1) * 13], scale: [0, 1, 0.3] }}
                 transition={{ delay: 0.2 + i * 0.18, duration: 1.3, ease: 'easeOut' }}

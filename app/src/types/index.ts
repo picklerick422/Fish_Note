@@ -310,6 +310,45 @@ export interface WritingEssay {
   generalFeedback: string
   /** AI 中文一句话概要（≤30 字，历史列表展示用）；旧记录无此字段时回退显示 title */
   summary?: string
+  /** 原文的中文翻译（润色卡双语对照：首次开启时懒生成并持久化，之后秒开） */
+  translation?: string
+  /** 润色版的中文翻译（同上） */
+  correctedTranslation?: string
+  createdAt: string
+}
+
+/** 范文解析输入：被解析的范文全文 + 题目（供 AI 理解语境） */
+export interface AnalyzeModelEssayInput {
+  topic: string
+  essay: string
+}
+
+/* ===== 范文解析 ===== */
+
+/** 解析条目学习难度分级：入门（词汇搭配）→ 进阶（句式）→ 高阶（论证衔接） */
+export type AnalysisLevel = 'basic' | 'advanced' | 'expert'
+
+/** 范文解析单条：三段式（原文摘录 + 亮点说明 + 迁移建议），带难度分级 */
+export interface ModelEssayAnalysisItem {
+  level: AnalysisLevel
+  /** 亮点所在句子在范文中的序号（从 0 起，AI 返回，前端以 excerpt 校验修正；老记录无此字段走字符串匹配兜底） */
+  sentenceIndex?: number
+  /** 原文摘录（范文中的句子/短语） */
+  excerpt: string
+  /** 亮点说明：为什么好（面向考生） */
+  highlight: string
+  /** 迁移建议：怎么用进自己的作文（含「例句：」开头的可套用完整例句） */
+  transfer: string
+}
+
+/** 范文解析记录：与批改记录同级的独立历史（生成范文 Dialog → 解析详情页入口） */
+export interface ModelEssayAnalysisRecord {
+  id: string
+  topic: string
+  /** 被解析的范文全文 */
+  modelEssay: string
+  /** 解析条目（生成前为空数组，生成完成后落盘） */
+  items: ModelEssayAnalysisItem[]
   createdAt: string
 }
 
@@ -323,6 +362,8 @@ export interface VocabItem {
   phonetic: string
   meaning: string
   exampleSentence: string
+  /** 例句中文翻译（AI 提取时顺带生成；手动添加可选；旧词条可经词库页「一键补齐」批量生成） */
+  exampleTranslation?: string
   tag: string
   starred: boolean
   /** 掌握度 0-5 */
@@ -388,6 +429,7 @@ export type InteractionCategory =
   | 'ielts_vocab'
   | 'ielts_plan'
   | 'ielts_chat'
+  | 'ielts_speak'
   | 'memory_chat'
   | 'summary'
   | 'other'
@@ -445,6 +487,109 @@ export interface GenerateModelAnswerInput {
   type: WritingTopicType
   /** 完整题目（用户输入或随机出题填入） */
   topic: string
+}
+
+/* ===== IELTS 口语练习 ===== */
+
+/** 口语 Part：Part 1 日常问答 / Part 2 话题卡 / Part 3 讨论观点 */
+export type SpeakingPart = 'part1' | 'part2' | 'part3'
+
+/** 一道口语题（内置题库 / AI 出题共用） */
+export interface SpeakingQuestion {
+  id: string
+  part: SpeakingPart
+  /** 话题名（如「家乡」「人物」），用于分类展示与记录归属 */
+  topic: string
+  /** 题目正文；Part 2 为话题卡主句 */
+  question: string
+  /** Part 2 话题卡提示要点 */
+  prompts?: string[]
+}
+
+/** 单题一轮反馈（初评 + 每次「根据反馈重写」复查各一轮） */
+export interface SpeakingFeedback {
+  /** 问题诊断：语法/用词/中式表达等 */
+  diagnosis: string
+  /** 句式升级：before → after 对比 + 升级说明 */
+  upgrades: Array<{ before: string; after: string; note: string }>
+  /** 高分表达替换：短语 + 释义 + 例句 */
+  expressions: Array<{ phrase: string; meaning: string; example: string }>
+  /** 参考回答 */
+  referenceAnswer: string
+  /** 本轮生成时间 */
+  updatedAt: string
+}
+
+/** 练习记录中的单题：题目 + 作答 + 多轮反馈 */
+export interface SpeakingAnswerRecord {
+  questionId: string
+  part: SpeakingPart
+  topic: string
+  question: string
+  prompts?: string[]
+  answer: string
+  feedbacks: SpeakingFeedback[]
+}
+
+/** 一次完整练习（组题连答 + 统一评分） */
+export interface SpeakingRecord {
+  id: string
+  part: SpeakingPart
+  topic: string
+  items: SpeakingAnswerRecord[]
+  /** 整体点评 */
+  overall: string
+  /** 轻量档位参考（如「约 6.5–7.0」） */
+  bandHint: string
+  createdAt: string
+}
+
+/** 未完成练习草稿（组题答到一半退出时自动保存，下次进入可恢复） */
+export interface SpeakingDraft {
+  part: SpeakingPart
+  topic: string
+  /** 已答题目与作答 */
+  answered: Array<Omit<SpeakingAnswerRecord, 'feedbacks'>>
+  /** 剩余待答题目 */
+  remaining: SpeakingQuestion[]
+  startedAt: string
+}
+
+/** AI 出题返回：一道新题 */
+export interface SpeakingTopic {
+  part: SpeakingPart
+  topic: string
+  question: string
+  prompts?: string[]
+}
+
+export interface GenerateSpeakingTopicInput {
+  part: SpeakingPart
+  /** 已出过的题目（题干全文），出题时需避开 */
+  exclude: string[]
+}
+
+/** 口语评分输入：统一评分传一组题，重写复查传单题 */
+export interface GradeSpeakingInput {
+  part: SpeakingPart
+  topic: string
+  items: Array<{ question: string; prompts?: string[]; answer: string }>
+  /** 重写复查模式：重点检查是否用上上一轮建议 */
+  recheck?: boolean
+}
+
+/** 口语评分结果：items 与输入一一对应（不含 questionId，由调用方按序回填） */
+export interface GradeSpeakingResult {
+  /** 统一评分时的整体点评（复查模式无） */
+  overall?: string
+  /** 轻量档位参考（统一评分时给出） */
+  bandHint?: string
+  items: Array<{
+    diagnosis: string
+    upgrades: Array<{ before: string; after: string; note: string }>
+    expressions: Array<{ phrase: string; meaning: string; example: string }>
+    referenceAnswer: string
+  }>
 }
 
 export interface GenerateVocabInput {

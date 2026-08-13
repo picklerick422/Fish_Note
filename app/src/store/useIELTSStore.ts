@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { Note, PlanItem, WritingEssay, WritingTopic, WritingTopicRecord, StudyPlanGroup } from '@/types'
+import type { Note, PlanItem, WritingEssay, WritingTopic, WritingTopicRecord, StudyPlanGroup, ModelEssayAnalysisRecord } from '@/types'
 import { uid } from '@/lib/utils'
 import { studyPlanGroupsToMarkdown } from '@/lib/plan'
 import { useNotesStore } from './useNotesStore'
@@ -23,6 +23,13 @@ interface IELTSState {
   essays: WritingEssay[]
   addEssay: (essay: WritingEssay) => void
   deleteEssay: (id: string) => void
+  /** 局部更新一篇批改记录（如双语对照懒生成的中文翻译落盘） */
+  updateEssay: (id: string, patch: Partial<Omit<WritingEssay, 'id' | 'createdAt'>>) => void
+
+  /** 范文解析历史（与批改记录同级别，历史列表切换查看） */
+  analysisRecords: ModelEssayAnalysisRecord[]
+  addAnalysisRecord: (record: ModelEssayAnalysisRecord) => void
+  deleteAnalysisRecord: (id: string) => void
 
   /** 写作出题历史（最新在前，随机出题避重 + 可回顾复用） */
   writingTopics: WritingTopicRecord[]
@@ -102,6 +109,14 @@ export const useIELTSStore = create<IELTSState>()(
         set((s) => ({ essays: [essay, ...s.essays] })),
       deleteEssay: (id) =>
         set((s) => ({ essays: s.essays.filter((e) => e.id !== id) })),
+      updateEssay: (id, patch) =>
+        set((s) => ({ essays: s.essays.map((e) => (e.id === id ? { ...e, ...patch } : e)) })),
+
+      analysisRecords: [],
+      addAnalysisRecord: (record) =>
+        set((s) => ({ analysisRecords: [record, ...s.analysisRecords] })),
+      deleteAnalysisRecord: (id) =>
+        set((s) => ({ analysisRecords: s.analysisRecords.filter((r) => r.id !== id) })),
 
       writingTopics: [],
       addWritingTopic: (topic) =>

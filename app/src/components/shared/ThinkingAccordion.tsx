@@ -23,7 +23,7 @@ export default function ThinkingAccordion({ steps, done = false, elapsed, defaul
   const elapsedText = elapsed ?? (totalMs > 0 ? `${(totalMs / 1000).toFixed(1)}s` : '')
 
   return (
-    <div className={cn('rounded-md border border-ai-500/15 bg-ai-50', className)}>
+    <div className={cn('rounded-md border border-ai-100 bg-ai-50', className)}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
