@@ -12,6 +12,7 @@ import type {
   WritingTopic, GenerateWritingTopicInput, GenerateModelAnswerInput,
   ModelEssayAnalysisItem, AnalyzeModelEssayInput,
   SpeakingTopic, GenerateSpeakingTopicInput, GradeSpeakingInput, GradeSpeakingResult,
+  SpeakingAssistInput,
 } from '@/types'
 import { KNOWLEDGE_LEVELS, DEFAULT_KNOWLEDGE_LEVEL } from '@/types'
 import type {
@@ -695,7 +696,7 @@ class MockEngine implements AIProvider {
     return topic
   }
 
-  /* ---------------- IELTS 口语：AI 出题 + 表达评分（固定题库演示） ---------------- */
+  /* ---------------- IELTS 口语：AI 出题 + 表达评分 + 思路提示/答题大纲（固定题库演示） ---------------- */
 
   async generateSpeakingTopic(input: GenerateSpeakingTopicInput, opts?: StreamOptions): Promise<SpeakingTopic> {
     await sleep(900)
@@ -747,6 +748,47 @@ class MockEngine implements AIProvider {
     const bandHint = input.recheck ? undefined : '约 6.0–6.5'
     recordTokens(`speaking x${input.items.length}${input.recheck ? ' recheck' : ''}`, input.topic)
     return { overall, bandHint, items }
+  }
+
+  /** 口语思路提示（mock：固定演示要点，结构贴近真实输出） */
+  async speakingHint(input: SpeakingAssistInput, opts?: StreamOptions): Promise<string> {
+    await sleep(700)
+    throwIfAborted(opts?.signal)
+    const out = `- 开门见山点题：用「直接回应 + 感受词」开场，让考官立刻知道你理解了题目（例如 *To be honest, I've never really thought about it until now…*）
+- 讲一个具体的小经历：细节越具体越有画面感，用时间顺序词串联（例如 *When I was in high school, …*），给「${input.topic}」这个主题一个真实的故事支点
+- 补充对比视角：从「过去 vs 现在」或「他人 vs 自己」展开，丰富回答层次（例如 *Compared with my childhood, things have changed a lot…*）
+- 收尾回扣题目：用一句感想或总结收束，体现观点完整（例如 *Overall, I would say it has shaped me in a positive way.*）`
+    await streamText(`思路提示已生成`, opts, 28)
+    recordTokens(`${input.part} ${input.question}`, out)
+    return out
+  }
+
+  /** 口语答题大纲（mock：固定演示结构，英文骨架 + 中文注释） */
+  async speakingOutline(input: SpeakingAssistInput, opts?: StreamOptions): Promise<string> {
+    await sleep(900)
+    throwIfAborted(opts?.signal)
+    const out = `**Opening — 直接回应 + 表态**（一句话点题并给出态度，避免"我要想一想"式的无效开场）
+To be honest, this is a topic I feel quite strongly about.
+
+**Point 1 — 具体经历**（讲一个 3-4 句的小故事：时间、地点、人物、当时的感受，用时间顺序词衔接）
+When I was in high school, I first came across this in a very ordinary way…
+- 细节 1：当时的环境与心情
+- 细节 2：一件让你印象最深的小事
+
+**Point 2 — 对比与反思**（从「过去 vs 现在」对比中提炼观点，体现思考深度）
+Compared with that time, I now see it from a completely different angle…
+
+**Ending — 回扣题目收尾**（一句感想或总结即可）
+Overall, I would say this experience has shaped me in a positive way.
+
+**高分表达**
+- *To be honest* — 坦诚开场（替换 I think）
+- *Compared with …* — 对比衔接（替换 But now）
+- *It dawned on me that …* — 逐渐意识到（替换 I realized that）
+- *step out of my comfort zone* — 突破舒适区（体验类话题高频）`
+    await streamText(`大纲已生成`, opts, 28)
+    recordTokens(`${input.part} ${input.question}`, out)
+    return out
   }
 
   async generateModelAnswer(input: GenerateModelAnswerInput, opts?: StreamOptions): Promise<string> {

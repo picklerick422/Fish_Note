@@ -3,7 +3,7 @@
  * 读取 useSettingsStore 中的 baseURL / apiKey / model / temperature。
  */
 import { format } from 'date-fns'
-import type { NoteSource, PlanScenario, PlanTimeRange, ThinkingStep, CorrectWritingInput, CorrectWritingResult, GenerateVocabInput, VocabItem, GenerateStudyPlanInput, StudyPlanGroup, PlanItem, KnowledgeDraft, KnowledgeLevel, WritingTopic, WritingTopicType, GenerateWritingTopicInput, GenerateModelAnswerInput, ModelEssayAnalysisItem, AnalyzeModelEssayInput, SpeakingTopic, GenerateSpeakingTopicInput, GradeSpeakingInput, GradeSpeakingResult } from '@/types'
+import type { NoteSource, PlanScenario, PlanTimeRange, ThinkingStep, CorrectWritingInput, CorrectWritingResult, GenerateVocabInput, VocabItem, GenerateStudyPlanInput, StudyPlanGroup, PlanItem, KnowledgeDraft, KnowledgeLevel, WritingTopic, WritingTopicType, GenerateWritingTopicInput, GenerateModelAnswerInput, ModelEssayAnalysisItem, AnalyzeModelEssayInput, SpeakingTopic, GenerateSpeakingTopicInput, GradeSpeakingInput, GradeSpeakingResult, SpeakingAssistInput } from '@/types'
 import { KNOWLEDGE_LEVELS, DEFAULT_KNOWLEDGE_LEVEL } from '@/types'
 import type {
   AIChatMessage,
@@ -567,7 +567,7 @@ class OpenAIProvider implements AIProvider {
     throw new Error('AI 未返回有效题目，请重试')
   }
 
-  /* ---------------- IELTS 口语：AI 出题 + 表达评分 ---------------- */
+  /* ---------------- IELTS 口语：AI 出题 + 表达评分 + 思路提示/答题大纲 ---------------- */
 
   async generateSpeakingTopic(input: GenerateSpeakingTopicInput, opts?: StreamOptions): Promise<SpeakingTopic> {
     const partDesc = input.part === 'part1' ? 'Part 1 日常问答' : input.part === 'part2' ? 'Part 2 话题卡独白' : 'Part 3 讨论观点'
@@ -668,6 +668,42 @@ ${input.recheck ? '' : '另外给出 overall 与 bandHint。'}
       }
     } catch { /* fallback */ }
     throw new Error('AI 未返回有效评分，请重试')
+  }
+
+  async speakingHint(input: SpeakingAssistInput, opts?: StreamOptions): Promise<string> {
+    const partDesc = input.part === 'part1' ? 'Part 1 日常问答' : input.part === 'part2' ? 'Part 2 话题卡独白' : 'Part 3 讨论观点'
+    const systemPrompt = `你是 IELTS 口语陪练导师。考生正在练习${partDesc}，需要快速的答题思路引导。请用中文给出 3-5 条简明思路要点，每条一行、总字数 180 字以内，说明「说什么、往哪个方向展开」，并在括号内附 1-2 个可直接使用的英文关键词或句式片段。
+
+要求：
+- 要点间逻辑递进，避免「多练习、多积累」这类空话；
+- 每个思路都给出具体内容方向，不与题干原文重复；
+- ${input.part === 'part2' ? '覆盖话题卡上的全部提示要点，并给出个人经历/故事线的组织方向' : '给出 2 个论点方向 + 1 个例子方向，Part 3 额外提示可用的对比/举例/让步手法'};
+- 只输出 markdown 无序列表，不要标题、不要任何前后缀解释。`
+    return await callChat([
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: `话题：${input.topic}\n题目：${input.question}${input.prompts?.length ? `\n提示要点：${input.prompts.join('；')}` : ''}` },
+    ], opts)
+  }
+
+  async speakingOutline(input: SpeakingAssistInput, opts?: StreamOptions): Promise<string> {
+    const partDesc = input.part === 'part1' ? 'Part 1 日常问答' : input.part === 'part2' ? 'Part 2 话题卡独白' : 'Part 3 讨论观点'
+    const systemPrompt = `你是 IELTS 口语陪练导师。考生正在练习${partDesc}。请为这道题生成一份「具体、详细、清晰」的英文答题大纲，作为考生展开作答的脚手架。
+
+【格式】markdown 结构化输出：
+- 开场：加粗行给 1 句英文开场模板，括号内中文注释说明开场手法；
+- 主体分点：每个要点一行加粗小标题或要点，英文要点 1-2 句 + 括号中文注释（说明怎么展开、举什么例子、用什么连接词）；
+- 结尾：1 句英文收尾 + 括号中文注释；
+- 最后加「**高分表达**」区块：3-4 个本话题可用的短语/句式，英文 + 中文释义。
+
+【要求】
+- 主体内容用英文（可直接照说），中文只出现在括号注释里；
+- ${input.part === 'part2' ? '主体分点覆盖话题卡全部提示要点，按提示顺序组织成连贯的故事线' : '主体分 2-3 个论点，Part 3 可用「对比/举例/让步」手法组织'};
+- 每点给出具体内容方向（含例子方向），不写空话；
+- 只输出大纲本身，不要任何前后缀解释。`
+    return await callChat([
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: `话题：${input.topic}\n题目：${input.question}${input.prompts?.length ? `\n提示要点：${input.prompts.join('；')}` : ''}` },
+    ], opts)
   }
 
   async generateModelAnswer(input: GenerateModelAnswerInput, opts?: StreamOptions): Promise<string> {

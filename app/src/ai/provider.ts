@@ -12,6 +12,7 @@ import type {
   WritingTopic, GenerateWritingTopicInput, GenerateModelAnswerInput,
   ModelEssayAnalysisItem, AnalyzeModelEssayInput,
   SpeakingTopic, GenerateSpeakingTopicInput, GradeSpeakingInput, GradeSpeakingResult,
+  SpeakingAssistInput,
 } from '@/types'
 import type { MemoryScope } from '@/pages/memory/scope'
 
@@ -132,6 +133,12 @@ export interface AIProvider {
 
   /** IELTS 口语评分：表达优化诊断 + 句式升级 + 高分表达替换 + 参考回答（组题统一评分 / 单题重写复查） */
   gradeSpeaking(input: GradeSpeakingInput, opts?: StreamOptions): Promise<GradeSpeakingResult>
+
+  /** IELTS 口语思路提示：中文主导的简短答题方向（每条附英文关键词/句式） */
+  speakingHint(input: SpeakingAssistInput, opts?: StreamOptions): Promise<string>
+
+  /** IELTS 口语答题大纲：英文骨架 + 中文注释的结构化大纲（开场 → 分点 → 结尾 → 高分表达） */
+  speakingOutline(input: SpeakingAssistInput, opts?: StreamOptions): Promise<string>
 
   /** IELTS 写作范文生成（按题目生成 9 分风格范文，支持流式） */
   generateModelAnswer(input: GenerateModelAnswerInput, opts?: StreamOptions): Promise<string>

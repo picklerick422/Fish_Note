@@ -44,42 +44,47 @@ interface AccentTokens {
 }
 
 export const ACCENT: Record<Accent, AccentTokens> = {
+  /* hover 阴影/光晕随 accent 走：一般 accent 用 --shadow-btn-hover 黑色投影，
+     ok（正向绿）用 --ok-glow 绿色光晕，见 ActionButton */
   brand: {
     chip: 'bg-brand-50 text-brand-600',
-    solid: 'bg-brand-500 text-white hover:bg-brand-600',
-    soft: 'bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-200',
+    solid: 'bg-brand-500 text-white hover:bg-brand-600 hover:shadow-btn-hover',
+    soft: 'bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-200 hover:shadow-btn-hover',
     ring: 'var(--brand-100)',
     stroke: 'var(--brand-500)',
     text: 'text-brand-600',
   },
   ai: {
     chip: 'bg-ai-50 text-ai-500',
-    solid: 'bg-ai-500 text-white hover:bg-ai-600',
-    soft: 'bg-ai-50 text-ai-600 ring-1 ring-inset ring-ai-400',
+    solid: 'bg-ai-500 text-white hover:bg-ai-600 hover:shadow-btn-hover',
+    soft: 'bg-ai-50 text-ai-600 ring-1 ring-inset ring-ai-400 hover:shadow-btn-hover',
     ring: 'var(--ai-100)',
     stroke: 'var(--ai-500)',
     text: 'text-ai-600',
   },
   blue: {
     chip: 'bg-blue-soft text-blue',
-    solid: 'bg-blue text-white hover:bg-brand-600',
-    soft: 'bg-blue-soft text-blue ring-1 ring-inset ring-brand-200',
+    solid: 'bg-blue text-white hover:bg-brand-600 hover:shadow-btn-hover',
+    soft: 'bg-blue-soft text-blue ring-1 ring-inset ring-brand-200 hover:shadow-btn-hover',
     ring: 'var(--brand-100)',
     stroke: 'var(--blue)',
     text: 'text-blue',
   },
   amber: {
     chip: 'bg-amber-soft text-amber',
-    solid: 'bg-amber text-white hover:bg-amber',
-    soft: 'bg-amber-soft text-amber ring-1 ring-inset ring-amber',
+    solid: 'bg-amber text-white hover:bg-amber hover:shadow-btn-hover',
+    soft: 'bg-amber-soft text-amber ring-1 ring-inset ring-amber hover:shadow-btn-hover',
     ring: 'var(--amber-soft)',
     stroke: 'var(--amber)',
     text: 'text-amber',
   },
   ok: {
     chip: 'bg-ok-soft text-ok',
-    solid: 'bg-ok text-white hover:bg-ok',
-    soft: 'bg-ok-soft text-ok ring-1 ring-inset ring-ok',
+    // hover 用透明度加深/提亮（--ok 深浅色各一套，color-mix 双模式适配）+ 绿色光晕。
+    // 注意：必须用 [box-shadow:...] 任意属性语法——shadow-[var(--ok-glow)] 会被 Tailwind
+    // 当作「阴影颜色」处理（--tw-shadow-color），光晕不生效
+    solid: 'bg-ok text-white hover:bg-ok/90 hover:[box-shadow:var(--ok-glow)]',
+    soft: 'bg-ok-soft text-ok ring-1 ring-inset ring-ok hover:bg-ok/10 hover:[box-shadow:var(--ok-glow)]',
     ring: 'var(--ok-soft)',
     stroke: 'var(--ok)',
     text: 'text-ok',
@@ -283,13 +288,14 @@ export function ActionButton({
       {...rest}
       className={cn(
         'inline-flex shrink-0 items-center justify-center gap-2 rounded-md font-semibold',
-        'transition-[background-color,box-shadow,color] duration-150',
+        'transition-[background-color,box-shadow,color,transform] duration-150',
+        'active:scale-[0.98]',
         'disabled:pointer-events-none disabled:opacity-40',
         size === 'sm' ? 'h-8 px-3.5 text-body' : 'h-10 px-5 text-md',
-        // hover 语言统一：solid 阴影加深，soft/ghost 浮现投影 + 底色变化，让可点击状态可感知。
-        // 阴影用 --shadow-btn 系（纯黑投影）：shadow-card 深色下带白色柔光，按钮上会呈「白边框」
-        variant === 'solid' && cn(ACCENT[accent].solid, 'shadow-btn hover:shadow-btn-hover'),
-        variant === 'soft' && cn(ACCENT[accent].soft, 'hover:shadow-btn-hover'),
+        // hover 语言统一：hover 阴影/光晕由各 accent token 自带（ok 为绿色光晕，其余黑色投影），
+        // solid 常驻 --shadow-btn 投影（深色下呈「白边框」，按钮专用纯黑系见 index.css）
+        variant === 'solid' && cn(ACCENT[accent].solid, 'shadow-btn'),
+        variant === 'soft' && cn(ACCENT[accent].soft),
         variant === 'ghost' && cn('bg-transparent hover:bg-subtle hover:shadow-btn-hover', ACCENT[accent].text),
         className,
       )}

@@ -592,6 +592,14 @@ export interface GradeSpeakingResult {
   }>
 }
 
+/** 口语 AI 辅助入参（提示 / 大纲共用）：一道题的完整题面 */
+export interface SpeakingAssistInput {
+  part: SpeakingPart
+  topic: string
+  question: string
+  prompts?: string[]
+}
+
 export interface GenerateVocabInput {
   text: string
   difficulty: VocabDifficulty
