@@ -221,6 +221,8 @@ export default function Notes() {
       kind: sel.t === 'kind' ? sel.k : undefined,
       tag: sel.t === 'tag' ? sel.tag : undefined,
     })
+    // 知识卡片（kind='knowledge'）由独立「知识库」页管理，便签列表也不显示
+    list = list.filter((n) => n.kind !== 'knowledge')
     if (sel.t === 'quick' && sel.k === 'today') list = list.filter((n) => isToday(parseISO(n.createdAt)))
     if (sel.t === 'quick' && sel.k === 'pinned') list = list.filter((n) => n.pinned)
     if (dateFilter) list = list.filter((n) => format(parseISO(n.createdAt), 'yyyy-MM-dd') === dateFilter)

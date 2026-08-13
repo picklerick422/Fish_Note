@@ -10,7 +10,6 @@ import { Pin, Sparkles } from 'lucide-react'
 import Tag from '@/components/shared/Tag'
 import AutoLink from '@/components/shared/AutoLink'
 import { format } from 'date-fns'
-import { useNotePreview } from '@/hooks/useNotePreview'
 import { cn } from '@/lib/utils'
 import type { Note } from '@/types'
 import { noteBgVars, plainExcerpt, wallColor, wallTilt } from './constants'
@@ -28,11 +27,9 @@ const StickyCard = memo(function StickyCard({ note, index, active, onSelect }: S
   const bgVars = noteBgVars(note.color ?? wallColor(note.id))
   // 行内派生文本只在便签内容变化时重算（行组件 memo 后，其余行不再连带计算）
   const excerpt = useMemo(() => plainExcerpt(note.contentMarkdown, 160) || '（空白便签）', [note.contentMarkdown])
-  // 悬浮预览：hover/focus 触发，见 NotePreviewLayer
-  const preview = useNotePreview(note.id)
+  // 便签墙不启用悬浮预览：卡片自带全文摘要，hover 只做揭起动画（列表视图才有预览）
   return (
     <motion.div
-      {...preview}
       layout="position"
       initial={{ scale: 0.9, rotate: 0, opacity: 0 }}
       animate={{ scale: 1, rotate: tilt, opacity: 1 }}
