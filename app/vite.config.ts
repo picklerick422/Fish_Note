@@ -10,6 +10,14 @@ export default defineConfig(({ command }) => ({
   plugins: [command === 'serve' && inspectAttr(), react()].filter(Boolean),
   server: {
     port: 3000,
+    proxy: {
+      // 开发期微信读书官方网关代理（壳内由 ArkWeb 原生桥转发，见 lib/weread.ts）
+      '/weread-proxy': {
+        target: 'https://i.weread.qq.com',
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/weread-proxy/, ''),
+      },
+    },
   },
   resolve: {
     alias: {

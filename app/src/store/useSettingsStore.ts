@@ -23,6 +23,10 @@ interface SettingsState {
   ai: AISettings
   updateAI: (patch: Partial<AISettings>) => void
 
+  /** 微信读书官方 Skill API Key（wrk-…，读书模块同步数据源） */
+  wereadKey: string
+  setWereadKey: (key: string) => void
+
   /** 首页欢迎层是否已展示 */
   welcomed: boolean
   setWelcomed: (v: boolean) => void
@@ -51,6 +55,9 @@ export const useSettingsStore = create<SettingsState>()(
 
       ai: DEFAULT_AI_SETTINGS,
       updateAI: (patch) => set((s) => ({ ai: { ...s.ai, ...patch } })),
+
+      wereadKey: '',
+      setWereadKey: (wereadKey) => set({ wereadKey }),
 
       welcomed: false,
       setWelcomed: (welcomed) => set({ welcomed }),

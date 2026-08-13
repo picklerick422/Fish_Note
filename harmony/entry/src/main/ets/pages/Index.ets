@@ -20,6 +20,8 @@ const DOMAIN = 0x0000
 const TAG = 'FishNoteShell'
 /** 联网搜索回调全局函数名前缀：Web 端按请求注册 __fishSearchCb_<reqId>，壳侧据此精确回调 */
 const WEB_SEARCH_CB_PREFIX = '__fishSearchCb'
+/** 微信读书官方 Agent Skills 网关 skill_version（官方 Skill 包要求每次请求携带） */
+const WEREAD_SKILL_VERSION = '1.0.4'
 
 /** 保存 base64 内容到用户选择的位置（DocumentViewPicker.save）；失败时抛出，让 Web 端感知 */
 async function saveToUserFile(context: common.Context, filename: string, base64: string): Promise<void> {
@@ -317,6 +319,94 @@ struct Index {
       // controller 已销毁/页面已导航等场景下 runJavaScript 可能同步抛错，避免未捕获异常
       const err = e as BusinessError
       hilog.warn(DOMAIN, TAG, 'webSearch runJavaScript threw: %{public}d %{public}s', err.code, err.message)
+    }
+  }
+
+  /**
+   * 微信读书官方 Agent Skills 网关转发（URL scheme 桥）。
+   * 官方网关有 CORS 限制（仅允许 weread.qq.com 源），Web 端无法直连；Web 端导航
+   * fishnote://weread?op=…&data=…&key=…&req=…（data 为 Web 端拼好的完整请求体 JSON，
+   * op 仅作日志与兜底用），本方法校验后以 Bearer Key 原生 POST 网关，
+   * 完成后 runJavaScript 回调 window.__fishWereadCb_<req>(json)。
+   * 壳侧只负责传输：HTTP 状态 + 响应体原样透传（含微信读书业务错误码），业务判断在 Web 端。
+   */
+  private async handleWeread(url: string): Promise<void> {
+    const qs = url.split('?')[1] ?? ''
+    let op = ''
+    let data = '{}'
+    let key = ''
+    let reqId = ''
+    for (const kv of qs.split('&')) {
+      const i = kv.indexOf('=')
+      if (i <= 0) {
+        continue
+      }
+      const k = kv.slice(0, i)
+      const v = kv.slice(i + 1)
+      if (k === 'op') {
+        op = decodeURIComponent(v)
+      } else if (k === 'data') {
+        data = decodeURIComponent(v)
+      } else if (k === 'key') {
+        key = decodeURIComponent(v)
+      } else if (k === 'req') {
+        reqId = v.replace(/[^a-zA-Z0-9_]/g, '')
+      }
+    }
+    if (!op || !key) {
+      hilog.warn(DOMAIN, TAG, 'weread: missing op or key')
+      this.callbackWeread(reqId, JSON.stringify({ status: 0, error: '缺少请求参数或 API Key' }))
+      return
+    }
+    // data = Web 端已拼好的完整请求体 JSON（api_name + skill_version + 业务参数平铺顶层，官方网关要求）。
+    // 壳侧仅校验 JSON 合法性后原样发送，不解析字段（ArkTS 禁 for-in 与未标注类型的对象字面量，
+    // 动态字段合并在 Web 端完成）。
+    let bodyStr = ''
+    try {
+      JSON.parse(data) // 仅校验，非法 JSON 会抛错
+      bodyStr = data
+    } catch (_) {
+      // data 非法时兜底：仅带接口名与版本的请求（正常不应走到）
+      bodyStr = `{"api_name":${JSON.stringify(op)},"skill_version":"${WEREAD_SKILL_VERSION}"}`
+    }
+    const req = http.createHttp()
+    try {
+      const resp = await req.request('https://i.weread.qq.com/api/agent/gateway', {
+        method: http.RequestMethod.POST,
+        header: {
+          'Authorization': `Bearer ${key}`,
+          'Content-Type': 'application/json',
+          'Accept-Encoding': 'identity',
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
+        },
+        extraData: bodyStr,
+        expectDataType: http.HttpDataType.STRING,
+        connectTimeout: 8000,
+        readTimeout: 20000,
+      })
+      this.callbackWeread(reqId, JSON.stringify({ status: resp.responseCode, body: resp.result as string }))
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.error(DOMAIN, TAG, 'weread gateway failed: %{public}d %{public}s', err.code, err.message)
+      this.callbackWeread(reqId, JSON.stringify({ status: 0, error: '网络请求异常' }))
+    } finally {
+      req.destroy()
+    }
+  }
+
+  /** runJavaScript 回调节点（__fishWereadCb_<req>），透传 {status, body|error} */
+  private callbackWeread(reqId: string, json: string): void {
+    const cb = reqId ? `__fishWereadCb_${reqId}` : '__fishWereadCb'
+    try {
+      this.controller.runJavaScript(`window.${cb}(${JSON.stringify(json)})`, (error) => {
+        if (error) {
+          hilog.warn(DOMAIN, TAG, 'weread callback failed')
+        }
+      })
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'weread runJavaScript threw: %{public}d %{public}s', err.code, err.message)
     }
   }
 
@@ -776,6 +866,10 @@ struct Index {
           if (url.startsWith('fishnote://webSearch?')) {
             void this.handleWebSearch(url)
             return true // 取消导航，由壳侧接管搜索
+          }
+          if (url.startsWith('fishnote://weread?')) {
+            void this.handleWeread(url)
+            return true // 取消导航，由壳侧原生转发微信读书官方网关请求
           }
           if (url.startsWith('fishnote://openExternal?')) {
             this.handleOpenExternal(url)

@@ -613,3 +613,162 @@ export interface GenerateStudyPlanInput {
   examDate: string
   weeklyHours: number
 }
+
+/* ===== 微信读书（读书模块） ===== */
+
+/** 书架条目类型：电子书 / 有声书专辑（专辑与电子书在官方接口中结构不同，内容同步仅支持电子书） */
+export type WereadBookType = 'ebook' | 'album'
+
+/** 章节节点（章节目录树，level 为目录层级，1=一级标题） */
+export interface WereadChapter {
+  chapterUid: number
+  chapterIdx: number
+  title: string
+  level: number
+  wordCount?: number
+  /** 章节价格（0=免费） */
+  price?: number
+  /** 是否已购买 */
+  paid?: boolean
+  /** 是否公众号章节 */
+  isMPChapter?: boolean
+  /** 章节内锚点/子标题 */
+  anchors?: string[]
+}
+
+/** 个人划线：原文只读（同步数据），localNote 为用户本地批注层（仅存本地，不参与同步） */
+export interface WereadHighlight {
+  bookmarkId: string
+  bookId: string
+  chapterUid: number
+  /** 章节名（同步时由章节表映射回填，便于按章分组展示） */
+  chapterTitle: string
+  /** 划线原文 */
+  markText: string
+  /** 创建时间（Unix 秒） */
+  createTime: number
+  /** 划线位置范围（如 "2959-3007"） */
+  range?: string
+  /** 划线颜色样式 */
+  colorStyle?: number
+  /** 本地批注（用户可编辑） */
+  localNote?: string
+  localNoteUpdatedAt?: string
+  /** 远端已删除标记：有本地批注的划线在远端消失后保留并灰显，可手动清理 */
+  remoteDeleted?: boolean
+}
+
+/** 想法/点评归属：划线想法 / 章节点评 / 整本书评 / 其他（无法归类时） */
+export type WereadReviewKind = 'highlight' | 'chapter' | 'book' | 'misc'
+
+/** 个人想法/点评：远端 content 随同步更新；用户编辑存 localContent（编辑优先 + 冲突标记） */
+export interface WereadReview {
+  reviewId: string
+  /** 远端内容（同步更新；用户编辑不覆盖它） */
+  content: string
+  /** 想法对应的划线原文（仅划线想法有值） */
+  abstract?: string
+  range?: string
+  chapterUid?: number
+  chapterTitle?: string
+  /** 创建时间（Unix 秒） */
+  createTime: number
+  /** 评分 0-5（-1=无评分） */
+  star?: number
+  /** 是否读完（整本书评时有值） */
+  isFinish?: boolean
+  kind: WereadReviewKind
+  /** 本地编辑层：用户编辑后的内容（展示优先显示；清空即恢复远端内容） */
+  localContent?: string
+  /** 用户首次编辑时记录的远端基线，用于同步时冲突检测 */
+  remoteContentAtEdit?: string
+  /** 远端内容在本地编辑后发生变化 → 冲突，等待用户保留本地/采用远端 */
+  conflict?: boolean
+  /** 本地编辑过的想法在远端被删除 */
+  remoteDeleted?: boolean
+}
+
+/** 公开点评（他人书评；按需拉取，不落盘） */
+export interface WereadPublicReview {
+  reviewId: string
+  content: string
+  /** 百分制评分（20/40/60/80/100 → 1-5 星） */
+  star: number
+  isFinish?: boolean
+  chapterName?: string
+  createTime: number
+  authorName: string
+  authorAvatar?: string
+}
+
+/** 热门划线（按需拉取，不落盘） */
+export interface WereadPopularHighlight {
+  bookmarkId: string
+  chapterUid: number
+  chapterTitle: string
+  markText: string
+  /** 划线人数 */
+  totalCount: number
+  range?: string
+}
+
+/** 微信读书书籍（书架条目 + 同步内容） */
+export interface WereadBook {
+  /** 内部 id：ebook 为 `b${bookId}`，album 为 `a${albumId}`（两套原始 id 空间可能重叠，加前缀区分） */
+  id: string
+  /** 微信读书原始 ID（ebook=bookId；album=albumId） */
+  bookId: string
+  type: WereadBookType
+  title: string
+  author: string
+  cover: string
+  /** 微信读书官方跳转链接（打开原书阅读；可能为 https 或 weread:// 自定义 scheme） */
+  deepLink?: string
+  category?: string
+  /* 详情（/book/info 同步） */
+  intro?: string
+  translator?: string
+  publisher?: string
+  publishTime?: string
+  isbn?: string
+  wordCount?: number
+  /** 评分（百分制） */
+  rating?: number
+  ratingCount?: number
+  /* 进度（/book/getprogress 同步） */
+  /** 阅读进度百分比（0-100 整数，100=读完） */
+  progress: number
+  currentChapterUid?: number
+  currentChapterTitle?: string
+  /** 累计阅读时长（秒） */
+  recordReadingTime: number
+  finishReading: boolean
+  finishTime?: number
+  readUpdateTime?: number
+  isTop: boolean
+  secret: boolean
+  /* 同步内容 */
+  chapters: WereadChapter[]
+  highlights: WereadHighlight[]
+  reviews: WereadReview[]
+  /** 该书内容最近同步时间（ISO） */
+  lastContentSyncAt?: string
+  /** 内容同步失败时的错误信息（下次同步成功清空） */
+  syncError?: string
+}
+
+/** 阅读统计（/readdata/detail 映射；时长字段单位均为秒） */
+export interface WereadReadStats {
+  mode: 'weekly' | 'monthly' | 'annually' | 'overall'
+  baseTime: number
+  /** 周期内总阅读时长（秒） */
+  totalReadTime: number
+  /** 有效阅读天数（单日满 1 分钟计一天） */
+  readDays: number
+  /** 日均时长（秒，按自然日平均，非按阅读天数） */
+  dayAverageReadTime: number
+  /** 读得最多的书排行（≤10 条） */
+  readLongest: Array<{ bookId: string; title: string; author: string; cover: string; readTime: number }>
+  /** 统计摘要（读过/读完/阅读/笔记） */
+  readStat: Array<{ stat: string; counts: string }>
+}
