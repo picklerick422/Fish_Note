@@ -68,7 +68,7 @@ export default function ScoreTrendCard({ essays, targetScore, onPick, span, inde
       <CardHead
         title="分数趋势"
         desc={targetScore > 0 ? `虚线为目标分 ${targetScore}，点击数据点查看批改` : '点击数据点查看批改'}
-        aside={<CountPill>{Math.min(essays.length, MAX_POINTS)} 篇</CountPill>}
+        aside={<CountPill tone="ai">{Math.min(essays.length, MAX_POINTS)} 篇</CountPill>}
       />
       <div className="mt-4 h-[240px] [&_svg]:!overflow-visible">
         {tooSparse ? (

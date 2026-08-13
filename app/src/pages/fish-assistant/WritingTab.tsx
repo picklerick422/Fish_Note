@@ -545,7 +545,7 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
                 disabled={generatingTopic}
                 className={cn(
                   'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                  'border-line-strong text-ink-500 hover:border-ai-500 hover:bg-ai-500 hover:text-white disabled:opacity-50',
+                  'border-ai-400 text-ai-600 hover:border-ai-500 hover:bg-ai-500 hover:text-white disabled:opacity-50',
                 )}
               >
                 <Sparkles size={12} className={cn(generatingTopic && 'animate-pulse')} />
@@ -603,7 +603,7 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
               onClick={handleGenerateAnswer}
               disabled={!topic.trim() || generatingAnswer}
               className={cn(
-                'inline-flex h-9 items-center gap-1.5 rounded-sm border border-line-strong px-3 text-md font-medium text-ink-600 transition-colors',
+                'inline-flex h-9 items-center gap-1.5 rounded-sm border border-ai-400 px-3 text-md font-medium text-ai-600 transition-colors',
                 'hover:border-ai-500 hover:bg-ai-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-50',
               )}
             >

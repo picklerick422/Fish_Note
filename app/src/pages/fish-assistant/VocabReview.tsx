@@ -228,7 +228,7 @@ export default function VocabReview({ queue, initial, onExit, onDone }: VocabRev
 
           <button
             onClick={onDone}
-            className="mt-6 w-full rounded-md bg-ok-soft py-2.5 text-md font-medium text-ok transition-opacity hover:opacity-90"
+            className="mt-6 w-full rounded-md bg-blue-soft py-2.5 text-md font-medium text-blue transition-opacity hover:opacity-90"
           >
             完成，回到词汇页
           </button>
@@ -345,12 +345,12 @@ export default function VocabReview({ queue, initial, onExit, onDone }: VocabRev
               onClick={() => setFlipped((f) => !f)}
               className={cn(
                 'grid w-full cursor-pointer rounded-xl border-2 shadow-lg transition-shadow hover:shadow-xl',
-                // 边框用固定深色（不随主题深浅变浅）：正面主题蓝深边、翻面主题紫深边；
+                // 边框用固定深色（不随主题深浅变浅）：正面主题蓝深边、翻面更深蓝边；
                 // 反馈态整卡变绿/红，边框同色放大反馈信息。
                 // 阴影不用 shadow-card/hover —— 深色下它们带白色外发光，彩底卡边缘会发亮
                 feedback === 'correct' ? 'border-ok'
                   : feedback === 'wrong' ? 'border-red'
-                    : flipped ? 'border-[#7C3AED]' : 'border-[#3D5D8C]',
+                    : flipped ? 'border-[#2F4A73]' : 'border-[#3D5D8C]',
               )}
             >
               {/* 正面（主题蓝）：底色铺满整张卡面（此前渐变只在内层 padding 矩形内，
@@ -386,7 +386,7 @@ export default function VocabReview({ queue, initial, onExit, onDone }: VocabRev
                 </div>
               </div>
 
-              {/* 背面（主题紫，镜像 180°）。my-auto 居中：内容超高时 auto margin 塌缩为 0，顶部仍可滚动到 */}
+              {/* 背面（主题深蓝，镜像 180°，翻面后颜色加深区分正反）。my-auto 居中：内容超高时 auto margin 塌缩为 0，顶部仍可滚动到 */}
               <div
                 style={{
                   backfaceVisibility: 'hidden',
@@ -395,7 +395,7 @@ export default function VocabReview({ queue, initial, onExit, onDone }: VocabRev
                   background:
                     feedback === 'correct' ? 'var(--ok)'
                       : feedback === 'wrong' ? 'var(--red)'
-                        : 'linear-gradient(135deg, #8B5CF6, #7C3AED)',
+                        : 'linear-gradient(135deg, #3D5D8C, #2F4A73)',
                 }}
                 className="col-start-1 row-start-1 flex min-h-[280px] w-full flex-col items-center overflow-y-auto rounded-xl px-6 py-8"
               >

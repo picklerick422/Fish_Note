@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useImperativeHandle, useMemo, useState, type Ref } from 'react'
 import { motion } from 'framer-motion'
-import { Undo2, X, Zap } from 'lucide-react'
+import { Loader2, Sparkles, Undo2, X, Zap } from 'lucide-react'
 import type { ReviewSession, VocabDifficulty, VocabItem } from '@/types'
 import { getAIProvider } from '@/ai'
 import { notify } from '@/lib/toast'
 import { useVocabStore } from '@/store/useVocabStore'
 import { useRecordInteraction } from '@/hooks/useRecordInteraction'
-import AISparkleButton from '@/components/shared/AISparkleButton'
-import { CardHead, ChipGroup, CountPill, FeatureCard, FieldLabel, fieldClass } from './ui'
+import { ActionButton, CardHead, ChipGroup, CountPill, FeatureCard, FieldLabel, fieldClass } from './ui'
 import { DIFF_OPTIONS } from './vocab'
 import VocabReview, { type VocabReviewProps } from './VocabReview'
 import VocabLibrary from './VocabLibrary'
@@ -31,13 +30,13 @@ const A = 'blue' as const
 /** 复习会话有效时长：24h */
 const SESSION_TTL = 24 * 3600 * 1000
 
-/** 掌握度分布条五档颜色（1 浅 → 5 高亮紫） */
+/** 掌握度分布条五档颜色（1 浅 → 5 深蓝，纯蓝递进与页面强调色一致） */
 const MASTERY_COLORS = [
   'var(--brand-200)',
   'var(--brand-300)',
   'var(--brand-400)',
   'var(--brand-500)',
-  'var(--ai-500)',
+  'var(--brand-600)',
 ]
 
 export default function VocabTab({ onModeChange, ref }: VocabTabProps) {
@@ -257,14 +256,16 @@ export default function VocabTab({ onModeChange, ref }: VocabTabProps) {
         </div>
 
         <div className="mt-4">
-          <AISparkleButton
-            size="md"
-            loading={generating}
-            disabled={!text.trim()}
+          <ActionButton
+            accent="blue"
+            icon={generating ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+            disabled={generating || !text.trim()}
             onClick={handleGenerate}
+            size="md"
+            className="disabled:opacity-60"
           >
             {generating ? '提取中…' : '提取词汇'}
-          </AISparkleButton>
+          </ActionButton>
         </div>
 
         {/* 本次提取（可逐词排除 / 一键全部移除） */}
@@ -335,9 +336,9 @@ export default function VocabTab({ onModeChange, ref }: VocabTabProps) {
             <div className="flex items-start justify-between gap-2">
               <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">待复习</span>
             </div>
-            <p className="mt-1 flex items-baseline gap-1.5 text-4xl font-bold leading-none tabular-nums text-ai-600">
+            <p className="mt-1 flex items-baseline gap-1.5 text-4xl font-bold leading-none tabular-nums text-blue">
               {dueCount}
-              {dueCount > 0 && <Zap size={18} className="text-ai-500" />}
+              {dueCount > 0 && <Zap size={18} className="text-blue" />}
             </p>
           </div>
           <div className="rounded-lg bg-subtle p-4">
@@ -409,19 +410,20 @@ export default function VocabTab({ onModeChange, ref }: VocabTabProps) {
           {sessionResumable && (
             <button
               onClick={resumeReview}
-              className="mb-3 w-full rounded-md bg-amber-soft py-2.5 text-md font-medium text-amber transition-opacity hover:opacity-90"
+              className="mb-3 w-full rounded-md bg-blue-soft py-2.5 text-md font-medium text-blue transition-opacity hover:opacity-90"
             >
               继续上次复习（已完成 {sessionDoneCount}/{reviewSession!.queueIds.length}）
             </button>
           )}
-          <AISparkleButton
-            size="md"
+          <ActionButton
+            accent="blue"
             disabled={dueCount === 0}
             onClick={startReview}
+            size="md"
             className="w-full"
           >
             开始闪卡复习
-          </AISparkleButton>
+          </ActionButton>
           <p className="mt-3 text-sm leading-[18px] tracking-[0.02em] text-ink-400">
             复习时可用空格翻转、←/→ 或 1/2 标记是否认识、Esc 退出
           </p>

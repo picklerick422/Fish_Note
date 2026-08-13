@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, ChevronDown, ChevronUp, Clock, Calendar, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, Clock, Calendar, Loader2, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react'
 import type { PlanItem, PlanPriority, StudyPlanGroup } from '@/types'
 import { getAIProvider } from '@/ai'
 import { notify } from '@/lib/toast'
@@ -13,7 +13,6 @@ import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import { useClickOutside } from '@/hooks/use-click-outside'
 import { format } from 'date-fns'
 import EmptyState from '@/components/shared/EmptyState'
-import AISparkleButton from '@/components/shared/AISparkleButton'
 import RefinePopover from '@/pages/home/TodayPlanRefinePopover'
 import {
   ACCENT,
@@ -147,9 +146,16 @@ export default function PlanTab() {
         <CardHead title="学习计划配置" desc="基于你的目标和时间，AI 将生成分阶段备考计划" />
         <PlanConfigFields />
         <div className="mt-5">
-          <AISparkleButton loading={generating} onClick={handleGenerate} size="md">
+          <ActionButton
+            accent={A}
+            icon={generating ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+            disabled={generating}
+            onClick={handleGenerate}
+            size="md"
+            className="disabled:opacity-60"
+          >
             {generating ? '生成中…' : '生成计划'}
-          </AISparkleButton>
+          </ActionButton>
         </div>
       </FeatureCard>
     )
@@ -171,14 +177,21 @@ export default function PlanTab() {
         <Stat label="完成进度" value={stats.completion} unit="%" />
       </FeatureCard>
 
-      {/* 左：配置 */}
-      <FeatureCard span="col-span-12 xl:col-span-4" index={4}>
+      {/* 左：配置（self-start：内容自然高度，不与右侧长栏底部对齐拉伸） */}
+      <FeatureCard span="col-span-12 xl:col-span-4" index={4} className="self-start">
         <CardHead title="学习计划配置" desc="调整目标后重新生成" />
         <PlanConfigFields />
         <div className="mt-5">
-          <AISparkleButton loading={generating} onClick={handleGenerate} size="md">
+          <ActionButton
+            accent={A}
+            icon={generating ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+            disabled={generating}
+            onClick={handleGenerate}
+            size="md"
+            className="disabled:opacity-60"
+          >
             {generating ? '生成中…' : '重新生成计划'}
-          </AISparkleButton>
+          </ActionButton>
         </div>
       </FeatureCard>
 
@@ -751,7 +764,7 @@ function PlanRow({
           disabled={!aiReady}
           aria-label="AI 完善"
           title={aiReady ? 'AI 完善' : '配置 AI 后可用'}
-          className="rounded-sm p-1 text-ink-300 hover:text-ai-500 disabled:opacity-30"
+          className="rounded-sm p-1 text-ink-300 hover:text-brand-500 disabled:opacity-30"
         >
           <Sparkles size={13} />
         </button>
