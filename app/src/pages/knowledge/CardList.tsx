@@ -506,7 +506,7 @@ export default function CardList({
               title="卡片模式"
               className={cn(
                 'flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs font-medium transition-colors',
-                mode === 'card' ? 'bg-ai-500 text-white shadow-card' : 'text-ink-500 hover:text-ink-900',
+                mode === 'card' ? 'bg-ai-500 text-white shadow-btn' : 'text-ink-500 hover:text-ink-900',
               )}
             >
               <LayoutGrid size={12} />
@@ -519,7 +519,7 @@ export default function CardList({
               title="文件模式"
               className={cn(
                 'flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs font-medium transition-colors',
-                mode === 'file' ? 'bg-ai-500 text-white shadow-card' : 'text-ink-500 hover:text-ink-900',
+                mode === 'file' ? 'bg-ai-500 text-white shadow-btn' : 'text-ink-500 hover:text-ink-900',
               )}
             >
               <FolderOpen size={12} />

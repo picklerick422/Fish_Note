@@ -339,7 +339,7 @@ export default function DataSection() {
               删除所有便签、报告、对话与统计数据（保留外观与 AI 设置）
             </p>
           </div>
-          <DangerButton onClick={() => { setResetText(''); setResetOpen(true) }} className="shrink-0 border border-red/30">
+          <DangerButton onClick={() => { setResetText(''); setResetOpen(true) }} className="shrink-0 border border-red">
             清空全部数据
           </DangerButton>
         </div>
@@ -379,7 +379,7 @@ export default function DataSection() {
         </p>
         <div className="mt-5 flex justify-end gap-2">
           <GhostButton onClick={() => setTrashConfirm(false)}>取消</GhostButton>
-          <DangerButton onClick={emptyTrash} className="bg-red text-white hover:bg-red/90">
+          <DangerButton onClick={emptyTrash} className="bg-red text-white hover:bg-red">
             确认清空
           </DangerButton>
         </div>
@@ -423,7 +423,7 @@ export default function DataSection() {
             onClick={doReset}
             className={cn(
               'inline-flex h-9 items-center rounded-sm px-4 text-md font-medium transition-colors duration-150',
-              resetText === '确认清空' ? 'bg-red text-white hover:bg-red/90' : 'cursor-not-allowed bg-subtle text-ink-300',
+              resetText === '确认清空' ? 'bg-red text-white hover:bg-red' : 'cursor-not-allowed bg-subtle text-ink-300',
             )}
           >
             {resetting ? '正在清空…' : '永久删除全部数据'}

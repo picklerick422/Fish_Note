@@ -120,7 +120,7 @@ export default function AssistantMessage({
     >
       {/* AI 头像：28px 圆形紫藤渐变 + 白 ✦ */}
       <span
-        className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white shadow-card"
+        className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white shadow-btn"
         style={{ backgroundImage: 'var(--ai-gradient)' }}
       >
         <Sparkles size={13} strokeWidth={2.2} />

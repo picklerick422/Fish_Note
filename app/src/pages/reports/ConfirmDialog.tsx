@@ -80,7 +80,7 @@ export default function ConfirmDialog({
                 whileTap={{ scale: 0.97 }}
                 onClick={onConfirm}
                 className={`h-9 rounded-sm px-4 text-md font-medium text-white transition-colors duration-150 ${
-                  danger ? 'bg-red hover:bg-red/90' : 'bg-brand-500 hover:bg-brand-600'
+                  danger ? 'bg-red hover:bg-red' : 'bg-brand-500 hover:bg-brand-600'
                 }`}
               >
                 {confirmLabel}

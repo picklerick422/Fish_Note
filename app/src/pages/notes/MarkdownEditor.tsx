@@ -318,11 +318,11 @@ export default function MarkdownEditor({
           >
             <span
               ref={tipRef}
-              className="absolute flex items-center gap-1 whitespace-nowrap rounded-sm bg-ai-50 px-1.5 py-0.5 text-sm text-ai-500 shadow-card"
+              className="absolute flex items-center gap-1 whitespace-nowrap rounded-sm border border-line bg-ai-50 px-1.5 py-0.5 text-sm text-ai-500 shadow-btn"
             >
-              <kbd className="rounded border border-ai-400/40 bg-surface px-1 font-mono text-2xs">Tab</kbd>
+              <kbd className="rounded border border-line-strong bg-surface px-1 font-mono text-2xs">Tab</kbd>
               接受 ·
-              <kbd className="rounded border border-ai-400/40 bg-surface px-1 font-mono text-2xs">Esc</kbd>
+              <kbd className="rounded border border-line-strong bg-surface px-1 font-mono text-2xs">Esc</kbd>
               忽略
             </span>
           </motion.div>

@@ -62,7 +62,7 @@ export default function ChatInput({
 
       {/* AI 未配置提示条（琥珀底） */}
       {!aiReady && (
-        <div className="mb-2 flex items-center gap-2 rounded-md border border-amber/30 bg-amber-soft px-3 py-2 text-sm leading-[18px] text-ink-700">
+        <div className="mb-2 flex items-center gap-2 rounded-md border border-amber bg-amber-soft px-3 py-2 text-sm leading-[18px] text-ink-700">
           <TriangleAlert size={14} className="shrink-0 text-amber" />
           <span>
             AI 服务未配置，当前使用内置演示引擎 ·{' '}
@@ -150,7 +150,7 @@ export default function ChatInput({
                 onClick={onStop}
                 whileHover={{ scale: 1.06 }}
                 whileTap={{ scale: 0.94 }}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-red text-white shadow-card"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-red text-white shadow-btn"
               >
                 <Square size={13} fill="currentColor" />
               </motion.button>
@@ -162,7 +162,7 @@ export default function ChatInput({
                 disabled={!canSend}
                 whileHover={canSend ? { scale: 1.06 } : undefined}
                 whileTap={canSend ? { scale: 0.94 } : undefined}
-                className="flex h-9 w-9 items-center justify-center rounded-full text-white shadow-card transition-opacity duration-150 disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex h-9 w-9 items-center justify-center rounded-full text-white shadow-btn transition-opacity duration-150 disabled:cursor-not-allowed disabled:opacity-40"
                 style={{ backgroundImage: canSend ? 'var(--ai-gradient)' : undefined, backgroundColor: canSend ? undefined : 'var(--ink-300)' }}
               >
                 <SendHorizontal size={16} />

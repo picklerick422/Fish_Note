@@ -210,6 +210,9 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
     setDirty(false)
     setSaveState('saved')
     setCursor({ ln: 1, col: 1 })
+    // 打开便签的默认视图：AI 生成 → 预览（成品直接看效果），手动创建 → 编辑（开箱即写）。
+    // 仅 noteId 变化时重设；同一便签内用户手动切换的视图不受影响
+    if (note) setViewMode(note.aiGenerated ? 'preview' : 'edit')
     // 草稿归属切换到新便签，此后 render 阶段才可继续同步快照
     loadedId.current = noteId
     latest.current = { id: noteId ?? '', title: nextTitle, content: nextContent, dirty: false }
@@ -612,7 +615,7 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
                 setGhostTitle(null)
                 markDirty()
               }}
-              className="pointer-events-auto flex h-5 w-5 items-center justify-center rounded-full bg-brand-500 text-white shadow-card transition-transform hover:scale-110"
+              className="pointer-events-auto flex h-5 w-5 items-center justify-center rounded-full bg-brand-500 text-white shadow-btn transition-transform hover:scale-110"
             >
               <Check size={12} />
             </button>

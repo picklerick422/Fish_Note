@@ -36,7 +36,7 @@ function CandidateRow({ note, checked, onToggle }: CandidateRowProps) {
   return (
     <label
       {...preview}
-      className="flex cursor-pointer items-center gap-2.5 rounded-md border border-line bg-surface px-2 py-1.5 transition-colors hover:border-ai-400 hover:bg-ai-50/50"
+      className="flex cursor-pointer items-center gap-2.5 rounded-md border border-line bg-surface px-2 py-1.5 transition-colors hover:border-ai-400 hover:bg-ai-50"
     >
       <Checkbox checked={checked} onCheckedChange={() => onToggle(note.id)} className="size-4" />
       <KindBadge kind={note.kind} />
@@ -138,7 +138,7 @@ export default function LinkPickerDialog({ open, onOpenChange, currentId, alread
                 onClick={() => setKind(t.value)}
                 className={cn(
                   'h-6 flex-1 rounded-sm px-2 text-xs font-medium transition-colors',
-                  kind === t.value ? 'bg-ai-500 text-white shadow-card' : 'text-ink-500 hover:text-ink-900',
+                  kind === t.value ? 'bg-ai-500 text-white shadow-btn' : 'text-ink-500 hover:text-ink-900',
                 )}
               >
                 {t.label}

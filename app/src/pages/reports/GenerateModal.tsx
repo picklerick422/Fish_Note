@@ -42,7 +42,7 @@ function SourceRow({ note, included, onToggle }: SourceRowProps) {
       onClick={() => onToggle(note.id)}
       className={cn(
         'flex w-full items-center gap-2.5 border-b border-line px-3 py-2 text-left transition-colors duration-150 last:border-b-0',
-        included ? 'bg-surface hover:bg-subtle' : 'bg-subtle/60 opacity-50',
+        included ? 'bg-surface hover:bg-subtle' : 'bg-subtle opacity-50',
       )}
     >
       <span
@@ -384,7 +384,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
         animate={{ y: 0, opacity: 1, scale: 1 }}
         transition={{ type: 'spring', stiffness: 400, damping: 28 }}
         onClick={() => setMinimized(false)}
-        className="fixed bottom-6 right-6 z-[60] flex items-center gap-2.5 rounded-full border border-ai-500/30 bg-surface px-4 py-2.5 shadow-ai"
+        className="fixed bottom-6 right-6 z-[60] flex items-center gap-2.5 rounded-full border border-ai-400 bg-surface px-4 py-2.5 shadow-ai"
       >
         {stage === 'done' ? (
           <Check size={15} className="text-ok" />
@@ -456,7 +456,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
               >
                 {isRegen && regenerateTarget ? (
                   /* 重新生成：锁定配置摘要 */
-                  <div className="flex items-center gap-3 rounded-md border-[1.5px] border-ai-500/50 bg-ai-50 p-4">
+                  <div className="flex items-center gap-3 rounded-md border-[1.5px] border-ai-400 bg-ai-50 p-4">
                     <Tag type={meta.tag} />
                     <div className="min-w-0">
                       <div className="truncate text-md font-semibold text-ink-900">{regenerateTarget.title}</div>
@@ -491,7 +491,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                             <span
                               className={cn(
                                 'flex h-9 w-9 shrink-0 items-center justify-center rounded-sm',
-                                active ? 'bg-ai-500/15 text-ai-600' : 'bg-subtle text-ink-400',
+                                active ? 'bg-ai-100 text-ai-600' : 'bg-subtle text-ink-400',
                               )}
                             >
                               <Icon size={18} />

@@ -49,7 +49,7 @@ export default function SegmentedControl<T extends string>({
             {active && (
               <motion.span
                 layoutId={`seg-${id}`}
-                className="absolute inset-0 rounded-full bg-surface shadow-card"
+                className="absolute inset-0 rounded-full bg-surface shadow-btn"
                 transition={{ type: 'spring', stiffness: 500, damping: 35 }}
               />
             )}

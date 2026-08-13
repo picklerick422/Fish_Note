@@ -168,7 +168,7 @@ export default function RefinePopover({
                     setInput(suggestion)
                     inputRef.current?.focus()
                   }}
-                  className="mt-1.5 block w-full rounded-sm bg-subtle px-2.5 py-1.5 text-left text-ink-500 transition-colors hover:bg-ai-500/10 hover:text-ai-600"
+                  className="mt-1.5 block w-full rounded-sm bg-subtle px-2.5 py-1.5 text-left text-ink-500 transition-colors hover:bg-ai-100 hover:text-ai-600"
                 >
                   例如：「{suggestion}」
                 </button>
@@ -236,7 +236,7 @@ export default function RefinePopover({
                   )}
                 </div>
               ) : (
-                <div className="max-w-[85%] rounded-md bg-ai-500/10 px-3 py-2 text-sm leading-5 text-ink-900">{m.text}</div>
+                <div className="max-w-[85%] rounded-md bg-ai-100 px-3 py-2 text-sm leading-5 text-ink-900">{m.text}</div>
               )}
             </motion.div>
           ))}
@@ -267,7 +267,7 @@ export default function RefinePopover({
                 webSearchOn
                   ? // 开启：整个按钮实心紫色 + 发光，一眼可辨
                     'border-ai-500 bg-ai-500 text-white shadow-ai hover:bg-ai-600'
-                  : 'border-line-strong/70 text-ink-400 hover:border-ai-400/70 hover:bg-ai-500/10 hover:text-ai-500',
+                  : 'border-line-strong text-ink-400 hover:border-ai-400 hover:bg-ai-100 hover:text-ai-500',
               )}
             >
               <Search size={13} />

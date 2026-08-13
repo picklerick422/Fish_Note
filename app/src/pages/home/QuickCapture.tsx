@@ -16,6 +16,7 @@ import { useAIReady, useSettingsStore } from '@/store/useSettingsStore'
 import { useNotesStore } from '@/store/useNotesStore'
 import { useStatsStore } from '@/store/useStatsStore'
 import { useInteractionHistoryStore } from '@/store/useInteractionHistoryStore'
+import { useQuickCaptureStore } from '@/store/useQuickCaptureStore'
 
 const PLACEHOLDERS = [
   '随便写点什么…比如：今天把订单模块联调完了，分页 bug 修了俩，明天要和前端对优惠券接口，别忘了问张老师要测试账号',
@@ -36,11 +37,17 @@ export default function QuickCapture() {
   const addRecord = useInteractionHistoryStore((s) => s.addRecord)
   const markRecordSaved = useInteractionHistoryStore((s) => s.markSaved)
 
-  const [text, setText] = useState('')
-  const [target, setTarget] = useState<'daily' | 'memo' | 'plan'>('daily')
-  const [dailyStyle, setDailyStyle] = useState<DailyStyle>('concise')
-  const [planTimeRange, setPlanTimeRange] = useState<PlanTimeRange>('today')
-  const [planScenario, setPlanScenario] = useState<PlanScenario>('work')
+  // 草稿与生成选项持久化（useQuickCaptureStore）：离开首页再回来时原样恢复
+  const text = useQuickCaptureStore((s) => s.text)
+  const setText = useQuickCaptureStore((s) => s.setText)
+  const target = useQuickCaptureStore((s) => s.target)
+  const setTarget = useQuickCaptureStore((s) => s.setTarget)
+  const dailyStyle = useQuickCaptureStore((s) => s.dailyStyle)
+  const setDailyStyle = useQuickCaptureStore((s) => s.setDailyStyle)
+  const planTimeRange = useQuickCaptureStore((s) => s.planTimeRange)
+  const setPlanTimeRange = useQuickCaptureStore((s) => s.setPlanTimeRange)
+  const planScenario = useQuickCaptureStore((s) => s.planScenario)
+  const setPlanScenario = useQuickCaptureStore((s) => s.setPlanScenario)
   const [generating, setGenerating] = useState(false)
   const [preview, setPreview] = useState<string | null>(null)
   const [done, setDone] = useState(false)
@@ -141,7 +148,7 @@ export default function QuickCapture() {
     recordActivity()
     notify.success('已保存为随手记')
     setText('')
-  }, [text, addNote, recordActivity])
+  }, [text, addNote, recordActivity, setText])
 
   const extractTitleAndTags = useCallback(() => {
     if (target === 'plan') {
@@ -189,7 +196,7 @@ export default function QuickCapture() {
     setPreview(null)
     setDone(false)
     setText('')
-  }, [preview, done, target, extractTitleAndTags, addNote, addXP, addInspiration, recordActivity, notebooks, markRecordSaved])
+  }, [preview, done, target, extractTitleAndTags, addNote, addXP, addInspiration, recordActivity, notebooks, markRecordSaved, setText])
 
   const openInEditor = useCallback(() => {
     if (!preview || !done) return
@@ -210,7 +217,7 @@ export default function QuickCapture() {
     setDone(false)
     setText('')
     navigate(`/notes?open=${note.id}`)
-  }, [preview, done, target, extractTitleAndTags, addNote, addXP, addInspiration, recordActivity, navigate])
+  }, [preview, done, target, extractTitleAndTags, addNote, addXP, addInspiration, recordActivity, navigate, setText])
 
   const charCount = text.replace(/\s/g, '').length
   const canSubmit = charCount >= 2 && !generating
@@ -396,12 +403,12 @@ export default function QuickCapture() {
             transition={{ duration: 0.2 }}
             className="overflow-hidden"
           >
-            <div className="mt-4 flex items-center gap-3 rounded-md border border-red/20 bg-red-soft px-4 py-3">
+            <div className="mt-4 flex items-center gap-3 rounded-md border border-red bg-red-soft px-4 py-3">
               <AlertTriangle size={15} className="shrink-0 text-red" />
               <span className="flex-1 text-body leading-[20px] text-red">{error}</span>
               <Button
                 variant="outline"
-                className="h-8 shrink-0 rounded-sm border-red/30 text-red hover:bg-red-soft hover:text-red"
+                className="h-8 shrink-0 rounded-sm border-red text-red hover:bg-red-soft hover:text-red"
                 onClick={() => void handleGenerate()}
               >
                 <RefreshCw size={13} className="mr-1" />
@@ -466,7 +473,7 @@ export default function QuickCapture() {
                   initial={{ y: 8, opacity: 0 }}
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ duration: 0.24 }}
-                  className="mt-3 flex items-center gap-2 border-t border-ai-500/10 pt-3"
+                  className="mt-3 flex items-center gap-2 border-t border-ai-100 pt-3"
                 >
                   <Button ref={saveBtnRef} className="h-9 rounded-sm" onClick={handleSave}>
                     {target === 'plan' ? '查看今日计划' : target === 'daily' ? '保存为日报' : '保存为随手记'}

@@ -160,7 +160,7 @@ export default function ConfirmCardDialog({
                   onClick={() => setLevel(l.value)}
                   className={cn(
                     'h-6 rounded-sm px-2 text-xs font-medium transition-colors',
-                    level === l.value ? 'bg-ai-500 text-white shadow-card' : 'text-ink-500 hover:text-ink-900',
+                    level === l.value ? 'bg-ai-500 text-white shadow-btn' : 'text-ink-500 hover:text-ink-900',
                   )}
                 >
                   {l.label}

@@ -112,7 +112,7 @@ export default function Layout() {
         <div style={{ minWidth: 0, paddingLeft: 'var(--rail-w)' }}>
           {/* PageHeader：sticky 吸顶，滚动时出现 shadow-card。整个 header 可拖拽（actions 区除外） */}
           <header
-            className={`sticky top-0 z-30 flex items-center justify-between gap-[1vw] border-b border-line bg-base/90 px-[2vw] backdrop-blur transition-shadow duration-200 ${
+            className={`sticky top-0 z-30 flex items-center justify-between gap-[1vw] border-b border-line bg-base px-[2vw] backdrop-blur transition-shadow duration-200 ${
               scrolled ? 'shadow-card' : ''
             }`}
             style={{ height: 'var(--system-btn-height, 44px)', paddingRight: 'var(--system-btn-width, 0px)' }}

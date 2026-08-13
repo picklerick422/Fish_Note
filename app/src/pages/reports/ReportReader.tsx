@@ -209,7 +209,7 @@ export default function ReportReader({ report, onBack, onRegenerate, onDelete }:
         initial={{ y: -8, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-        className="sticky top-[var(--system-btn-height,44px)] z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface/95 px-8 backdrop-blur"
+        className="sticky top-[var(--system-btn-height,44px)] z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface px-8 backdrop-blur"
       >
         <div className="flex min-w-0 items-center gap-3">
           <button

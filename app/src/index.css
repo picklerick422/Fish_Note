@@ -84,6 +84,10 @@
     --shadow-hover: 0 8px 24px -8px rgba(16, 24, 40, .12);
     --shadow-pop: 0 16px 48px -12px rgba(16, 24, 40, .18);
     --shadow-ai: 0 0 0 1px rgba(139, 92, 246, .22), 0 8px 32px -8px rgba(139, 92, 246, .30);
+    /* 按钮专用阴影：深色下不带白色柔光（shadow-card 深色含白外发光，用在按钮上会
+       形成「白边框」，很脏）。按钮一律用这一对，深浅色都是纯黑投影。 */
+    --shadow-btn: 0 1px 2px rgba(16, 24, 40, .08);
+    --shadow-btn-hover: 0 2px 10px -2px rgba(16, 24, 40, .18);
 
     /* shadcn radius base (r-md = 12) */
     --radius: 12px;
@@ -160,6 +164,9 @@
     --shadow-hover: 0 8px 24px -8px rgba(0, 0, 0, .5), 0 0 20px -5px rgba(255, 255, 255, .18);
     --shadow-pop: 0 16px 48px -12px rgba(0, 0, 0, .6), 0 0 30px -7px rgba(255, 255, 255, .22);
     --shadow-ai: 0 0 0 1px rgba(167, 139, 250, .4), 0 8px 32px -8px rgba(139, 92, 246, .55);
+    /* 按钮专用阴影：深色下用纯黑投影，无白色柔光（避免按钮边缘发白的「白边框」） */
+    --shadow-btn: 0 1px 2px rgba(0, 0, 0, .6);
+    --shadow-btn-hover: 0 2px 12px -2px rgba(0, 0, 0, .75);
 
     /* 浮层深色专用(HarmonyOS/macOS 风):背景比 surface 亮一档 + 1px 亮描边 */
     --popover-bg: #232B36;

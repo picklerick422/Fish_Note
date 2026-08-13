@@ -92,7 +92,7 @@ export default function AIPreviewBar({
       {children}
 
       {text && (
-        <div className="mt-2 max-h-[240px] overflow-auto rounded-sm bg-surface/70 p-2.5 text-body leading-6 text-ink-700">
+        <div className="mt-2 max-h-[240px] overflow-auto rounded-sm bg-surface p-2.5 text-body leading-6 text-ink-700">
           <StreamingText text={text} markdown speed={40} showCursor={streaming} />
         </div>
       )}

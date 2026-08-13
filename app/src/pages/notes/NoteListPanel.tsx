@@ -183,7 +183,7 @@ export default function NoteListPanel({
                     {active && (
                       <motion.span
                         layoutId="notes-view-seg"
-                        className="absolute inset-0 rounded-full bg-surface shadow-card"
+                        className="absolute inset-0 rounded-full bg-surface shadow-btn"
                         transition={{ type: 'spring', stiffness: 500, damping: 35 }}
                       />
                     )}
@@ -199,7 +199,7 @@ export default function NoteListPanel({
             aria-label="新建便签"
             title="新建便签（⌘N）"
             onClick={onNew}
-            className="flex h-7 w-7 items-center justify-center rounded-sm bg-brand-500 text-white shadow-card transition-colors hover:bg-brand-600"
+            className="flex h-7 w-7 items-center justify-center rounded-sm bg-brand-500 text-white shadow-btn transition-colors hover:bg-brand-600"
           >
             <Plus size={15} />
           </button>

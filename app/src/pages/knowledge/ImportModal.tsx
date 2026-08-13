@@ -91,7 +91,7 @@ export default function ImportModal({ categories }: ImportModalProps) {
                 onClick={() => setLevel(l.value)}
                 className={cn(
                   'h-6 rounded-sm px-2 text-xs font-medium transition-colors',
-                  level === l.value ? 'bg-ai-500 text-white shadow-card' : 'text-ink-500 hover:text-ink-900',
+                  level === l.value ? 'bg-ai-500 text-white shadow-btn' : 'text-ink-500 hover:text-ink-900',
                 )}
               >
                 {l.label}
@@ -110,7 +110,7 @@ export default function ImportModal({ categories }: ImportModalProps) {
               onDrop={handleDrop}
               className={cn(
                 'flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-6 py-10 text-center transition-colors',
-                dragOver ? 'border-ai-400 bg-ai-50/60' : 'border-line-strong',
+                dragOver ? 'border-ai-400 bg-ai-50' : 'border-line-strong',
               )}
             >
               <UploadCloud size={30} className={cn('transition-colors', dragOver ? 'text-ai-500' : 'text-ink-300')} />
@@ -119,7 +119,7 @@ export default function ImportModal({ categories }: ImportModalProps) {
                 <button
                   type="button"
                   onClick={() => void startImport('folder', level)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-sm bg-ai-500 px-3 text-sm font-medium text-white shadow-card transition-colors hover:bg-ai-600"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-sm bg-ai-500 px-3 text-sm font-medium text-white shadow-btn transition-colors hover:bg-ai-600"
                 >
                   <FolderInput size={14} />
                   选择文件夹

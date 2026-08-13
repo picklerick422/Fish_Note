@@ -392,7 +392,7 @@ export default function NotebookNav({ sel, onSelect, notebooks, counts }: Notebo
           <AlertDialogFooter>
             <AlertDialogCancel className="rounded-sm">取消</AlertDialogCancel>
             <AlertDialogAction
-              className="rounded-sm bg-red text-white hover:bg-red/90"
+              className="rounded-sm bg-red text-white hover:bg-red"
               disabled={notebooks.length <= 1}
               onClick={() => {
                 if (!deleteTarget) return

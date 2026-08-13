@@ -81,7 +81,7 @@ const StickyCard = memo(function StickyCard({ note, index, active, onSelect }: S
       <div className="text-lg font-semibold leading-6 text-ink-900">
         <AutoLink text={note.title} />
       </div>
-      <div className="mt-1.5 line-clamp-6 whitespace-pre-line text-body leading-[22px] text-ink-700/80">
+      <div className="mt-1.5 line-clamp-6 whitespace-pre-line text-body leading-[22px] text-ink-700">
         {excerpt}
       </div>
       <div className="mt-2.5 text-sm leading-[18px] tracking-[0.02em] text-ink-400">

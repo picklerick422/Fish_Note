@@ -155,7 +155,7 @@ export default function TrashList({ notes }: TrashListProps) {
           <AlertDialogFooter>
             <AlertDialogCancel className="rounded-sm">取消</AlertDialogCancel>
             <AlertDialogAction
-              className="rounded-sm bg-red text-white hover:bg-red/90"
+              className="rounded-sm bg-red text-white hover:bg-red"
               onClick={() => {
                 if (pendingDestroy) {
                   destroyNote(pendingDestroy.id)

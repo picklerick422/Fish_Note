@@ -34,7 +34,7 @@ export function SettingCard({
       id={id}
       className={cn(
         'rounded-lg border bg-surface p-6 shadow-card',
-        danger ? 'border-red bg-red-soft/50' : 'border-line',
+        danger ? 'border-red bg-red-soft' : 'border-line',
         className,
       )}
     >

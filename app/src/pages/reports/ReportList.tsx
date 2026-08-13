@@ -41,7 +41,7 @@ function FilterDropdown({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="flex h-9 items-center gap-1.5 rounded-sm border border-line bg-surface px-3 text-body text-ink-700 shadow-card transition-colors duration-150 hover:border-line-strong"
+          className="flex h-9 items-center gap-1.5 rounded-sm border border-line bg-surface px-3 text-body text-ink-700 shadow-btn transition-colors duration-150 hover:border-line-strong"
         >
           {label}
           <ChevronDown size={14} className="text-ink-400" />

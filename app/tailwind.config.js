@@ -149,6 +149,9 @@ module.exports = {
         hover: "var(--shadow-hover)",
         pop: "var(--shadow-pop)",
         ai: "var(--shadow-ai)",
+        // 按钮专用阴影：深浅色均为纯黑投影，深色下不会出现 shadow-card 的白色外发光
+        btn: "var(--shadow-btn)",
+        "btn-hover": "var(--shadow-btn-hover)",
       },
       // Sora / JetBrains Mono 由 @fontsource 本地打包（见 main.tsx），中文走系统字体栈
       fontFamily: {

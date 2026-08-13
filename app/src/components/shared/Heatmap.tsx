@@ -162,7 +162,7 @@ function Heatmap({
 
       {empty && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <span className="rounded-full bg-surface/85 px-4 py-1.5 text-body text-ink-500 shadow-card">
+          <span className="rounded-full bg-surface px-4 py-1.5 text-body text-ink-500 shadow-card">
             开始记录，点亮你的第一格
           </span>
         </div>
