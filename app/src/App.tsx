@@ -16,6 +16,8 @@ const Reports = lazy(() => import('@/pages/Reports'))
 const Stats = lazy(() => import('@/pages/Stats'))
 const Settings = lazy(() => import('@/pages/Settings'))
 const History = lazy(() => import('@/pages/History'))
+const Reading = lazy(() => import('@/pages/reading'))
+const BookDetail = lazy(() => import('@/pages/reading/BookDetail'))
 import { useSettingsStore } from '@/store/useSettingsStore'
 import { useNotesStore } from '@/store/useNotesStore'
 import { loadLocalPrefs, onLocalPrefsChange } from '@/pages/settings/localPrefs'
@@ -135,6 +137,8 @@ export default function App() {
               <Route path="stats" element={<Stats />} />
               <Route path="settings" element={<Settings />} />
               <Route path="history" element={<History />} />
+              <Route path="reading" element={<Reading />} />
+              <Route path="reading/:bookId" element={<BookDetail />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

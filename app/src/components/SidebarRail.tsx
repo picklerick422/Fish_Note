@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { NavLink, useNavigate } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
+  BookOpen,
   ChartPie,
   FileBarChart2,
   LayoutDashboard,
@@ -40,6 +41,7 @@ const NAV_ITEMS = [
   { to: '/', label: '工作台', icon: LayoutDashboard, shortcut: 'G then H', end: true },
   { to: '/notes', label: '便签', icon: NotebookPen, shortcut: 'G then N' },
   { to: '/knowledge', label: '知识库', icon: LibraryBig, shortcut: 'G then K' },
+  { to: '/reading', label: '读书', icon: BookOpen, shortcut: 'G then B' },
   { to: '/fish-assistant', label: '小鱼助手', icon: MessagesSquare, shortcut: 'G then M', aiBadge: true },
   { to: '/reports', label: '报告', icon: FileBarChart2, shortcut: 'G then R' },
   { to: '/stats', label: '统计', icon: ChartPie, shortcut: 'G then S' },

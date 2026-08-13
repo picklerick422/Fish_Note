@@ -12,6 +12,7 @@ const PAGE_LOADERS: Record<string, () => Promise<unknown>> = {
   '/stats': () => import('@/pages/Stats'),
   '/settings': () => import('@/pages/Settings'),
   '/history': () => import('@/pages/History'),
+  '/reading': () => import('@/pages/reading'),
 }
 
 export function prefetchPage(path: string) {

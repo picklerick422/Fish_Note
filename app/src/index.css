@@ -541,3 +541,34 @@
   .dark .hljs-addition { color: #aff5b4; background-color: #033a16; }
   .dark .hljs-deletion { color: #ffdcd7; background-color: #67060c; }
 }
+
+/* ===== 读书模块 · 书房纸墨 ===== */
+
+/* 书名衬线字体：拉丁用 Georgia，中文回退系统衬线（鸿蒙自带思源宋体） */
+.reading-serif {
+  font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", Georgia, "Times New Roman", serif;
+}
+
+/* 3D 书本右侧书页块：模拟一叠纸页的厚度（浅/深两套） */
+.book-page-edge {
+  background:
+    linear-gradient(90deg, rgba(15, 23, 42, .16), rgba(15, 23, 42, 0) 24%),
+    linear-gradient(90deg, #ffffff 0%, #f5f2ea 60%, #e8e3d6 100%);
+}
+.dark .book-page-edge {
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, .34), rgba(0, 0, 0, 0) 24%),
+    linear-gradient(90deg, #3a4048 0%, #2c313a 60%, #22262d 100%);
+}
+
+/* 书脊：左侧内阴影营造书脊厚度 */
+.book-spine {
+  box-shadow: inset 4px 0 8px -3px rgba(15, 23, 42, .42), inset -1px 0 1px rgba(255, 255, 255, .12);
+}
+
+/* 书架台面：极淡纸纹 + 顶部微光，营造纵深 */
+.book-shelf {
+  background-image:
+    radial-gradient(120% 90% at 50% -12%, rgba(74, 111, 165, .07), transparent 55%),
+    radial-gradient(80% 55% at 100% 112%, rgba(74, 111, 165, .06), transparent 60%);
+}

@@ -45,6 +45,7 @@ export function usePageHeader(config: PageHeaderConfig | null, deps: unknown[] =
 const G_SHORTCUTS: Record<string, string> = {
   h: '/',
   n: '/notes',
+  b: '/reading',
   m: '/fish-assistant',
   r: '/reports',
   s: '/stats',
