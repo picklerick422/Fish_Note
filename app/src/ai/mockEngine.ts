@@ -409,6 +409,16 @@ class MockEngine implements AIProvider {
     const last = [...messages].reverse().find((m) => m.role === 'user')?.content ?? ''
     await sleep(500)
     let reply: string
+    // 读书模块 AI（书评总结 / 划线延伸 / 单书问答）：识别系统提示「读书笔记助手」给出离线演示回复
+    const isReading = messages.some((m) => m.role === 'system' && m.content.includes('读书笔记助手'))
+    if (isReading) {
+      await sleep(700)
+      reply =
+        '（离线演示）\n\n这本书的核心线索，可以从你的划线里抓出几个反复出现的主题，把它们串成自己的理解——真正读进去的，往往是那些能联系到自身经历的句子。\n\n配置 AI 供应商后，可生成贴合书内容的真实书评与延伸。'
+      const out = await streamText(reply, opts, 28)
+      recordTokens(last, out)
+      return out
+    }
     if (/你好|hi|hello|嗨/i.test(last)) {
       reply = '你好呀，我是小鱼 🌱 你可以把今天的碎碎念丢给我整理成日报，也可以问我「这个月我解决了哪些问题？」我会从你的便签里找答案。'
     } else {
@@ -532,7 +542,9 @@ class MockEngine implements AIProvider {
   async generateReport(input: GenerateReportInput, opts?: StreamOptions): Promise<string> {
     await sleep(900)
     throwIfAborted(opts?.signal)
-    const full = buildReportMarkdown(input.type, input.notes, input.dateRange)
+    const full = input.extraContext
+      ? buildReportMarkdown(input.type, input.notes, input.dateRange) + `\n\n${input.extraContext}`
+      : buildReportMarkdown(input.type, input.notes, input.dateRange)
     const out = await streamText(full, opts, 28)
     recordTokens(input.notes.map((n) => n.contentMarkdown).join('\n'), out)
     return out

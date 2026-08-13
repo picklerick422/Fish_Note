@@ -701,6 +701,20 @@ export interface WereadPublicReview {
   authorAvatar?: string
 }
 
+/** 书内 AI 笔记类型：书评总结 / 划线延伸 / 单书问答 / 快速记录生成的读书笔记 */
+export type WereadBookNoteKind = 'summary' | 'highlight' | 'qa' | 'quick'
+
+/** 书内 AI 笔记（存于 WereadBook.aiNotes，随 sg-books 持久化） */
+export interface WereadBookNote {
+  id: string
+  kind: WereadBookNoteKind
+  title: string
+  contentMarkdown: string
+  /** kind='highlight' 时关联的划线 bookmarkId */
+  highlightRef?: string
+  createdAt: string
+}
+
 /** 热门划线（按需拉取，不落盘） */
 export interface WereadPopularHighlight {
   bookmarkId: string
@@ -751,6 +765,8 @@ export interface WereadBook {
   chapters: WereadChapter[]
   highlights: WereadHighlight[]
   reviews: WereadReview[]
+  /** 书内 AI 笔记（书评总结 / 划线延伸 / 问答 / 快速记录），倒序（最新在前） */
+  aiNotes: WereadBookNote[]
   /** 该书内容最近同步时间（ISO） */
   lastContentSyncAt?: string
   /** 内容同步失败时的错误信息（下次同步成功清空） */

@@ -8,7 +8,7 @@ import { getAIProvider, isAbortError } from '@/ai'
 import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import { useFocusTrap } from '@/hooks/useFocusTrap'
 import { useNotePreview } from '@/hooks/useNotePreview'
-import type { Note, Report, ReportType } from '@/types'
+import type { Note, Report, ReportType, WereadReadStats } from '@/types'
 import { useNotesStore } from '@/store/useNotesStore'
 import { useReportsStore } from '@/store/useReportsStore'
 import { useStatsStore } from '@/store/useStatsStore'
@@ -16,8 +16,22 @@ import { wordCount } from '@/lib/date'
 import { notify } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { RANGE_PRESETS, TYPE_META, collectSources, fmtNum, formatRange, reportTitle, type DateRange } from './reportUtils'
+import { fetchReadData } from '@/lib/wereadApi'
+import { formatReadingTime } from '@/pages/reading/format'
 
 type Stage = 'config' | 'generating' | 'done'
+
+/** 报告类型 → 微信读书阅读统计周期 */
+const READING_MODE: Record<ReportType, 'weekly' | 'monthly'> = { daily: 'weekly', weekly: 'weekly', monthly: 'monthly' }
+
+/** 阅读统计 → 注入报告的 Markdown 块 */
+function readingStatsMarkdown(stats: WereadReadStats): string {
+  const lines = [`- 阅读 ${formatReadingTime(stats.totalReadTime)} · 有效阅读 ${stats.readDays} 天`]
+  if (stats.readLongest.length) {
+    lines.push(`- 读得最多：${stats.readLongest.slice(0, 3).map((b) => `《${b.title}》${formatReadingTime(b.readTime)}`).join('、')}`)
+  }
+  return `## 📖 阅读\n${lines.join('\n')}`
+}
 
 const TYPE_ICONS: Record<ReportType, typeof CalendarCheck> = {
   daily: CalendarCheck,
@@ -118,6 +132,8 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
   const [streamed, setStreamed] = useState('')
   const [elapsed, setElapsed] = useState('')
   const [minimized, setMinimized] = useState(false)
+  /** 报告是否附带微信读书阅读统计 */
+  const [includeReading, setIncludeReading] = useState(false)
   /** 生成失败原因；非空时在配置页顶部给出可重试的错误条 */
   const [error, setError] = useState<string | null>(null)
   /** 焦点陷阱：Tab 不再穿透到背景页面（手写浮层没有 Radix 的焦点管理） */
@@ -291,12 +307,21 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
       // 第 2 步：梳理脉络
       await tweenProgress(34, 560, controller.signal)
       advanceStep(1)
+      // 阅读统计（可选）：从微信读书拉取对应周期时长/书目，注入报告上下文；失败不阻断
+      let extraContext: string | undefined
+      if (includeReading) {
+        try {
+          extraContext = readingStatsMarkdown(await fetchReadData(READING_MODE[type]))
+        } catch {
+          extraContext = undefined
+        }
+      }
       // 第 3 步：AI 撰写初稿（真实流式）
       const md = await record(
         'report',
         `基于 ${selected.length} 条便签生成${TYPE_META[type].label}`,
         getAIProvider().generateReport(
-          { type, notes: selected, dateRange: range },
+          { type, notes: selected, dateRange: range, extraContext },
           {
             signal: controller.signal,
             onToken: (_, full) => {
@@ -330,7 +355,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
     } finally {
       abortRef.current = null
     }
-  }, [enough, stage, tweenProgress, advanceStep, setProgressBoth, type, selected, range, record])
+  }, [enough, stage, tweenProgress, advanceStep, setProgressBoth, type, selected, range, record, includeReading])
 
   /* 完成后若处于最小化：自动保存 + Toast（后台运行路径） */
   useEffect(() => {
@@ -566,6 +591,23 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                     </div>
                   )}
                 </div>
+
+                {/* 阅读统计开关 */}
+                <button
+                  type="button"
+                  onClick={() => setIncludeReading((v) => !v)}
+                  className="mt-3 flex items-center gap-2.5 text-sm text-ink-700"
+                >
+                  <span
+                    className={cn(
+                      'flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border-[1.5px] transition-colors duration-150',
+                      includeReading ? 'border-brand-500 bg-brand-500' : 'border-line-strong bg-surface',
+                    )}
+                  >
+                    {includeReading && <Check size={12} strokeWidth={3} className="text-white" />}
+                  </span>
+                  附带微信读书阅读统计（时长与书目）
+                </button>
 
                 {/* 数据源提示条 */}
                 <div className="mt-3 rounded-sm bg-subtle px-3 py-2.5 text-sm leading-[18px] text-ink-500">

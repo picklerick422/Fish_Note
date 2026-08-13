@@ -44,6 +44,8 @@ export interface GenerateReportInput {
   /** 参与聚合的便签（通常已按日期范围过滤） */
   notes: Note[]
   dateRange: { start: string; end: string }
+  /** 附加上下文（如微信读书阅读统计 Markdown），注入到聚合素材末尾 */
+  extraContext?: string
 }
 
 export interface AskOptions extends StreamOptions {

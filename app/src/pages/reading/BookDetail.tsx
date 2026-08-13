@@ -13,13 +13,15 @@ import type { WereadPopularHighlight, WereadPublicReview } from '@/types'
 import ChapterTree from './ChapterTree'
 import HighlightItem from './HighlightItem'
 import ReviewItem from './ReviewItem'
+import AIPanel from './AIPanel'
 import { formatReadingTime, starsFromScore, unixToDate } from './format'
 
-type TabKey = 'highlights' | 'reviews' | 'public' | 'popular'
+type TabKey = 'highlights' | 'reviews' | 'ai' | 'public' | 'popular'
 
 const TABS: Array<{ value: TabKey; label: string }> = [
   { value: 'highlights', label: '划线' },
   { value: 'reviews', label: '想法' },
+  { value: 'ai', label: 'AI 笔记' },
   { value: 'public', label: '书评' },
   { value: 'popular', label: '热门划线' },
 ]
@@ -238,12 +240,15 @@ export default function BookDetailPage() {
             <span className="hidden text-2xs text-ink-400 sm:block">
               {tab === 'highlights' && `${book.highlights.length} 条划线`}
               {tab === 'reviews' && `${book.reviews.length} 条想法`}
+              {tab === 'ai' && `${(book.aiNotes ?? []).length} 条笔记`}
             </span>
           </div>
 
           {/* tab 内容 */}
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-            {isEmpty ? (
+            {tab === 'ai' ? (
+              <AIPanel book={book} />
+            ) : isEmpty ? (
               <EmptyState
                 title="还没同步内容"
                 description="同步后这里会展示本书的章节、划线与想法。"

@@ -17,6 +17,9 @@ import { useNotesStore } from '@/store/useNotesStore'
 import { useStatsStore } from '@/store/useStatsStore'
 import { useInteractionHistoryStore } from '@/store/useInteractionHistoryStore'
 import { useQuickCaptureStore } from '@/store/useQuickCaptureStore'
+import { useBooksStore } from '@/store/useBooksStore'
+import { summarizeBook } from '@/ai/reading'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 const PLACEHOLDERS = [
   '随便写点什么…比如：今天把订单模块联调完了，分页 bug 修了俩，明天要和前端对优惠券接口，别忘了问张老师要测试账号',
@@ -36,6 +39,10 @@ export default function QuickCapture() {
   const userName = useSettingsStore((s) => s.userName)
   const addRecord = useInteractionHistoryStore((s) => s.addRecord)
   const markRecordSaved = useInteractionHistoryStore((s) => s.markSaved)
+  const books = useBooksStore((s) => s.books)
+  const addBookNote = useBooksStore((s) => s.addBookNote)
+  const bookId = useQuickCaptureStore((s) => s.bookId)
+  const setBookId = useQuickCaptureStore((s) => s.setBookId)
 
   // 草稿与生成选项持久化（useQuickCaptureStore）：离开首页再回来时原样恢复
   const text = useQuickCaptureStore((s) => s.text)
@@ -90,7 +97,8 @@ export default function QuickCapture() {
 
   const handleGenerate = useCallback(async () => {
     const raw = text.trim()
-    if (raw.length < 2 || generating) return
+    if (generating) return
+    if (target !== 'book' && raw.length < 2) return
     const controller = new AbortController()
     abortRef.current = controller
     setGenerating(true)
@@ -99,6 +107,17 @@ export default function QuickCapture() {
     setError(null)
     const t0 = Date.now()
     try {
+      // 读书笔记模式：选一本已导入的书 + 可选关注点 → AI 生成读书笔记（存到书详情）
+      if (target === 'book') {
+        const book = books.find((b) => b.id === bookId)
+        if (!book) throw new Error('请先选择一本书')
+        const md = await summarizeBook(book, { hint: raw || undefined, signal: controller.signal, onToken: (_, full) => setPreview(full) })
+        setPreview(md)
+        setElapsed(((Date.now() - t0) / 1000).toFixed(1))
+        setDone(true)
+        addRecord({ category: 'other', input: raw || '生成读书笔记', output: md })
+        return
+      }
       const md = await getAIProvider().structure(raw, {
         target,
         style: target === 'daily' ? dailyStyle : undefined,
@@ -138,7 +157,7 @@ export default function QuickCapture() {
       setGenerating(false)
       abortRef.current = null
     }
-  }, [text, generating, target, dailyStyle, planScenario, planTimeRange, addNote, addRecord, addXP, recordActivity])
+  }, [text, generating, target, dailyStyle, planScenario, planTimeRange, addNote, addRecord, addXP, recordActivity, books, bookId])
 
   const saveDirect = useCallback(() => {
     const raw = text.trim()
@@ -173,6 +192,18 @@ export default function QuickCapture() {
       if (el) el.scrollIntoView({ behavior: 'smooth' })
       return
     }
+    // 读书笔记模式：保存到所选书的 AI 笔记
+    if (target === 'book') {
+      const book = books.find((b) => b.id === bookId)
+      if (!book) return
+      addBookNote(book.id, { kind: 'quick', title: `读书笔记 · ${book.title}`, contentMarkdown: preview })
+      notify.success('已保存到书详情 · AI 笔记 ✦')
+      setPreview(null)
+      setDone(false)
+      setText('')
+      setBookId('')
+      return
+    }
     const { title, tags, notebookId } = extractTitleAndTags()
     addNote({ title, contentMarkdown: preview, kind: target, notebookId, tags, aiGenerated: true })
     addXP(20)
@@ -196,10 +227,12 @@ export default function QuickCapture() {
     setPreview(null)
     setDone(false)
     setText('')
-  }, [preview, done, target, extractTitleAndTags, addNote, addXP, addInspiration, recordActivity, notebooks, markRecordSaved, setText])
+  }, [preview, done, target, extractTitleAndTags, addNote, addXP, addInspiration, recordActivity, notebooks, markRecordSaved, setText, books, bookId, addBookNote, setBookId])
 
   const openInEditor = useCallback(() => {
     if (!preview || !done) return
+    // 读书笔记模式：存到书详情，不走便签编辑器
+    if (target === 'book') return
     // 计划模式：跳转到已保存的 Note
     if (target === 'plan' && planNoteIdRef.current) {
       setPreview(null)
@@ -301,6 +334,7 @@ export default function QuickCapture() {
               { value: 'memo', label: '随手记' },
               { value: 'daily', label: '日报' },
               { value: 'plan', label: '计划' },
+              { value: 'book', label: '读书笔记' },
             ]}
             value={target}
             onChange={setTarget}
@@ -357,6 +391,32 @@ export default function QuickCapture() {
                 />
               </motion.span>
             )}
+            {target === 'book' && (
+              <motion.span
+                key="book-sub"
+                initial={{ opacity: 0, x: -6 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -6 }}
+                transition={{ duration: 0.15, ease: 'easeOut' }}
+              >
+                <Select value={bookId || undefined} onValueChange={setBookId}>
+                  <SelectTrigger className="h-7 min-w-[150px] gap-2 rounded-sm border-line bg-surface text-body text-ink-700">
+                    <SelectValue placeholder="选择一本书" />
+                  </SelectTrigger>
+                  <SelectContent className="z-50 max-h-72 w-[220px] rounded-md bg-surface text-body shadow-pop">
+                    {books.length === 0 ? (
+                      <div className="px-3 py-2 text-sm text-ink-400">暂无书籍，去读书页同步</div>
+                    ) : (
+                      books.map((b) => (
+                        <SelectItem key={b.id} value={b.id} className="cursor-pointer">
+                          <span className="block truncate">{b.title}</span>
+                        </SelectItem>
+                      ))
+                    )}
+                  </SelectContent>
+                </Select>
+              </motion.span>
+            )}
           </AnimatePresence>
           <span className="text-sm tracking-[0.02em] text-ink-400">
             {charCount > 0 ? `${charCount} 字` : `${userName}，写点什么吧`}
@@ -374,16 +434,16 @@ export default function QuickCapture() {
               disabled={!canSubmit}
               onClick={() => void handleGenerate()}
             >
-              {generating ? '整理中…' : target === 'plan' ? '生成计划' : '整理成便签'}
+              {generating ? (target === 'book' ? '生成中…' : '整理中…') : target === 'plan' ? '生成计划' : target === 'book' ? '生成读书笔记' : '整理成便签'}
             </AISparkleButton>
           ) : (
             <>
               <span title="请先在设置中配置 AI 供应商">
                 <AISparkleButton size="lg" disabled>
-                  {target === 'plan' ? '生成计划' : '整理成便签'}
+                  {target === 'plan' ? '生成计划' : target === 'book' ? '生成读书笔记' : '整理成便签'}
                 </AISparkleButton>
               </span>
-              {target !== 'plan' && (
+              {target !== 'plan' && target !== 'book' && (
                 <Button variant="outline" className="h-[38px] rounded-sm" disabled={charCount < 2} onClick={saveDirect}>
                   直接保存
                 </Button>
@@ -476,7 +536,7 @@ export default function QuickCapture() {
                   className="mt-3 flex items-center gap-2 border-t border-ai-100 pt-3"
                 >
                   <Button ref={saveBtnRef} className="h-9 rounded-sm" onClick={handleSave}>
-                    {target === 'plan' ? '查看今日计划' : target === 'daily' ? '保存为日报' : '保存为随手记'}
+                    {target === 'plan' ? '查看今日计划' : target === 'daily' ? '保存为日报' : target === 'book' ? '保存为读书笔记' : '保存为随手记'}
                   </Button>
                   <Button
                     variant="ghost"
@@ -497,10 +557,12 @@ export default function QuickCapture() {
                     </motion.span>
                     重新整理
                   </Button>
-                  <Button variant="ghost" className="h-9 rounded-sm text-ink-500" onClick={openInEditor}>
-                    <ExternalLink size={14} className="mr-1" />
-                    在编辑器中打开
-                  </Button>
+                  {target !== 'book' && (
+                    <Button variant="ghost" className="h-9 rounded-sm text-ink-500" onClick={openInEditor}>
+                      <ExternalLink size={14} className="mr-1" />
+                      在编辑器中打开
+                    </Button>
+                  )}
                 </motion.div>
               )}
             </motion.div>

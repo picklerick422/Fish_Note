@@ -8,7 +8,7 @@ import { persist } from 'zustand/middleware'
 import { createThrottledStorage } from '@/lib/persistStorage'
 import type { DailyStyle, PlanScenario, PlanTimeRange } from '@/types'
 
-export type QuickCaptureTarget = 'daily' | 'memo' | 'plan'
+export type QuickCaptureTarget = 'daily' | 'memo' | 'plan' | 'book'
 
 interface QuickCaptureState {
   text: string
@@ -16,11 +16,14 @@ interface QuickCaptureState {
   dailyStyle: DailyStyle
   planTimeRange: PlanTimeRange
   planScenario: PlanScenario
+  /** 读书笔记模式：选中的书架书内部 id */
+  bookId: string
   setText: (v: string) => void
   setTarget: (t: QuickCaptureTarget) => void
   setDailyStyle: (s: DailyStyle) => void
   setPlanTimeRange: (r: PlanTimeRange) => void
   setPlanScenario: (s: PlanScenario) => void
+  setBookId: (id: string) => void
 }
 
 export const useQuickCaptureStore = create<QuickCaptureState>()(
@@ -31,11 +34,13 @@ export const useQuickCaptureStore = create<QuickCaptureState>()(
       dailyStyle: 'concise',
       planTimeRange: 'today',
       planScenario: 'work',
+      bookId: '',
       setText: (text) => set({ text }),
       setTarget: (target) => set({ target }),
       setDailyStyle: (dailyStyle) => set({ dailyStyle }),
       setPlanTimeRange: (planTimeRange) => set({ planTimeRange }),
       setPlanScenario: (planScenario) => set({ planScenario }),
+      setBookId: (bookId) => set({ bookId }),
     }),
     { name: 'sg-quick-capture', storage: createThrottledStorage() },
   ),

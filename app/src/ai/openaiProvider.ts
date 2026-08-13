@@ -320,7 +320,7 @@ class OpenAIProvider implements AIProvider {
             `你是「FishNote」的报告助手。根据用户提供的便签素材，聚合生成一篇结构清晰的${typeLabel}（Markdown）。` +
             '包含：概览数据、完成事项、问题与风险、后续计划。只输出 Markdown。',
         },
-        { role: 'user', content: `日期范围：${input.dateRange.start} ~ ${input.dateRange.end}\n\n${material}` },
+        { role: 'user', content: `日期范围：${input.dateRange.start} ~ ${input.dateRange.end}\n\n${material}${input.extraContext ? `\n\n${input.extraContext}` : ''}` },
       ],
       opts,
     )

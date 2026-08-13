@@ -8,7 +8,8 @@
  */
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { WereadBook, WereadChapter, WereadHighlight, WereadReview } from '@/types'
+import type { WereadBook, WereadBookNote, WereadChapter, WereadHighlight, WereadReview } from '@/types'
+import { uid } from '@/lib/utils'
 import { createThrottledStorage } from '@/lib/persistStorage'
 import {
   fetchShelf,
@@ -53,6 +54,10 @@ interface BooksState {
   resolveReviewConflict: (bookId: string, reviewId: string, keep: 'local' | 'remote') => void
   /** 清除远端已删除的本地保留条目（灰显项） */
   dismissRemoteDeleted: (bookId: string, kind: 'highlight' | 'review', id: string) => void
+  /** 新增书内 AI 笔记（书评总结 / 划线延伸 / 问答 / 快速记录） */
+  addBookNote: (bookId: string, note: Omit<WereadBookNote, 'id' | 'createdAt'>) => void
+  /** 删除书内 AI 笔记 */
+  removeBookNote: (bookId: string, noteId: string) => void
   /** 手动移除书（加黑名单，本地数据删除） */
   removeBook: (id: string) => void
   /** 恢复被移除的书（移出黑名单，下次书架同步会重新拉回） */
@@ -89,6 +94,7 @@ function bookFromShelf(p: ShelfBookPatch): WereadBook {
     chapters: [],
     highlights: [],
     reviews: [],
+    aiNotes: [],
   }
 }
 
@@ -109,6 +115,7 @@ function albumFromShelf(p: ShelfAlbumPatch): WereadBook {
     chapters: [],
     highlights: [],
     reviews: [],
+    aiNotes: [],
   }
 }
 
@@ -383,6 +390,23 @@ export const useBooksStore = create<BooksState>()(
             }
             return { ...b, reviews: b.reviews.filter((r) => !(r.reviewId === id && r.remoteDeleted)) }
           }),
+        })),
+
+      addBookNote: (bookId, note) =>
+        set((s) => ({
+          books: s.books.map((b) =>
+            b.id !== bookId
+              ? b
+              : {
+                  ...b,
+                  aiNotes: [{ ...note, id: uid('booknote'), createdAt: new Date().toISOString() }, ...(b.aiNotes ?? [])],
+                },
+          ),
+        })),
+
+      removeBookNote: (bookId, noteId) =>
+        set((s) => ({
+          books: s.books.map((b) => (b.id !== bookId ? b : { ...b, aiNotes: (b.aiNotes ?? []).filter((n) => n.id !== noteId) })),
         })),
 
       removeBook: (id) =>
