@@ -17,6 +17,13 @@ interface PomodoroState {
   sessions: PomodoroSession[]
   activeSessionId: string | null
 
+  /** 首页卡片上次设置的专注时长（分钟），刷新后保留 */
+  defaultMinutes: number
+  setDefaultMinutes: (m: number) => void
+  /** 首页卡片上次填写的任务名（可选） */
+  lastTaskName: string
+  setLastTaskName: (n: string) => void
+
   createSession: (taskName: string, targetMinutes: number, planItemId?: string) => PomodoroSession
   startSession: (id: string) => void
   pauseSession: (id: string) => void
@@ -35,6 +42,11 @@ export const usePomodoroStore = create<PomodoroState>()(
     (set, get) => ({
       sessions: [],
       activeSessionId: null,
+
+      defaultMinutes: 25,
+      setDefaultMinutes: (m) => set({ defaultMinutes: m }),
+      lastTaskName: '',
+      setLastTaskName: (n) => set({ lastTaskName: n }),
 
       createSession: (taskName, targetMinutes, planItemId?) => {
         const session: PomodoroSession = {
