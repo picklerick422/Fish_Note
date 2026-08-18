@@ -33,6 +33,25 @@ function cfg() {
   return useSettingsStore.getState().ai
 }
 
+/**
+ * 宽容解析口语子分：接受数字或数字字符串（"6"、"6.0"、"6,5"、"6.5" 均可），
+ * 就近取 0.5 档并钳制到 4–9；无效返回 NaN（由调用方过滤）。
+ * 原因：模型对 JSON 中的数值经常输出字符串、整数或轻微越界（如发音 4.0），
+ * 严格按 number + [4.5,9] 校验会把整项维度滤掉，导致四个维度卡片缺失。
+ */
+function normalizeBandScore(v: unknown): number {
+  const n = typeof v === 'number' ? v : Number(String(v ?? '').trim().replace(/[，,]/g, '.'))
+  if (!Number.isFinite(n) || n < 4 || n > 9.5) return Number.NaN
+  return Math.min(9, Math.max(4, Math.round(n * 2) / 2))
+}
+
+/** 规范化总分档位显示：数字/数字字符串 → 一位小数（"6" → "6.0"、6.5 → "6.5"），非法保持原样 */
+function formatBandHint(v: unknown): string {
+  const raw = String(v ?? '').trim()
+  const n = Number(raw)
+  return Number.isFinite(n) && raw !== '' ? n.toFixed(1) : raw
+}
+
 function recordTokens(input: string, output: string) {
   useStatsStore.getState().addTokenUsage(Math.ceil(input.length / 2), Math.ceil(output.length / 2))
 }
@@ -789,15 +808,15 @@ ${input.recheck ? '' : `另外给出：
           : []
         if (items.length > 0) {
           const overall = input.recheck ? undefined : String(parsed.overall ?? '').trim()
-          const bandHint = input.recheck ? undefined : String(parsed.bandHint ?? '').trim()
+          const bandHint = input.recheck ? undefined : formatBandHint(parsed.bandHint)
           const criteria = input.recheck
             ? undefined
             : Array.isArray(parsed.criteria)
               ? parsed.criteria.slice(0, 4).map((c: RawCriteria) => ({
                   name: String(c?.name ?? '').trim(),
-                  score: typeof c?.score === 'number' ? c.score : Number.NaN,
+                  score: normalizeBandScore(c?.score),
                   comment: String(c?.comment ?? '').trim(),
-                })).filter((c) => c.name.length > 0 && Number.isFinite(c.score) && c.score >= 4.5 && c.score <= 9)
+                })).filter((c) => c.name.length > 0 && Number.isFinite(c.score))
               : undefined
           return { overall, bandHint, criteria, items }
         }

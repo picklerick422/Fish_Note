@@ -310,6 +310,14 @@ export default function SpeakingResult({ record, totalRecords, onBackHome, onPra
             ))}
           </div>
         )}
+        {record.criteria && record.criteria.length > 0 && record.criteria.length < 4 && (
+          <p className="mt-2 text-xs text-ink-400">
+            本次评分仅返回 {record.criteria.length} 项维度（输出不完整），可点「重新评分」再试
+          </p>
+        )}
+        {record.criteria && record.criteria.length === 0 && (
+          <p className="mt-2 text-xs text-ink-400">本次评分未返回维度明细，可点「重新评分」再试</p>
+        )}
 
         {record.overall && (
           <div className="mt-4 rounded-lg border border-line bg-subtle p-4">

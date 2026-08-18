@@ -11,7 +11,7 @@ import type {
   KnowledgeDraft,
   WritingTopic, GenerateWritingTopicInput, GenerateModelAnswerInput,
   ModelEssayAnalysisItem, AnalyzeModelEssayInput,
-  SpeakingTopic, GenerateSpeakingTopicInput, GradeSpeakingInput, GradeSpeakingResult,
+  SpeakingTopic, GenerateSpeakingTopicInput, GradeSpeakingInput, GradeSpeakingResult, SpeakingCriteria,
   SpeakingAssistInput,
 } from '@/types'
 import { KNOWLEDGE_LEVELS, DEFAULT_KNOWLEDGE_LEVEL } from '@/types'
@@ -856,19 +856,15 @@ class MockEngine implements AIProvider {
       }
     })
     const totalWords = input.items.reduce((acc, it) => acc + it.answer.trim().split(/\s+/).filter(Boolean).length, 0)
-    const band = mockSpeakingBand(totalWords)
+    const criteria = input.recheck ? undefined : mockSpeakingCriteria(input.items.map((it) => it.answer))
+    // 综合分 = 四项子分平均后取 0.5 档（与 openai 提示词口径一致）
+    const band = criteria
+      ? Math.round((criteria.reduce((acc, c) => acc + c.score, 0) / criteria.length) * 2) / 2
+      : mockSpeakingBand(totalWords)
     const overall = input.recheck
       ? undefined
       : `整体点评：本次 ${input.items.length} 道题都围绕「${input.topic}」展开。你的回答结构完整、态度真诚，最大的提升空间在于**句式多样性**与**词汇的地道度**——试着把答案中的平铺句改写为从句与强调句，并用给出的替换表达替换高频基础词。Part 2 注意用「总起 → 细节 → 感受升华」的结构撑满内容。`
-    const bandHint = input.recheck ? undefined : String(band)
-    const criteria = input.recheck
-      ? undefined
-      : [
-          { name: '流利度与连贯性 Fluency and Coherence', score: Math.min(9, band + 0.5), comment: '整体能持续作答，句间衔接与展开节奏仍有提升空间。' },
-          { name: '词汇资源 Lexical Resource', score: band, comment: '用词基本贴切，高频基础词偏多，可换成更地道的表达。' },
-          { name: '语法范围与准确性 Grammatical Range and Accuracy', score: Math.max(4.5, band - 0.5), comment: '以简单句为主、从句偏少，句式多样性可再提升。' },
-          { name: '发音 Pronunciation', score: band, comment: '文本作答无法评估语音语调（演示评分按表达维度折算）。' },
-        ]
+    const bandHint = input.recheck ? undefined : band.toFixed(1)
     recordTokens(`speaking x${input.items.length}${input.recheck ? ' recheck' : ''}`, input.topic)
     return { overall, bandHint, criteria, items }
   }
@@ -1107,6 +1103,37 @@ function mockSpeakingBand(totalWords: number): number {
   if (totalWords >= 40) return 6.0
   if (totalWords >= 22) return 5.5
   return 5.0
+}
+
+/**
+ * mock 口语逐维模拟评分：基于作答文本特征（产出量/衔接词/口头语/词汇多样性/高级词/句式复杂度）
+ * 在词数基准档上逐项微调，0.5 档、钳制 4.5–9.0。
+ * 同一输入结果确定可复现；不同回答分数有真实区分度（不再"总是 6.0/6.5"）。
+ */
+function mockSpeakingCriteria(answers: string[]): SpeakingCriteria[] {
+  const all = answers.join(' ')
+  const totalWords = all.trim().split(/\s+/).filter(Boolean).length
+  const sentences = all.split(/[.!?。！？]+/).map((s) => s.trim()).filter(Boolean)
+  const sentenceCount = Math.max(1, sentences.length)
+  const avgSentenceWords = totalWords / sentenceCount
+  const base = mockSpeakingBand(totalWords)
+  const connectorCount = (all.match(/\b(however|moreover|furthermore|therefore|although|because|which|who|while|whereas|in addition|as a result|on the other hand|for instance|for example)\b/gi) || []).length
+  const fillerCount = (all.match(/\b(um+|uh+|you know|kind of|sort of|well|actually)\b/gi) || []).length
+  const tokens = all.toLowerCase().match(/[a-z']+/g) || []
+  const uniqueRatio = totalWords ? new Set(tokens).size / totalWords : 0
+  const advancedCount = (all.match(/\b(significant|beneficial|crucial|essential|demonstrate|remarkable|inevitable|tremendous|substantial|fundamental|ultimately|consequently|nevertheless|whereas|pivotal|compelling|profound|genuinely|undermine|alleviate)\b/gi) || []).length
+  const clamp = (v: number) => Math.min(9, Math.max(4.5, Math.round(v * 2) / 2))
+
+  const fluency = clamp(base + (fillerCount >= 2 ? -0.5 : 0) + (connectorCount >= 2 ? 0.5 : 0) + (sentenceCount >= 4 ? 0.5 : 0))
+  const lexical = clamp(base + (advancedCount >= 3 ? 0.5 : advancedCount === 0 ? -0.5 : 0) + (uniqueRatio >= 0.62 ? 0.5 : uniqueRatio < 0.45 ? -0.5 : 0))
+  const grammar = clamp(base + (avgSentenceWords >= 14 ? 0.5 : avgSentenceWords < 8 ? -0.5 : 0) + (connectorCount >= 2 ? 0.5 : 0))
+  const pronunciation = clamp(base)
+  return [
+    { name: '流利度与连贯性 Fluency and Coherence', score: fluency, comment: '整体能持续作答，句间衔接与展开节奏可再打磨，多使用过渡词与细节支撑。' },
+    { name: '词汇资源 Lexical Resource', score: lexical, comment: '用词基本贴切，可继续把高频基础词替换为更地道、更精准的表达。' },
+    { name: '语法范围与准确性 Grammatical Range and Accuracy', score: grammar, comment: '句式以简单句与并列句为主，可多尝试从句、强调句等复杂结构。' },
+    { name: '发音 Pronunciation', score: pronunciation, comment: '文本作答无法评估语音语调（演示评分按表达维度折算）。' },
+  ]
 }
 
 function firstSentence(text: string): string {
