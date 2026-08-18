@@ -724,11 +724,18 @@ ${input.recheck ? '' : '另外给出 overall 与 bandHint。'}
     const payload = input.items
       .map((it, i) => `【第${i + 1}题】${it.question}${it.prompts?.length ? `\n提示要点：${it.prompts.join('；')}` : ''}\n考生回答：\n${it.answer}`)
       .join('\n\n')
-    const reply = await callChat([
+    const inputMsgs: AIChatMessage[] = [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: `话题：${input.topic}\n\n${payload}` },
-    ], opts)
-    return this._parseSpeakingGrade(reply, input)
+    ]
+    const reply = await callChat(inputMsgs, opts)
+    try {
+      return this._parseSpeakingGrade(reply, input)
+    } catch {
+      // 评分输出体量大（诊断/升级/表达/参考回答），模型偶发截断或格式漂移导致解析失败时自动重试一次，避免用户看到一次性失败
+      const retried = await callChat(inputMsgs, opts)
+      return this._parseSpeakingGrade(retried, input)
+    }
   }
 
   private _parseSpeakingGrade(reply: string, input: GradeSpeakingInput): GradeSpeakingResult {
@@ -737,9 +744,13 @@ ${input.recheck ? '' : '另外给出 overall 与 bandHint。'}
     interface RawExpression { phrase?: unknown; meaning?: unknown; example?: unknown }
     interface RawGradeItem { diagnosis?: unknown; upgrades?: unknown; expressions?: unknown; referenceAnswer?: unknown }
     try {
-      const m = reply.match(/```speaking-grade\s*\n([\s\S]*?)```/)
-      if (m) {
-        const parsed = JSON.parse(m[1].trim())
+      // 先按契约块解析；失败再容忍 ```json / 无代码块裸 JSON（与文件内其余结构化解析器一致）
+      const decode = (text: string): { items?: unknown; overall?: unknown; bandHint?: unknown } => {
+        const m = text.match(/```speaking-grade\s*\n([\s\S]*?)```/)
+        if (m) return JSON.parse(m[1].trim())
+        return JSON.parse(text.replace(/```json\s*|```/g, '').trim())
+      }
+      const parsed = decode(reply)
         const items = Array.isArray(parsed.items)
           ? parsed.items.slice(0, input.items.length).map((it: RawGradeItem) => ({
               diagnosis: String(it?.diagnosis ?? '').trim(),
@@ -765,7 +776,6 @@ ${input.recheck ? '' : '另外给出 overall 与 bandHint。'}
           const bandHint = input.recheck ? undefined : String(parsed.bandHint ?? '').trim()
           return { overall, bandHint, items }
         }
-      }
     } catch { /* fallback */ }
     throw new Error('AI 未返回有效评分，请重试')
   }

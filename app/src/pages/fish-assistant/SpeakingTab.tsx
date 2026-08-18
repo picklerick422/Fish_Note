@@ -174,8 +174,8 @@ const SpeakingTab = forwardRef<SpeakingTabHandle, SpeakingTabProps>(function Spe
       setViewRecordId(rec.id)
       changeMode('result')
       notify.success('评分完成，看看如何优化表达 ✦')
-    } catch {
-      notify.error('评分失败，请稍后重试')
+    } catch (err) {
+      notify.error(err instanceof Error ? err.message : '评分失败，请稍后重试')
     } finally {
       setSubmitting(false)
     }
