@@ -22,10 +22,14 @@ import type {
   AskResult,
   ExtractKnowledgeInput,
   GenerateReportInput,
+  PolishTextInput,
+  PolishTextResult,
   RefinePlanItemInput,
   RefinePlanItemResult,
   StreamOptions,
   StructureOptions,
+  SuggestPolishDirectionsInput,
+  SuggestPolishDirectionsResult,
 } from './provider'
 import { useNotesStore } from '@/store/useNotesStore'
 import { useStatsStore } from '@/store/useStatsStore'
@@ -494,6 +498,77 @@ class MockEngine implements AIProvider {
     await streamText(out, opts, 30)
     recordTokens(input.instruction, out)
     return { reply, planItems: items }
+  }
+
+  /* ---------------- 雅思句子润色：方向建议 + 整段润色（规则模拟） ---------------- */
+
+  async suggestPolishDirections(
+    input: SuggestPolishDirectionsInput,
+    opts?: StreamOptions,
+  ): Promise<SuggestPolishDirectionsResult> {
+    await sleep(500)
+    throwIfAborted(opts?.signal)
+    const text = input.text.trim()
+    const directions: string[] = []
+    if (text.length >= 8) {
+      if (/very|really|\bso\b|quite|in order to/i.test(text)) directions.push('更简洁')
+      if (/\b(get|got|do|make|thing|stuff|good|bad|nice)\b/i.test(text)) directions.push('更地道')
+      if (text.split(/[.!?。！？]+/).some((s) => s.trim().split(/\s+/).length > 22)) directions.push('拆长句')
+      if (!/(however|moreover|furthermore|consequently|demonstrate|significant|essential|crucial|beneficial)/i.test(text)) {
+        directions.push('更学术')
+      }
+      if (directions.length === 0) directions.push('更自然', '更正式')
+    }
+    const out = directions.slice(0, 4)
+    await streamText(`方向：${out.join('、')}`, opts, 30)
+    recordTokens(input.text, out.join('、'))
+    return { directions: out }
+  }
+
+  async polishText(input: PolishTextInput, opts?: StreamOptions): Promise<PolishTextResult> {
+    await sleep(800)
+    throwIfAborted(opts?.signal)
+    const text = input.text
+    const instruction = input.instruction
+    const changes: string[] = []
+    let polished = text
+    if (/简洁/.test(instruction)) {
+      polished = polished
+        .replace(/\bin order to\b/gi, 'to')
+        .replace(/\bvery\b|\breally\b/gi, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim()
+      changes.push('删去口头冗余 very/really，in order to → to')
+    }
+    if (/学术/.test(instruction)) {
+      polished = polished.replace(/\bget\b/gi, 'obtain').replace(/\bgood\b/gi, 'beneficial').replace(/\bbut\b/gi, 'however')
+      changes.push('get → obtain、good → beneficial、but → however')
+    } else if (/地道|自然/.test(instruction)) {
+      polished = polished.replace(/\ba lot of\b/gi, 'plenty of').replace(/\bin my opinion\b/gi, 'from my perspective')
+      changes.push('a lot of → plenty of')
+    }
+    if (/正式/.test(instruction)) {
+      polished = polished.replace(/don't/gi, 'do not').replace(/can't/gi, 'cannot')
+      changes.push("don't → do not、can't → cannot")
+    }
+    if (/长句/.test(instruction)) {
+      const segs = text
+        .split(/(?<=[.!?])\s+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+      if (segs.length > 1) {
+        polished = segs.map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join('. ')
+        changes.push('长句按句意切分为短句')
+      }
+    }
+    if (polished === text || changes.length === 0) {
+      polished = polished.replace(/\bvery\b/gi, 'remarkably').replace(/\bbut\b/gi, 'however')
+      changes.push('口头词汇轻度升级（very → remarkably）')
+    }
+    const comment = `（离线演示）已按「${instruction}」方向调整：${changes.join('；')}。配置 AI 供应商后可获得真实润色与逐点点评。`
+    await streamText(polished, opts, 30)
+    recordTokens(`${input.text}｜${input.instruction}`, polished)
+    return { polishedText: polished, comment }
   }
 
   async complete(context: string, opts?: StreamOptions): Promise<string> {

@@ -430,6 +430,7 @@ export type InteractionCategory =
   | 'ielts_plan'
   | 'ielts_chat'
   | 'ielts_speak'
+  | 'ielts_polish'
   | 'memory_chat'
   | 'summary'
   | 'other'

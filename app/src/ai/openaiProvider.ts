@@ -12,14 +12,19 @@ import type {
   AskResult,
   ExtractKnowledgeInput,
   GenerateReportInput,
+  PolishTextInput,
+  PolishTextResult,
   RefinePlanItemInput,
   RefinePlanItemResult,
   StreamOptions,
   StructureOptions,
+  SuggestPolishDirectionsInput,
+  SuggestPolishDirectionsResult,
 } from './provider'
 import { retrieveNotes } from './mockEngine'
 import { parsePlanOutput } from '@/lib/plan'
 import { buildSearchQuery, searchWeb } from '@/lib/search'
+import { useIELTSStore } from '@/store/useIELTSStore'
 import { useSettingsStore } from '@/store/useSettingsStore'
 import { useStatsStore } from '@/store/useStatsStore'
 import { loadLocalPrefs } from '@/pages/settings/localPrefs'
@@ -483,6 +488,101 @@ class OpenAIProvider implements AIProvider {
     const { planItems, contentMarkdown } = parsePlanOutput(reply)
     if (planItems.length === 0) throw new Error('AI 未返回有效的计划条目，请重试或换一种说法')
     return { reply: contentMarkdown || '已根据你的指令完成修改。', planItems }
+  }
+
+  /* ---------------- 雅思句子润色：方向建议 + 整段润色 ---------------- */
+
+  async suggestPolishDirections(
+    input: SuggestPolishDirectionsInput,
+    opts?: StreamOptions,
+  ): Promise<SuggestPolishDirectionsResult> {
+    const systemPrompt = `你是 IELTS 表达教练。用户会输入一段自己写的英文（写作/口语练习中的表达）。请分析这段文字，给出 3~4 个最贴合它的优化方向。
+要求：
+1. 每个方向为中文标签，2~6 个字，例如：更学术、更地道、更简洁、更正式、词汇升级、拆长句
+2. 方向之间不得同义重复，只挑真正对这段文字有意义的优化点
+3. 段落过短（不足 8 个字符）或没有明显优化空间时，directions 返回空数组
+返回 JSON 包裹在 \`\`\`polish-dir 代码块中：
+{
+  "directions": ["更学术", "更地道"]
+}`
+    const reply = await callChat(
+      [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: input.text },
+      ],
+      opts,
+    )
+    return this._parsePolishDirections(reply)
+  }
+
+  /** 解析方向建议：去重 + 限幅 3~4 个；解析失败静默降级为空数组 */
+  private _parsePolishDirections(reply: string): SuggestPolishDirectionsResult {
+    try {
+      const m = reply.match(/```polish-dir\s*\n([\s\S]*?)```/)
+      if (m) {
+        const parsed = JSON.parse(m[1].trim())
+        const raw: unknown[] = Array.isArray(parsed?.directions) ? parsed.directions : []
+        const unique: string[] = []
+        for (const d of raw) {
+          if (typeof d !== 'string') continue
+          const t = d.trim().slice(0, 8)
+          if (t && !unique.includes(t)) unique.push(t)
+          if (unique.length >= 4) break
+        }
+        return { directions: unique }
+      }
+    } catch {
+      /* 解析失败静默降级，前端隐藏 chip */
+    }
+    return { directions: [] }
+  }
+
+  async polishText(input: PolishTextInput, opts?: StreamOptions): Promise<PolishTextResult> {
+    const target = useIELTSStore.getState().targetScore
+    const targetNote = target > 0
+      ? `\n用户雅思目标分为 ${target}，词汇/句式升级请朝该分数段水平靠拢（例如 6.5→7 的重点是句式多样性与衔接词）。`
+      : ''
+    const historyText = input.history
+      .map((m) => `${m.role === 'user' ? '用户' : 'AI'}：${m.content}`)
+      .join('\n')
+    const systemPrompt =
+      `你是 IELTS 表达教练。对用户输入的英文段落进行整段润色。\n` +
+      `规则（必须全部遵守）：\n` +
+      `1. 保留原意与全部信息点，禁止添加原文没有的事实、结论或细节\n` +
+      `2. 中等改写自由度：允许句式重组、拆分长句、合并短句、更换连接词、升级词汇；不得改变逻辑顺序与立场\n` +
+      `3. polishedText 输出润色后的完整英文段落，覆盖原文全部信息点\n` +
+      `4. comment 为中文点评：只针对实际改动点，1~3 条要点，每条 30 字内；几乎无改动时可省略\n` +
+      targetNote +
+      (historyText ? `\n对话历史（供连贯参考；润色对象始终是用户首次给出的段落）：\n${historyText}` : '') +
+      `\n返回 JSON 包裹在 \`\`\`polish-text 代码块中：\n{\n  "polishedText": "润色后的整段英文",\n  "comment": "中文点评（可选）"\n}\n只输出上述格式。`
+    const reply = await callChat(
+      [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: `段落：${input.text}\n\n方向/指令：${input.instruction}` },
+      ],
+      opts,
+    )
+    return this._parsePolishText(reply)
+  }
+
+  /** 解析润色结果；无有效 JSON/空 polishedText 时抛错（前端 toast，不落记录） */
+  private _parsePolishText(reply: string): PolishTextResult {
+    try {
+      const m = reply.match(/```polish-text\s*\n([\s\S]*?)```/)
+      if (m) {
+        const parsed = JSON.parse(m[1].trim())
+        const polished = typeof parsed?.polishedText === 'string' ? parsed.polishedText.trim() : ''
+        if (polished) {
+          return {
+            polishedText: polished,
+            comment: typeof parsed?.comment === 'string' ? parsed.comment.trim() : undefined,
+          }
+        }
+      }
+    } catch {
+      /* fallthrough */
+    }
+    throw new Error('AI 未返回有效的润色结果，请重试或换一种说法')
   }
 
   /* ---------------- IELTS 写作批改 ---------------- */

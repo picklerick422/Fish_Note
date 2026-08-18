@@ -94,6 +94,35 @@ export interface RefinePlanItemResult {
   planItems: PlanItem[]
 }
 
+/** 雅思句子润色：方向建议输入（打字防抖自动分析，轻量） */
+export interface SuggestPolishDirectionsInput {
+  /** 待润色的英文段落 */
+  text: string
+}
+
+/** 雅思句子润色：方向建议结果（3~4 个中文优化方向标签） */
+export interface SuggestPolishDirectionsResult {
+  directions: string[]
+}
+
+/** 雅思句子润色输入（多轮对话；点方向 chip 或自定义指令） */
+export interface PolishTextInput {
+  /** 会话 subject：待润色的英文段落（会话内固定，后续轮仍是它在润色） */
+  text: string
+  /** 方向标签（如「更学术」）或自由输入指令 */
+  instruction: string
+  /** 前序对话历史（不含本轮；首轮为空数组） */
+  history: AIChatMessage[]
+}
+
+/** 雅思句子润色结果 */
+export interface PolishTextResult {
+  /** 润色后的整段英文 */
+  polishedText: string
+  /** 中文点评（可选；只针对实际改动点，1~3 条） */
+  comment?: string
+}
+
 export interface AIProvider {
   readonly name: 'mock' | 'openai'
 
@@ -154,6 +183,12 @@ export interface AIProvider {
 
   /** 今日计划单条 AI 完善：多轮对话修改/拆分单条计划 */
   refinePlanItem(input: RefinePlanItemInput, opts?: StreamOptions): Promise<RefinePlanItemResult>
+
+  /** 雅思句子润色：方向建议（打字防抖自动分析，轻量；mock 用关键词规则） */
+  suggestPolishDirections(input: SuggestPolishDirectionsInput, opts?: StreamOptions): Promise<SuggestPolishDirectionsResult>
+
+  /** 雅思句子润色：整段润色（多轮对话；保留原意，中等改写自由度） */
+  polishText(input: PolishTextInput, opts?: StreamOptions): Promise<PolishTextResult>
 
   /** 个人知识库：从原始素材提炼知识卡片草稿（标题/摘要/关键词/分类） */
   extractKnowledge(input: ExtractKnowledgeInput, opts?: StreamOptions): Promise<KnowledgeDraft>
