@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { motion } from 'framer-motion'
-import { BookmarkPlus, Check, Loader2, PenLine, RotateCcw, Sparkles, Star } from 'lucide-react'
+import { BookmarkPlus, Check, Loader2, PenLine, RefreshCw, RotateCcw, Sparkles, Star } from 'lucide-react'
 import type { SpeakingRecord } from '@/types'
 import { getAIProvider } from '@/ai'
 import { useRecordInteraction } from '@/hooks/useRecordInteraction'
@@ -249,6 +249,39 @@ interface SpeakingResultProps {
 /** 练习结果视图：整体点评 + 逐题多层反馈 + 重写闭环 + 收藏联动 */
 export default function SpeakingResult({ record, totalRecords, onBackHome, onPracticeAgain }: SpeakingResultProps) {
   const words = record.items.reduce((acc, it) => acc + it.answer.split(/\s+/).filter(Boolean).length, 0)
+  const { record: recordInteraction } = useRecordInteraction()
+  const [rescorings, setRescorings] = useState(false)
+
+  /** 重新评分：用同一组回答再跑一轮 AI 评分，只覆盖总分/整体点评/四项子分（逐题反馈与收藏不动） */
+  const rescore = useCallback(async () => {
+    if (rescorings) return
+    setRescorings(true)
+    try {
+      const result = await recordInteraction(
+        'ielts_speak',
+        `口语重新评分 · ${record.topic}`,
+        getAIProvider().gradeSpeaking({
+          part: record.part,
+          topic: record.topic,
+          items: record.items.map((it) => ({
+            question: it.question,
+            prompts: it.prompts,
+            answer: it.answer,
+          })),
+        }),
+      )
+      useSpeakingStore.getState().updateScore(record.id, {
+        overall: result.overall ?? '',
+        bandHint: result.bandHint ?? '',
+        criteria: result.criteria ?? [],
+      })
+      notify.success('重新评分完成 ✦')
+    } catch (err) {
+      notify.error(err instanceof Error ? err.message : '重新评分失败，请稍后重试')
+    } finally {
+      setRescorings(false)
+    }
+  }, [rescorings, record, recordInteraction])
 
   return (
     <>
@@ -260,11 +293,23 @@ export default function SpeakingResult({ record, totalRecords, onBackHome, onPra
             record.bandHint ? (
               <span className="flex items-center gap-1.5 rounded-full bg-ok-soft px-2.5 py-1 text-xs font-medium text-ok">
                 <Sparkles size={12} />
-                {record.bandHint}
+                综合 {record.bandHint}
               </span>
             ) : undefined
           }
         />
+
+        {record.criteria && record.criteria.length > 0 && (
+          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {record.criteria.map((c) => (
+              <div key={c.name} className="rounded-lg border border-line bg-subtle p-3">
+                <p className="text-xs font-medium leading-4 text-ink-400">{c.name}</p>
+                <p className="mt-1.5 text-xl font-semibold text-ok">{c.score.toFixed(1)}</p>
+                {c.comment && <p className="mt-1.5 text-xs leading-4 text-ink-500">{c.comment}</p>}
+              </div>
+            ))}
+          </div>
+        )}
 
         {record.overall && (
           <div className="mt-4 rounded-lg border border-line bg-subtle p-4">
@@ -279,6 +324,14 @@ export default function SpeakingResult({ record, totalRecords, onBackHome, onPra
         )}
 
         <div className="mt-4 flex items-center gap-2">
+          <ActionButton
+            variant="ghost"
+            onClick={rescore}
+            disabled={rescorings}
+            icon={rescorings ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
+          >
+            {rescorings ? '重新评分中…' : '重新评分'}
+          </ActionButton>
           <ActionButton accent={A} onClick={onPracticeAgain} icon={<RotateCcw size={15} />}>
             再练一遍同组题
           </ActionButton>

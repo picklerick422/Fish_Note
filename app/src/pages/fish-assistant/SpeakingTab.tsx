@@ -167,6 +167,7 @@ const SpeakingTab = forwardRef<SpeakingTabHandle, SpeakingTabProps>(function Spe
         })),
         overall: result.overall ?? '',
         bandHint: result.bandHint ?? '',
+        criteria: result.criteria ?? [],
         createdAt: now,
       }
       useSpeakingStore.getState().addRecord(rec)

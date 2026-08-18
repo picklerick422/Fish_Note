@@ -707,14 +707,29 @@ ${input.part === 'part2' ? 'Part 2 的 question 为 "Describe ..." 形式的话�
     const recheckHint = input.recheck
       ? '\n本轮是「根据反馈重写」后的复查：重点检查考生是否用上了上一轮建议的句式与表达，指出仍可提升的地方，语气以鼓励为主。'
       : ''
-    const overallJson = input.recheck ? '' : '"overall": "整体点评（80-120 字，指出最大提升空间）",\n    "bandHint": "约 6.0–6.5",\n    '
+    const overallJson = input.recheck
+      ? ''
+      : `"overall": "整体点评（80-120 字，指出最大提升空间）",
+    "bandHint": "6.0",
+    "criteria": [
+      { "name": "流利度与连贯性 Fluency and Coherence", "score": 6.0, "comment": "评分依据一句话" },
+      { "name": "词汇资源 Lexical Resource", "score": 6.0, "comment": "评分依据一句话" },
+      { "name": "语法范围与准确性 Grammatical Range and Accuracy", "score": 6.0, "comment": "评分依据一句话" },
+      { "name": "发音 Pronunciation", "score": 6.0, "comment": "评分依据一句话" }
+    ],
+`
     const systemPrompt = `你是资深 IELTS 口语考官兼表达教练。你的目标不是打分，而是帮考生练出更地道的表达和更高级的句式。${recheckHint}
 考生正在练习${partDesc}。对考生的每个回答给出：
 1. diagnosis：一段问题诊断（语法错误、用词重复、句式单一、中式表达等），引用考生原句具体指出；
 2. upgrades：2 条句式升级建议（before 为考生原句摘录，after 为改写后的高分句式，note 用中文说明升级了什么手法，如从句、强调句、虚拟语气倒装）；
 3. expressions：2-3 个高分表达替换（phrase 为地道短语、meaning 为中文释义、example 为例句）；
 4. referenceAnswer：一段 80-120 词的参考回答，体现上述句式与表达。
-${input.recheck ? '' : '另外给出 overall 与 bandHint。'}
+${input.recheck ? '' : `另外给出：
+- overall：整体点评（80-120 字，指出最大提升空间）
+- bandHint：总分档位（4.5–9.0，0.5 档，如 6.5）
+- criteria：按 IELTS 口语官方四项标准评子分——流利度与连贯性 Fluency and Coherence、词汇资源 Lexical Resource、语法范围与准确性 Grammatical Range and Accuracy、发音 Pronunciation。每项 score 给 0.5 档位分（4.5–9.0），comment 用一句中文写清评分依据
+
+【评分要求】bandHint 与各 score 必须依据考生实际回答逐项独立评定，严禁照抄示例数值；bandHint 取四项子分平均后就近取 0.5 档；评分要有区分度。`}
 返回 JSON 包裹在 \`\`\`speaking-grade 代码块中，items 数量与输入题目一一对应：
 {
     ${overallJson}"items": [
@@ -743,9 +758,10 @@ ${input.recheck ? '' : '另外给出 overall 与 bandHint。'}
     interface RawUpgrade { before?: unknown; after?: unknown; note?: unknown }
     interface RawExpression { phrase?: unknown; meaning?: unknown; example?: unknown }
     interface RawGradeItem { diagnosis?: unknown; upgrades?: unknown; expressions?: unknown; referenceAnswer?: unknown }
+    interface RawCriteria { name?: unknown; score?: unknown; comment?: unknown }
     try {
       // 先按契约块解析；失败再容忍 ```json / 无代码块裸 JSON（与文件内其余结构化解析器一致）
-      const decode = (text: string): { items?: unknown; overall?: unknown; bandHint?: unknown } => {
+      const decode = (text: string): { items?: unknown; overall?: unknown; bandHint?: unknown; criteria?: unknown } => {
         const m = text.match(/```speaking-grade\s*\n([\s\S]*?)```/)
         if (m) return JSON.parse(m[1].trim())
         return JSON.parse(text.replace(/```json\s*|```/g, '').trim())
@@ -774,7 +790,16 @@ ${input.recheck ? '' : '另外给出 overall 与 bandHint。'}
         if (items.length > 0) {
           const overall = input.recheck ? undefined : String(parsed.overall ?? '').trim()
           const bandHint = input.recheck ? undefined : String(parsed.bandHint ?? '').trim()
-          return { overall, bandHint, items }
+          const criteria = input.recheck
+            ? undefined
+            : Array.isArray(parsed.criteria)
+              ? parsed.criteria.slice(0, 4).map((c: RawCriteria) => ({
+                  name: String(c?.name ?? '').trim(),
+                  score: typeof c?.score === 'number' ? c.score : Number.NaN,
+                  comment: String(c?.comment ?? '').trim(),
+                })).filter((c) => c.name.length > 0 && Number.isFinite(c.score) && c.score >= 4.5 && c.score <= 9)
+              : undefined
+          return { overall, bandHint, criteria, items }
         }
     } catch { /* fallback */ }
     throw new Error('AI 未返回有效评分，请重试')

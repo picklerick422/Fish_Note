@@ -829,12 +829,22 @@ class MockEngine implements AIProvider {
         referenceAnswer: `When it comes to this question, the first thing that comes to mind is the profound influence it has had on my daily life. For one thing, it has pushed me to step out of my comfort zone and try things I would never have dared to attempt before. For another, the experience has taught me that consistent effort, rather than raw talent, is what really makes the difference. Looking back, I genuinely believe this is one of the most rewarding experiences I have ever had.`,
       }
     })
+    const totalWords = input.items.reduce((acc, it) => acc + it.answer.trim().split(/\s+/).filter(Boolean).length, 0)
+    const band = mockSpeakingBand(totalWords)
     const overall = input.recheck
       ? undefined
       : `整体点评：本次 ${input.items.length} 道题都围绕「${input.topic}」展开。你的回答结构完整、态度真诚，最大的提升空间在于**句式多样性**与**词汇的地道度**——试着把答案中的平铺句改写为从句与强调句，并用给出的替换表达替换高频基础词。Part 2 注意用「总起 → 细节 → 感受升华」的结构撑满内容。`
-    const bandHint = input.recheck ? undefined : '约 6.0–6.5'
+    const bandHint = input.recheck ? undefined : String(band)
+    const criteria = input.recheck
+      ? undefined
+      : [
+          { name: '流利度与连贯性 Fluency and Coherence', score: Math.min(9, band + 0.5), comment: '整体能持续作答，句间衔接与展开节奏仍有提升空间。' },
+          { name: '词汇资源 Lexical Resource', score: band, comment: '用词基本贴切，高频基础词偏多，可换成更地道的表达。' },
+          { name: '语法范围与准确性 Grammatical Range and Accuracy', score: Math.max(4.5, band - 0.5), comment: '以简单句为主、从句偏少，句式多样性可再提升。' },
+          { name: '发音 Pronunciation', score: band, comment: '文本作答无法评估语音语调（演示评分按表达维度折算）。' },
+        ]
     recordTokens(`speaking x${input.items.length}${input.recheck ? ' recheck' : ''}`, input.topic)
-    return { overall, bandHint, items }
+    return { overall, bandHint, criteria, items }
   }
 
   /** 口语思路提示（mock：固定演示要点，结构贴近真实输出） */
@@ -1063,6 +1073,16 @@ const MOCK_TOPIC_BANK: Record<WritingTopic['type'], WritingTopic[]> = {
 /* ===== IELTS 口语 mock 素材：AI 出题固定题库（离线演示） ===== */
 
 /** 取回答的首句（mock 反馈的 before 摘录用） */
+/** 口语演示估分：按作答体量粗估档位（真实模式由 AI 按 IELTS 口语四项标准评分；仅离线演示，随回答内容变化，不再恒定 6.0–6.5） */
+function mockSpeakingBand(totalWords: number): number {
+  if (totalWords >= 110) return 7.5
+  if (totalWords >= 85) return 7.0
+  if (totalWords >= 60) return 6.5
+  if (totalWords >= 40) return 6.0
+  if (totalWords >= 22) return 5.5
+  return 5.0
+}
+
 function firstSentence(text: string): string {
   const m = text.match(/[^.!?。！？]+[.!?。！？]?/)
   return (m ? m[0].trim() : text.trim()).slice(0, 80) || '（空）'

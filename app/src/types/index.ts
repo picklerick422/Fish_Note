@@ -532,6 +532,16 @@ export interface SpeakingAnswerRecord {
   feedbacks: SpeakingFeedback[]
 }
 
+/** 口语评分四项维度子分（IELTS 口语官方评分标准） */
+export interface SpeakingCriteria {
+  /** 维度名，如「流利度与连贯性 Fluency and Coherence」 */
+  name: string
+  /** 0.5 档位分，4.5–9.0 */
+  score: number
+  /** 一句中文评分依据 */
+  comment: string
+}
+
 /** 一次完整练习（组题连答 + 统一评分） */
 export interface SpeakingRecord {
   id: string
@@ -540,8 +550,10 @@ export interface SpeakingRecord {
   items: SpeakingAnswerRecord[]
   /** 整体点评 */
   overall: string
-  /** 轻量档位参考（如「约 6.5–7.0」） */
+  /** 总分档位（4.5–9.0，0.5 档；老记录可能为「约 6.0–6.5」式占位文案） */
   bandHint: string
+  /** 四项维度子评分（旧记录无） */
+  criteria?: SpeakingCriteria[]
   createdAt: string
 }
 
@@ -583,8 +595,10 @@ export interface GradeSpeakingInput {
 export interface GradeSpeakingResult {
   /** 统一评分时的整体点评（复查模式无） */
   overall?: string
-  /** 轻量档位参考（统一评分时给出） */
+  /** 总分档位（4.5–9.0，0.5 档；统一评分时给出） */
   bandHint?: string
+  /** 四项维度子评分（统一评分时给出；复查模式无） */
+  criteria?: SpeakingCriteria[]
   items: Array<{
     diagnosis: string
     upgrades: Array<{ before: string; after: string; note: string }>

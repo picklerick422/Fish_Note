@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { SpeakingRecord, SpeakingDraft, SpeakingFeedback } from '@/types'
+import type { SpeakingRecord, SpeakingDraft, SpeakingFeedback, SpeakingCriteria } from '@/types'
 import { createThrottledStorage } from '@/lib/persistStorage'
 
 interface SpeakingState {
@@ -11,6 +11,8 @@ interface SpeakingState {
   clearRecords: () => void
   /** 「根据反馈重写」复查：向指定题追加一轮反馈 */
   appendFeedback: (recordId: string, questionId: string, fb: SpeakingFeedback) => void
+  /** 「重新评分」：对新一轮 AI 评分结果覆盖记录的整体点评/总分/四项子分（逐题反馈不变） */
+  updateScore: (recordId: string, score: { overall: string; bandHint: string; criteria: SpeakingCriteria[] }) => void
 
   /** 未完成练习草稿（组题答到一半退出时自动保存；提交评分时清除） */
   draft: SpeakingDraft | null
@@ -40,6 +42,10 @@ export const useSpeakingStore = create<SpeakingState>()(
                   ),
                 },
           ),
+        })),
+      updateScore: (recordId, score) =>
+        set((s) => ({
+          records: s.records.map((r) => (r.id !== recordId ? r : { ...r, ...score })),
         })),
 
       draft: null,
