@@ -77,6 +77,7 @@ Status: `initial dual-baseline snapshot`
 | 全局顶栏/浮层 | `Layout.tsx` + `usePageHeader` |
 | AI 交互历史 | `useInteractionHistoryStore` + History 页 |
 | 今日计划 AI 完善 UI（润色弹窗 UI 参考源） | `app/src/pages/home/TodayPlanRefinePopover.tsx` |
+| 雅思润色悬浮小窗（UI/入口/持久化） | `IELTSPolishWindow.tsx` + `Layout.tsx` + `useUIStore` |
 
 ## 7. Current State and Risks
 
