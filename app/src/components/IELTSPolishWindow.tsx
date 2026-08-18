@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Check, ChevronDown, Loader2, RefreshCw, Send, Sparkles, X } from 'lucide-react'
 import type { AIChatMessage } from '@/ai/provider'
@@ -11,13 +11,15 @@ import { cn, uid } from '@/lib/utils'
 import { COPY_FAIL_HINT, copyText } from '@/lib/clipboard'
 import { notify } from '@/lib/toast'
 
-/** 消息模型：首轮 user 消息带方向标签；AI 回复附带润色结果 */
+/** 消息模型：首轮 user 消息显示段落（可带方向标签）；后续轮显示指令文本；AI 回复附带润色结果 */
 interface PolishMsg {
   id: string
   role: 'user' | 'assistant'
   text: string
   /** 首轮 user 消息的方向标签 */
   direction?: string
+  /** 后续轮 user 消息：展示用户实际输入的指令而非重复首段 */
+  isInstruction?: boolean
   /** AI 回复的润色结果 */
   result?: { polishedText: string; comment?: string }
 }
@@ -58,10 +60,16 @@ function PolishBubble({
     return (
       <div className="flex justify-end">
         <div className="max-w-[85%] rounded-md bg-ai-100 px-3 py-2 text-sm leading-5 text-ink-900">
-          {msg.direction && (
+          {msg.isInstruction ? (
             <span className="mb-1 inline-block rounded-full bg-ai-500 px-1.5 py-0.5 text-[10px] font-medium text-white">
-              方向：{msg.direction}
+              指令
             </span>
+          ) : (
+            msg.direction && (
+              <span className="mb-1 inline-block rounded-full bg-ai-500 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                方向：{msg.direction}
+              </span>
+            )
           )}
           <p className="whitespace-pre-wrap">{msg.text}</p>
         </div>
@@ -214,6 +222,25 @@ export default function IELTSPolishWindow() {
     return () => window.removeEventListener('keydown', onKey)
   }, [polishOpen, setPolishOpen])
 
+  /* ---- 清空会话：关窗/关闭雅思模式时执行（spec：对话关窗即清，重开即新会话）；「新段落」按钮手动触发 ---- */
+  const clearSession = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+    suggestAbortRef.current?.abort()
+    polishAbortRef.current?.abort()
+    setSubject(null)
+    setMessages([])
+    setInput('')
+    setChips([])
+    setLoading(false)
+  }, [])
+  const windowHidden = !ieltsEnabled || !polishOpen
+  useEffect(() => {
+    if (windowHidden) clearSession()
+  }, [windowHidden, clearSession])
+
   /* ---- 窗口高度变化（内容增减/视口 resize）时钳制位置，保证底边不越出视口 ---- */
   useEffect(() => {
     const el = winRef.current
@@ -266,12 +293,16 @@ export default function IELTSPolishWindow() {
           ? (m.direction ? `[方向：${m.direction}] ${m.text}` : m.text)
           : `${m.text}（结果：${m.result?.polishedText.slice(0, 100) ?? ''}）`,
     }))
+    // 首轮：用户气泡 = 段落（chips 时带方向标签）；后续轮：气泡 = 用户实际输入的指令
+    const isFirstRound = !subject
     setSubject(currentSubject)
     setInput('')
     setChips([])
     setMessages((msgs) => [
       ...msgs,
-      { id: uid('pm'), role: 'user', text: currentSubject, direction: rawInstruction ?? undefined },
+      isFirstRound
+        ? { id: uid('pm'), role: 'user', text: currentSubject, direction: rawInstruction ?? undefined }
+        : { id: uid('pm'), role: 'user', text: instruction, isInstruction: true },
     ])
     setLoading(true)
     polishAbortRef.current?.abort()
@@ -398,6 +429,21 @@ export default function IELTSPolishWindow() {
           </motion.p>
         )}
       </div>
+
+      {/* 已锁定段落：提示可继续发指令，或另起新段落 */}
+      {subject && (
+        <div className="flex items-center gap-2 border-t border-line px-4 py-2">
+          <span className="min-w-0 flex-1 truncate text-xs text-ink-400" title={subject}>
+            锁定段落：{subject}
+          </span>
+          <button
+            onClick={clearSession}
+            className="shrink-0 rounded-full border border-line bg-subtle px-2.5 py-1 text-xs text-ink-500 transition-colors hover:border-ai-400 hover:text-ai-600"
+          >
+            新段落
+          </button>
+        </div>
+      )}
 
       {/* 方向 chip 区（仅首轮；分析中/超长提示/结果三态） */}
       {!subject && (analyzing || chips.length > 0 || over500) && (

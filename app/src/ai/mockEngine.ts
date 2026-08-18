@@ -532,40 +532,66 @@ class MockEngine implements AIProvider {
     const instruction = input.instruction
     const changes: string[] = []
     let polished = text
+
+    // 规则表：每组按指令关键词应用；只记录真正发生了替换的规则
+    const rules: Array<[RegExp, string, string]> = [
+      // [0,2) 更简洁
+      [/\bin order to\b/gi, 'to', 'in order to → to'],
+      [/\bvery\b|\breally\b/gi, '', '删去口头冗余（very/really）'],
+      // [2,7) 更正式
+      [/don't/gi, 'do not', "don't → do not"],
+      [/can't/gi, 'cannot', "can't → cannot"],
+      [/\bgonna\b/gi, 'going to', 'gonna → going to'],
+      [/\bwanna\b/gi, 'want to', 'wanna → want to'],
+      [/\bI'm\b/gi, 'I am', "I'm → I am"],
+      // [7,16) 更学术 / 词汇升级
+      [/\bget\b/gi, 'obtain', 'get → obtain'],
+      [/\bgood\b/gi, 'beneficial', 'good → beneficial'],
+      [/\bbut\b/gi, 'however', 'but → however'],
+      [/\bthink\b/gi, 'believe', 'think → believe'],
+      [/\bimportant\b/gi, 'crucial', 'important → crucial'],
+      [/\bmany\b/gi, 'numerous', 'many → numerous'],
+      [/\bshow\b/gi, 'demonstrate', 'show → demonstrate'],
+      [/\bbig\b/gi, 'significant', 'big → significant'],
+      [/\bvery\b/gi, 'remarkably', 'very → remarkably'],
+      // [16,19) 更地道 / 更自然
+      [/\ba lot of\b/gi, 'plenty of', 'a lot of → plenty of'],
+      [/\bin my opinion\b/gi, 'from my perspective', 'in my opinion → from my perspective'],
+      [/\bkids\b/gi, 'children', 'kids → children'],
+    ]
+    const applyRules = (range: Array<[RegExp, string, string]>) => {
+      for (const [re, to, note] of range) {
+        const next = polished.replace(re, to)
+        if (next !== polished) {
+          polished = next
+          changes.push(note)
+        }
+      }
+    }
+
     if (/简洁/.test(instruction)) {
-      polished = polished
-        .replace(/\bin order to\b/gi, 'to')
-        .replace(/\bvery\b|\breally\b/gi, '')
-        .replace(/\s{2,}/g, ' ')
-        .trim()
-      changes.push('删去口头冗余 very/really，in order to → to')
+      applyRules(rules.slice(0, 2))
+      polished = polished.replace(/\s{2,}/g, ' ').trim()
     }
-    if (/学术/.test(instruction)) {
-      polished = polished.replace(/\bget\b/gi, 'obtain').replace(/\bgood\b/gi, 'beneficial').replace(/\bbut\b/gi, 'however')
-      changes.push('get → obtain、good → beneficial、but → however')
-    } else if (/地道|自然/.test(instruction)) {
-      polished = polished.replace(/\ba lot of\b/gi, 'plenty of').replace(/\bin my opinion\b/gi, 'from my perspective')
-      changes.push('a lot of → plenty of')
-    }
-    if (/正式/.test(instruction)) {
-      polished = polished.replace(/don't/gi, 'do not').replace(/can't/gi, 'cannot')
-      changes.push("don't → do not、can't → cannot")
-    }
-    if (/长句/.test(instruction)) {
+    if (/正式/.test(instruction)) applyRules(rules.slice(2, 7))
+    if (/学术|词汇|升级/.test(instruction)) applyRules(rules.slice(7, 16))
+    if (/地道|自然/.test(instruction)) applyRules(rules.slice(16, 19))
+    if (/长句|拆句/.test(instruction)) {
       const segs = text
         .split(/(?<=[.!?])\s+/)
         .map((s) => s.trim())
         .filter(Boolean)
       if (segs.length > 1) {
-        polished = segs.map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join('. ')
+        polished = segs.map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join('.')
         changes.push('长句按句意切分为短句')
       }
     }
-    if (polished === text || changes.length === 0) {
-      polished = polished.replace(/\bvery\b/gi, 'remarkably').replace(/\bbut\b/gi, 'however')
-      changes.push('口头词汇轻度升级（very → remarkably）')
-    }
-    const comment = `（离线演示）已按「${instruction}」方向调整：${changes.join('；')}。配置 AI 供应商后可获得真实润色与逐点点评。`
+    // 兜底（如默认「整体润色」）：做一轮词汇升级，保证演示中输出可见变化
+    if (changes.length === 0) applyRules(rules.slice(7, 16))
+    const comment =
+      changes.length > 0
+        ? `（离线演示）已按「${instruction}」方向调整：${changes.join('；')}。配置 AI 供应商后可获得真实润色与逐点点评。`
+        : `（离线演示）这段表达本身已经很地道，无需大幅改动；配置 AI 供应商后可获得更专业的润色与点评。`
     await streamText(polished, opts, 30)
     recordTokens(`${input.text}｜${input.instruction}`, polished)
     return { polishedText: polished, comment }
