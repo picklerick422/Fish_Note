@@ -9,12 +9,15 @@ import {
 } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
-import { MonitorX } from 'lucide-react'
+import { Languages, MonitorX } from 'lucide-react'
 import RouteFallback from './shared/RouteFallback'
 import SidebarRail from './SidebarRail'
 import CommandPalette from './CommandPalette'
 import ImportProgressPill from './ImportProgressPill'
 import NotePreviewLayer from './NotePreviewLayer'
+import IELTSPolishWindow from './IELTSPolishWindow'
+import { useIELTSStore } from '@/store/useIELTSStore'
+import { useUIStore } from '@/store/useUIStore'
 
 export interface PageHeaderConfig {
   title: string
@@ -69,6 +72,9 @@ export default function Layout() {
   const navigate = useNavigate()
   const location = useLocation()
   const setHeaderCb = useCallback<SetHeader>((cfg) => setHeader(cfg), [])
+  const ieltsEnabled = useIELTSStore((s) => s.enabled)
+  const polishOpen = useUIStore((s) => s.polishOpen)
+  const setPolishOpen = useUIStore((s) => s.setPolishOpen)
 
   // header 吸顶阴影
   useEffect(() => {
@@ -149,6 +155,21 @@ export default function Layout() {
             >
               {/* 全局导入进度：后台导入/待确认时跨页面常驻 */}
               <ImportProgressPill />
+              {/* 雅思润色悬浮小窗入口：仅雅思模式开启时全局可见 */}
+              {ieltsEnabled && (
+                <button
+                  type="button"
+                  onClick={() => setPolishOpen(!polishOpen)}
+                  aria-pressed={polishOpen}
+                  title={polishOpen ? '关闭润色小窗' : 'AI 润色悬浮小窗'}
+                  className={`flex h-7 items-center gap-1.5 rounded-sm px-3 text-sm font-medium transition-colors hover:bg-subtle ${
+                    polishOpen ? 'text-ai-600' : 'text-ink-500 hover:text-ink-900'
+                  }`}
+                >
+                  <Languages size={14} />
+                  润色
+                </button>
+              )}
               {header?.actions}
             </motion.div>
           </header>
@@ -173,6 +194,9 @@ export default function Layout() {
 
         {/* 便签悬浮预览单例浮层（所有陈列位 hover 共用） */}
         <NotePreviewLayer />
+
+        {/* 雅思润色悬浮小窗（全局常驻；组件内部按 雅思模式+打开状态 自裁） */}
+        <IELTSPolishWindow />
 
         {/* <768px 兜底提示 */}
         <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-4 bg-base px-8 text-center md:hidden">
