@@ -35,11 +35,12 @@ function defaultPos(): { x: number; y: number } {
   return { x: Math.max(EDGE, window.innerWidth - WINDOW_W - EDGE - 24), y: 72 }
 }
 
-function clampPos(pos: { x: number; y: number }): { x: number; y: number } {
-  return {
-    x: Math.min(Math.max(EDGE, pos.x), Math.max(EDGE, window.innerWidth - WINDOW_W - EDGE)),
-    y: Math.min(Math.max(EDGE, pos.y), Math.max(EDGE, window.innerHeight - 120)),
-  }
+function clampPos(pos: { x: number; y: number }, h = 320): { x: number; y: number } {
+  const x = Math.min(Math.max(EDGE, pos.x), Math.max(EDGE, window.innerWidth - WINDOW_W - EDGE))
+  const y = Math.min(Math.max(EDGE, pos.y), Math.max(EDGE, window.innerHeight - h - EDGE))
+  // 未越界时返回原引用，避免触发多余的状态写入/重渲染
+  if (x === pos.x && y === pos.y) return pos
+  return { x, y }
 }
 
 /** 单条 AI 回复气泡：润色整段 + 可折叠中文点评 + 复制整段/放弃 */
@@ -134,6 +135,7 @@ export default function IELTSPolishWindow() {
   const [analyzing, setAnalyzing] = useState(false)
 
   const listRef = useRef<HTMLDivElement>(null)
+  const winRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const suggestAbortRef = useRef<AbortController | null>(null)
@@ -194,6 +196,14 @@ export default function IELTSPolishWindow() {
     }
   }, [input, subject])
 
+  /* ---- 输入框随内容自适应高度（上限见 CSS max-h，超过后内部滚动） ---- */
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [input, subject])
+
   /* ---- 关闭（Escape） ---- */
   useEffect(() => {
     if (!polishOpen) return
@@ -204,13 +214,24 @@ export default function IELTSPolishWindow() {
     return () => window.removeEventListener('keydown', onKey)
   }, [polishOpen, setPolishOpen])
 
-  /* ---- 窗口 resize 时钳制位置 ---- */
+  /* ---- 窗口高度变化（内容增减/视口 resize）时钳制位置，保证底边不越出视口 ---- */
   useEffect(() => {
-    if (!polishPos) return
-    const onResize = () => setPolishPos(clampPos(polishPos))
+    const el = winRef.current
+    if (!el) return
+    const onResize = () => {
+      const p = useUIStore.getState().polishPos
+      if (!p) return
+      setPolishPos(clampPos(p, el.offsetHeight))
+    }
+    const ro = new ResizeObserver(onResize)
+    ro.observe(el)
     window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [polishPos, setPolishPos])
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', onResize)
+    }
+    // 仅随窗口开合重建 observer；位置每次从 store 读最新值，避免重建触发初始回调形成写入循环
+  }, [polishOpen, ieltsEnabled, setPolishPos])
 
   /* ---- 卸载/关窗：清理计时器与在途请求 ---- */
   useEffect(
@@ -299,7 +320,8 @@ export default function IELTSPolishWindow() {
   }
   const onDragMove = (e: React.PointerEvent<HTMLElement>) => {
     if (!dragRef.current) return
-    setPolishPos(clampPos({ x: e.clientX - dragRef.current.dx, y: e.clientY - dragRef.current.dy }))
+    const h = winRef.current?.offsetHeight ?? 320
+    setPolishPos(clampPos({ x: e.clientX - dragRef.current.dx, y: e.clientY - dragRef.current.dy }, h))
   }
   const endDrag = () => {
     dragRef.current = null
@@ -315,6 +337,7 @@ export default function IELTSPolishWindow() {
       transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
       className="fixed z-[200] flex max-h-[70dvh] w-[420px] flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-lg"
       style={{ left: pos.x, top: pos.y, width: WINDOW_W }}
+      ref={winRef}
     >
       {/* 头部（拖动把手） */}
       <header
@@ -340,7 +363,7 @@ export default function IELTSPolishWindow() {
       </header>
 
       {/* 消息区 */}
-      <div ref={listRef} className="max-h-[40dvh] flex-1 space-y-2.5 overflow-y-auto px-4 py-3">
+      <div ref={listRef} className="max-h-[40dvh] min-h-0 flex-1 space-y-2.5 overflow-y-auto px-4 py-3">
         {messages.length === 0 ? (
           <p className="text-sm leading-5 text-ink-400">
             <Sparkles size={14} className="mr-1 inline text-ai-500" />
@@ -434,7 +457,7 @@ export default function IELTSPolishWindow() {
                   ? '输入新指令，如「再正式一点」…（Enter 发送）'
                   : '输入英文段落，小鱼会自动给出优化方向…'
               }
-              className="max-h-24 min-w-0 flex-1 resize-none bg-transparent text-sm leading-5 text-ink-900 outline-none placeholder:text-ink-300"
+              className="max-h-[30dvh] min-w-0 flex-1 resize-none overflow-y-auto bg-transparent text-sm leading-5 text-ink-900 outline-none placeholder:text-ink-300"
             />
             <button
               onClick={() => void send()}
