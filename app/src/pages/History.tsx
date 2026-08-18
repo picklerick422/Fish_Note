@@ -19,6 +19,7 @@ import {
   FileText,
   ScrollText,
   Library,
+  Wand2,
 } from 'lucide-react'
 import { usePageHeader } from '@/components/Layout'
 import EmptyState from '@/components/shared/EmptyState'
@@ -45,6 +46,7 @@ const CATEGORY_OPTIONS: Array<{ value: InteractionCategory | 'all'; label: strin
   { value: 'ielts_write', label: '写作批改', icon: PenLine },
   { value: 'ielts_vocab', label: '词汇', icon: BookOpen },
   { value: 'ielts_chat', label: '雅思对话', icon: MessageSquare },
+  { value: 'ielts_polish', label: '润色', icon: Wand2 },
   { value: 'memory_chat', label: '小鱼助手', icon: Sparkles },
   { value: 'summary', label: '摘要', icon: FileText },
 ]
