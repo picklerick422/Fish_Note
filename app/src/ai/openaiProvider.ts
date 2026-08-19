@@ -726,6 +726,11 @@ ${input.part === 'part2' ? 'Part 2 的 question 为 "Describe ..." 形式的话�
     const recheckHint = input.recheck
       ? '\n本轮是「根据反馈重写」后的复查：重点检查考生是否用上了上一轮建议的句式与表达，指出仍可提升的地方，语气以鼓励为主。'
       : ''
+    const refLengthHint = input.part === 'part1'
+      ? '30-60 词（Part 1 简短自然对话，2-4 句即可，不要冗长）'
+      : input.part === 'part2'
+      ? '120-180 词（Part 2 独白要覆盖话题卡所有要点，充分展开细节和个人感受）'
+      : '60-100 词（Part 3 讨论要有观点+论据+例子，体现分析深度）'
     const overallJson = input.recheck
       ? ''
       : `"overall": "整体点评（80-120 字，指出最大提升空间）",
@@ -742,7 +747,7 @@ ${input.part === 'part2' ? 'Part 2 的 question 为 "Describe ..." 形式的话�
 1. diagnosis：一段问题诊断（语法错误、用词重复、句式单一、中式表达等），引用考生原句具体指出；
 2. upgrades：2 条句式升级建议（before 为考生原句摘录，after 为改写后的高分句式，note 用中文说明升级了什么手法，如从句、强调句、虚拟语气倒装）；
 3. expressions：2-3 个高分表达替换（phrase 为地道短语、meaning 为中文释义、example 为例句）；
-4. referenceAnswer：一段 80-120 词的参考回答，体现上述句式与表达。
+4. referenceAnswer：一段 ${refLengthHint} 的参考回答，体现上述句式与表达；${input.part === 'part2' ? '按话题卡提示要点逐一展开，用连接词串联，模拟真实考试独白节奏' : '语言地道自然、结构完整'}
 ${input.recheck ? '' : `另外给出：
 - overall：整体点评（80-120 字，指出最大提升空间）
 - bandHint：总分档位（4.5–9.0，0.5 档，如 6.5）

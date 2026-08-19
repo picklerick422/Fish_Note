@@ -852,7 +852,12 @@ class MockEngine implements AIProvider {
           { phrase: 'It dawned on me that', meaning: '我逐渐意识到…（地道替换 I realized that）', example: 'It dawned on me that practice matters far more than talent.' },
           { phrase: 'a double-edged sword', meaning: '双刃剑（利弊类话题高频）', example: 'Social media is a double-edged sword for teenagers.' },
         ],
-        referenceAnswer: `When it comes to this question, the first thing that comes to mind is the profound influence it has had on my daily life. For one thing, it has pushed me to step out of my comfort zone and try things I would never have dared to attempt before. For another, the experience has taught me that consistent effort, rather than raw talent, is what really makes the difference. Looking back, I genuinely believe this is one of the most rewarding experiences I have ever had.`,
+        referenceAnswer: input.part === 'part2'
+          ? `To begin with, I would like to talk about ${input.topic}. The reason I feel strongly about this is that it has played a pivotal role in shaping who I am today. For instance, when I was younger, I used to think it was just an ordinary part of life, but over time I have come to realise how significant it truly is. What strikes me most is that it has taught me the value of consistency and hard work — qualities that I now apply in every aspect of my daily routine. Moreover, it has opened up new opportunities for me to connect with like-minded people and grow both personally and professionally. Looking back, I genuinely believe this is one of the most rewarding experiences I have ever had, and I would recommend it to anyone who is looking for meaningful growth.`
+          : input.part === 'part3'
+          ? `I think ${input.topic} is something that affects people in different ways. From my perspective, the most important aspect is that it encourages us to step out of our comfort zone and try new things. For example, I have noticed that people who embrace it tend to develop stronger problem-solving skills and a more open mindset. That said, it is not without its challenges — it requires patience and a willingness to learn from mistakes. Ultimately, I believe it is a valuable experience that can shape us in positive ways.`
+          : `Well, I would say that ${input.topic} is something I feel quite strongly about. It has played a significant role in my life, and I have come to appreciate it more over time. What I like most is how it has helped me grow as a person and connect with others.`,
+
       }
     })
     const totalWords = input.items.reduce((acc, it) => acc + it.answer.trim().split(/\s+/).filter(Boolean).length, 0)
