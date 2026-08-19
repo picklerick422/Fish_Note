@@ -18,7 +18,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import SegmentedControl from '@/components/shared/SegmentedControl'
-import { ActionButton, CardHead, CountPill, EASE, FeatureCard, RowList } from './ui'
+import { ActionButton, CardHead, CountPill, EASE, FeatureCard } from './ui'
 import SpeakingPractice from './SpeakingPractice'
 import SpeakingResult from './SpeakingResult'
 import { PART_DESCS, PART_LABELS, SPEAKING_BANK, randomSpeakingGroup, sampleSpeakingGroup } from './speaking'
@@ -443,29 +443,40 @@ const SpeakingTab = forwardRef<SpeakingTabHandle, SpeakingTabProps>(function Spe
           </p>
         ) : (
           <>
-            <RowList className="mt-3 max-h-[420px] overflow-y-auto">
+            <div className="mt-3 grid max-h-[420px] grid-cols-1 gap-2.5 overflow-y-auto sm:grid-cols-2">
               {recordsShown.map((r) => (
                 <div
                   key={r.id}
-                  className="group flex items-center gap-3 rounded-md px-2 py-2.5 transition-colors hover:bg-subtle"
+                  className="group relative flex flex-col gap-2 rounded-lg border border-line bg-subtle p-3 transition-colors hover:border-ok-400 hover:bg-surface"
                 >
-                  <span className="shrink-0 rounded-full bg-ok-soft px-2 py-0.5 text-xs font-medium text-ok">
-                    {PART_LABELS[r.part]}
-                  </span>
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="shrink-0 rounded-full bg-ok-soft px-2 py-0.5 text-xs font-medium text-ok">
+                      {PART_LABELS[r.part]}
+                    </span>
+                    <span className="text-xs text-ink-400">{r.createdAt.slice(0, 10)} · {r.items.length} 题</span>
+                  </div>
                   <button
                     type="button"
                     onClick={() => openRecord(r.id)}
-                    className="flex min-w-0 flex-1 flex-col items-start text-left"
+                    className="w-full truncate text-left text-md font-medium text-ink-900 transition-colors hover:text-ok"
                   >
-                    <span className="w-full truncate text-md font-medium text-ink-900">{r.topic}</span>
-                    <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">
-                      {r.createdAt.slice(0, 10)} · {r.items.length} 题{r.bandHint ? ` · ${r.bandHint}` : ''}
-                    </span>
+                    {r.topic}
                   </button>
+                  {/* 综合分 + 四维子分 */}
+                  {r.bandHint && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-full bg-ok-soft px-2 py-0.5 text-xs font-semibold text-ok">综合 {r.bandHint}</span>
+                      {r.criteria?.map((c) => (
+                        <span key={c.name} className="rounded-full border border-line px-1.5 py-0.5 text-xs text-ink-500">
+                          {c.name.slice(0, 4)} {c.score.toFixed(1)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => setDeleteTarget(r.id)}
-                    className="shrink-0 rounded-sm p-1.5 text-ink-300 opacity-0 transition-colors hover:bg-red-soft hover:text-red focus-visible:opacity-100 group-hover:opacity-100"
+                    className="absolute right-2 top-2 rounded-sm p-1.5 text-ink-300 opacity-0 transition-colors hover:bg-red-soft hover:text-red focus-visible:opacity-100 group-hover:opacity-100"
                     title="删除"
                     aria-label={`删除练习记录 ${r.topic}`}
                   >
@@ -473,7 +484,7 @@ const SpeakingTab = forwardRef<SpeakingTabHandle, SpeakingTabProps>(function Spe
                   </button>
                 </div>
               ))}
-            </RowList>
+            </div>
             {visibleCount < records.length && (
               <button
                 type="button"
