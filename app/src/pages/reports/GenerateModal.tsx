@@ -4,7 +4,7 @@ import { AlertCircle, CalendarCheck, CalendarDays, CalendarRange, Check, Sparkle
 import AISparkleButton from '@/components/shared/AISparkleButton'
 import MarkdownRenderer from '@/components/shared/MarkdownRenderer'
 import Tag from '@/components/shared/Tag'
-import { getAIProvider, isAbortError } from '@/ai'
+import { getAIProvider, isAIReady, isAbortError } from '@/ai'
 import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import { useFocusTrap } from '@/hooks/useFocusTrap'
 import { useNotePreview } from '@/hooks/useNotePreview'
@@ -15,7 +15,10 @@ import { useStatsStore } from '@/store/useStatsStore'
 import { wordCount } from '@/lib/date'
 import { notify } from '@/lib/toast'
 import { cn } from '@/lib/utils'
-import { RANGE_PRESETS, TYPE_META, collectSources, fmtNum, formatRange, reportTitle, type DateRange } from './reportUtils'
+import { RANGE_PRESETS, TYPE_META, collectSources, fmtNum, formatRange, generateReportMarkdown, reportTitle, type DateRange } from './reportUtils'
+import { summarizeDaily, fmtMinutes } from '@/lib/dailySummary'
+import { CATEGORY_COLOR } from '@/lib/classifier'
+import { trackReportAttempt, trackReportAdopted } from '@/lib/metrics'
 import { fetchReadData } from '@/lib/wereadApi'
 import { formatReadingTime } from '@/pages/reading/format'
 
@@ -187,6 +190,8 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
   const sources = useMemo(() => collectSources(type, range, notes), [type, range, notes])
   const selected = useMemo(() => sources.filter((n) => !excluded.has(n.id)), [sources, excluded])
   const totalWords = useMemo(() => selected.reduce((sum, n) => sum + wordCount(n.contentMarkdown), 0), [selected])
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const localSummary = useMemo(() => summarizeDaily(selected as any), [selected])
   const enough = selected.length >= meta.minSources
   const title = reportTitle(type, range)
 
@@ -266,6 +271,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
   const saveToReports = useCallback(
     (markdown: string): string => {
       if (regenerateTarget) {
+        try { trackReportAdopted() } catch { /* ignore */ }
         updateReport(regenerateTarget.id, {
           title,
           contentMarkdown: markdown,
@@ -275,6 +281,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
         notify.ai(`「${title}」已重新生成 ✦`)
         return regenerateTarget.id
       }
+      try { trackReportAdopted() } catch { /* ignore */ }
       const report = addReport({
         type,
         title,
@@ -316,8 +323,18 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
           extraContext = undefined
         }
       }
-      // 第 3 步：AI 撰写初稿（真实流式）
-      const md = await record(
+      // 第 3 步：AI 撰写初稿（真实流式，失败则本地兜底）
+      let md: string
+      const aiReady = isAIReady()
+      if (!aiReady) {
+        // 无 AI 配置时直接本地生成（小黑风格模板），避免空转失败
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        md = generateReportMarkdown(selected as any, range, title)
+        try { trackReportAttempt(true) } catch { /* ignore */ }
+        setStreamed(md)
+      } else {
+        try {
+          md = await record(
         'report',
         `基于 ${selected.length} 条便签生成${TYPE_META[type].label}`,
         getAIProvider().generateReport(
@@ -330,9 +347,18 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
             },
           },
         ),
-        { type },
+        { type } as Record<string, unknown>,
       )
-      setStreamed(md)
+          try { trackReportAttempt(false) } catch { /* ignore */ }
+        } catch {
+          // AI 失败回退到本地模板，保证用户仍能拿到可用报告
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          md = generateReportMarkdown(selected as any, range, title)
+          try { trackReportAttempt(true) } catch { /* ignore */ }
+          notify.error('AI 生成失败，已回退到本地模板')
+        }
+        setStreamed(md)
+        }
       advanceStep(2)
       // 第 4 步：润色定稿
       await tweenProgress(100, 520, controller.signal)
@@ -591,6 +617,24 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                     </div>
                   )}
                 </div>
+
+                {/* 分类预览（小黑风格） */}
+                {localSummary && selected.length > 0 && (
+                  <div className="mt-3 rounded-sm border border-line bg-subtle px-3 py-2.5">
+                    <div className="mb-2 flex items-center justify-between text-sm">
+                      <span className="font-medium text-ink-700">分类预览</span>
+                      <span className="text-xs text-ink-400">{localSummary.recordCount} 条 · 约 {fmtMinutes(localSummary.focusMinutes)} · {localSummary.activePeriod}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {Object.entries(localSummary.categoryBreakdown).sort((a,b)=> (b[1] as number)-(a[1] as number)).slice(0,6).map(([cat, mins])=> (
+                        <span key={cat} className="inline-flex items-center gap-1.5 rounded-full border bg-surface px-2.5 py-1 text-xs" style={{ borderColor: CATEGORY_COLOR as unknown as Record<string, string>[cat] ?? 'var(--border)', color: CATEGORY_COLOR as unknown as Record<string, string>[cat] }}>
+                          <span className="h-2 w-2 rounded-full" style={{ background: CATEGORY_COLOR as unknown as Record<string, string>[cat] }} />
+                          {cat} {fmtMinutes(mins as number)}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* 阅读统计开关 */}
                 <button

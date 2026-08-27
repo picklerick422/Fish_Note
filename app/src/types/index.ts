@@ -35,6 +35,10 @@ export interface Note {
    * 关联目标必须存在且未删除；kind='plan' 与回收站中的对象不可被关联。
    */
   relatedIds?: string[]
+  /** 自动分类（小黑 12 类移植，增量兼容；缺失时实时推断） */
+  autoCategory?: string
+  /** 自动分类置信度 0.5–0.95 */
+  autoConfidence?: number
 }
 
 export interface Notebook {

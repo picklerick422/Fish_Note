@@ -3,6 +3,8 @@ import { persist } from 'zustand/middleware'
 import type { Note, Notebook, NoteKind, PlanItem, KnowledgeSource } from '@/types'
 import { uid } from '@/lib/utils'
 import { createThrottledStorage } from '@/lib/persistStorage'
+import { classifyWithConfidence } from '@/lib/classifier'
+import { trackCategoryAuto, trackCategoryCorrected } from '@/lib/metrics'
 import { rebuildPlanMarkdown } from '@/lib/plan'
 import { seedNotebooks, seedNotes } from './seed'
 
@@ -137,6 +139,7 @@ export const useNotesStore = create<NotesState>()(
         // 知识卡片不归属任何笔记本，也不计入笔记本计数（独立于便签体系）
         const isKnowledge = input.kind === 'knowledge'
         const notebookId = isKnowledge ? '' : input.notebookId ?? get().notebooks[0]?.id ?? 'nb-daily'
+        const { category: autoCat, confidence: autoConf } = classifyWithConfidence(`${input.title ?? ''}\n${input.contentMarkdown}`)
         const note: Note = {
           id: uid('note'),
           title: input.title.trim() || '未命名便签',
@@ -153,7 +156,10 @@ export const useNotesStore = create<NotesState>()(
           planItems: input.planItems,
           category: input.category,
           source: input.source,
+          autoCategory: autoCat,
+          autoConfidence: autoConf,
         }
+        try { trackCategoryAuto() } catch { /* ignore */ }
         set((s) => ({
           notes: [note, ...s.notes],
           notebooks: isKnowledge ? s.notebooks : applyCountDeltas(s.notebooks, { [note.notebookId]: 1 }),
@@ -163,10 +169,33 @@ export const useNotesStore = create<NotesState>()(
 
       updateNote: (id, patch) =>
         set((s) => {
+          const shouldReclassify = patch.title !== undefined || patch.contentMarkdown !== undefined || (Array.isArray((patch as unknown as { tags?: unknown }).tags) && ((patch as unknown as { tags: unknown[] }).tags.length >= 0))
           const target = s.notes.find((n) => n.id === id)
-          const notes = s.notes.map((n) =>
-            n.id === id ? { ...n, ...patch, id: n.id, createdAt: n.createdAt, updatedAt: new Date().toISOString() } : n,
-          )
+          const need = shouldReclassify
+          const notes = s.notes.map((n) => {
+            if (n.id !== id) return n
+            let extra: Partial<Note> = {}
+            // 经验：用户手动改 tags 时，若 autoCategory 与最终 tags 无交集，视为一次纠错（粗略）
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            if (Array.isArray((patch as any).tags)) {
+              try {
+                const before = (n.autoCategory ?? '')
+                // 先按 tags 粗判：若 tags 里包含某分类关键词，则认为用户纠正了分类
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                const tagStr = ((patch as any).tags as string[]).join(' ')
+                if (before && before !== '其他' && !tagStr.includes(before)) {
+                  trackCategoryCorrected()
+                }
+              } catch { /* ignore */ }
+            }
+            if (need) {
+              const nextTitle = (patch.title ?? n.title) as string
+              const nextBody = (patch.contentMarkdown ?? n.contentMarkdown) as string
+              const { category: c, confidence: cf } = classifyWithConfidence(`${nextTitle}\n${nextBody}`)
+              extra = { autoCategory: c, autoConfidence: cf }
+            }
+            return { ...n, ...patch, ...extra, id: n.id, createdAt: n.createdAt, updatedAt: new Date().toISOString() }
+          })
           // 逐键编辑（内容/标题/标签）极高频但不影响计数——只有 notebookId / deletedAt
           // 变化才需增量调整计数，避免每次击键全量重算
           if (!target) return { notes }

@@ -14,6 +14,9 @@ import {
   subWeeks,
 } from 'date-fns'
 import { downloadBlob } from '@/lib/download'
+import { classify } from '@/lib/classifier'
+import { summarizeDaily, fmtMinutes } from '@/lib/dailySummary'
+import type { WorkCategory } from '@/lib/classifier'
 import type { Note, NoteKind, ReportType } from '@/types'
 import type { TagType } from '@/components/shared/Tag'
 
@@ -196,6 +199,68 @@ export function extractToc(markdown: string): TocItem[] {
 export const fmtNum = (n: number) => n.toLocaleString('en-US')
 
 /* ---------------- 导出 ---------------- */
+
+/** 小黑风格 Markdown 日报：概要 + 分类分布 + 时间线（PR-A） */
+export function generateReportMarkdown(notes: ReturnType<typeof collectSources>, _range: DateRange, title: string): string {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const summary = summarizeDaily(notes as any)
+  const lines: string[] = []
+  lines.push(`# ${title}`)
+  lines.push('')
+  if (summary) {
+    lines.push('## 概要')
+    lines.push('')
+    lines.push(`- **记录条数**：${summary.recordCount}`)
+    lines.push(`- **专注时长**：${fmtMinutes(summary.focusMinutes)}`)
+    lines.push(`- **活跃时段**：${summary.activePeriod}`)
+    lines.push('')
+    const cats = summary.categoryBreakdown
+    const entries = Object.entries(cats).sort((a,b)=> (b[1] as number)-(a[1] as number))
+    if (entries.length) {
+      lines.push('## 分类时长分布')
+      lines.push('')
+      lines.push('| 分类 | 时长 | 占比 | 条数 |')
+      lines.push('|------|------|------|------|')
+      for (const [cat, mins] of entries) {
+        const c = cat as WorkCategory
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const count = (summary.categoryCounts as any)[c] ?? 0
+        const pct = summary.focusMinutes ? Math.round(((mins as number)/summary.focusMinutes)*100) : 0
+        lines.push(`| ${c} | ${fmtMinutes(mins as number)} | ${pct}% | ${count} |`)
+      }
+      lines.push('')
+    }
+  } else {
+    lines.push('## 概要')
+    lines.push('')
+    lines.push('该时段无便签记录。')
+    lines.push('')
+  }
+  if (notes.length) {
+    lines.push('## 活动时间线')
+    lines.push('')
+    const sorted = [...notes].sort((a,b)=> a.createdAt.localeCompare(b.createdAt))
+    for (const n of sorted) {
+      const t = new Date(n.createdAt).toLocaleTimeString('zh-CN', { hour:'2-digit', minute:'2-digit', second:'2-digit' })
+      const cat = classify(`${n.title}\n${n.contentMarkdown}`)
+      const tag = n.kind === 'knowledge' ? '知识' : n.kind
+      lines.push(`### ${t} [${cat}] · ${tag} — ${n.title}`)
+      lines.push('')
+      const excerpt = n.contentMarkdown.slice(0, 200).replace(/\n/g, ' ').trim()
+      lines.push(excerpt || '（无正文）')
+      lines.push('')
+    }
+  } else {
+    lines.push('## 活动时间线')
+    lines.push('')
+    lines.push('该时段无工作记录。')
+    lines.push('')
+  }
+  lines.push('---')
+  lines.push(`*由鱼记自动生成 · ${new Date().toLocaleString('zh-CN')}*`)
+  lines.push('')
+  return lines.join('\n')
+}
 
 /** 下载 .md 文件（统一走 lib/download：鸿蒙壳内自动切原生桥） */
 export function downloadMarkdown(title: string, markdown: string) {
