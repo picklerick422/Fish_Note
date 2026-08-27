@@ -35,7 +35,15 @@ async function captureViaDisplayMedia(): Promise<CaptureResult> {
 }
 
 async function captureViaHtml2Canvas(): Promise<CaptureResult> {
-  // 回退快照：当前未引入 html2canvas，为保持零依赖与构建稳定，直接生成占位画布（后续可按需安装 html2canvas 增强）
+  // 优先 html2canvas 真实 DOM 快照（已安装），失败回退占位
+  try {
+    const mod = await import('html2canvas')
+    const h2c = (mod as unknown as { default: (el: HTMLElement, opts?: unknown) => Promise<HTMLCanvasElement> }).default
+    const canvas = await h2c(document.documentElement, { scale: 1, useCORS: true, backgroundColor: null, logging: false } as unknown as object)
+    return { dataUrl: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height }
+  } catch {
+    // 回退占位
+  }
   {
     const canvas = document.createElement('canvas')
     canvas.width = window.innerWidth
