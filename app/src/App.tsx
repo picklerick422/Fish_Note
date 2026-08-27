@@ -21,6 +21,7 @@ const BookDetail = lazy(() => import('@/pages/reading/BookDetail'))
 import { useSettingsStore } from '@/store/useSettingsStore'
 import { useNotesStore } from '@/store/useNotesStore'
 import { loadLocalPrefs, onLocalPrefsChange } from '@/pages/settings/localPrefs'
+import { cleanupFocus, setFocusKey, startFocusTracker } from '@/lib/focusTracker'
 
 type FishNoteShell = { setDarkMode?: (dark: boolean) => void }
 
@@ -33,6 +34,28 @@ function ShotCacheGuard() {
   return null
 }
 
+/** 专注追踪：路由变化即切换焦点，60s 心跳切片，复刻小黑 app_tracker.tick 语义 */
+function FocusTrackerGuard() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    // 规范化 key：/ → home，/notes → notes 等
+    const key = pathname === '/' ? 'home' : pathname.replace(/^\//, '').split('/')[0] || 'home'
+    const labelMap: Record<string, string> = {
+      home: '工作台',
+      notes: '便签',
+      knowledge: '知识库',
+      'fish-assistant': '小鱼助手',
+      reports: '报告中心',
+      stats: '统计',
+      settings: '设置',
+      history: '历史',
+      reading: '阅读',
+    }
+    setFocusKey(key, labelMap[key] ?? key)
+  }, [pathname])
+  return null
+}
+
 /** 存储配额告警节流：多个 store 几乎同时写满时，5 秒内只提示一次 */
 let lastQuotaToast = 0
 
@@ -40,9 +63,11 @@ export default function App() {
   const theme = useSettingsStore((s) => s.theme)
   const setTheme = useSettingsStore((s) => s.setTheme)
 
-  // 应用启动时清理回收站中超过保留期（30 天）的便签
+  // 应用启动时清理回收站中超过保留期（30 天）的便签 + 专注会话旧数据（7天/2000条）
   useEffect(() => {
     useNotesStore.getState().purgeExpired()
+    cleanupFocus()
+    startFocusTracker()
   }, [])
 
   // 本地存储写满提示：persistStorage 写失败（配额不足）时派发该事件，
@@ -144,6 +169,7 @@ export default function App() {
           </Routes>
         </Suspense>
         <ShotCacheGuard />
+        <FocusTrackerGuard />
         <ThemeRipple onImmediateSwitch={handleImmediateSwitch} />
         {/* Toast 走设计令牌：浅色主题下不再固定黑底白字（原写死 rgba(16,20,24,.92)） */}
         <Toaster

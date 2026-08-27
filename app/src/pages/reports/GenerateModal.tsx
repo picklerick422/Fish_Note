@@ -627,8 +627,8 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {Object.entries(localSummary.categoryBreakdown).sort((a,b)=> (b[1] as number)-(a[1] as number)).slice(0,6).map(([cat, mins])=> (
-                        <span key={cat} className="inline-flex items-center gap-1.5 rounded-full border bg-surface px-2.5 py-1 text-xs" style={{ borderColor: CATEGORY_COLOR as unknown as Record<string, string>[cat] ?? 'var(--border)', color: CATEGORY_COLOR as unknown as Record<string, string>[cat] }}>
-                          <span className="h-2 w-2 rounded-full" style={{ background: CATEGORY_COLOR as unknown as Record<string, string>[cat] }} />
+                        <span key={cat} className="inline-flex items-center gap-1.5 rounded-full border bg-surface px-2.5 py-1 text-xs" style={{ borderColor: (CATEGORY_COLOR as unknown as Record<string, string>)[cat] ?? 'var(--border)', color: (CATEGORY_COLOR as unknown as Record<string, string>)[cat] }}>
+                          <span className="h-2 w-2 rounded-full" style={{ background: (CATEGORY_COLOR as unknown as Record<string, string>)[cat] }} />
                           {cat} {fmtMinutes(mins as number)}
                         </span>
                       ))}

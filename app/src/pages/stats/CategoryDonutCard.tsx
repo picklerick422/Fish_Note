@@ -1,7 +1,10 @@
 import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { Cell, Pie, PieChart, ResponsiveContainer, Sector, Tooltip } from 'recharts'
-import { useNoteCounts } from '@/store/useStatsStore'
+import { useNoteCounts, scopeIncludesNote, useStatsStore } from '@/store/useStatsStore'
+import { useNotesStore } from '@/store/useNotesStore'
+import { classify, CATEGORY_COLOR } from '@/lib/classifier'
+import SegmentedControl from '@/components/shared/SegmentedControl'
 import { cn } from '@/lib/utils'
 import { ChartTooltip, CompactCountUp } from './format'
 
@@ -24,9 +27,26 @@ interface CategoryDonutCardProps {
 /** R3 右 · 分类分布环形图（日报/周报/月报/随手记，stats.md R3） */
 export default function CategoryDonutCard({ baseDelay = 0.26 }: CategoryDonutCardProps) {
   const counts = useNoteCounts()
+  const [mode, setMode] = useState<'kind' | 'work'>('kind')
   const [activeIdx, setActiveIdx] = useState<number | null>(null)
+  const notes = useNotesStore((s) => s.notes)
+  const scope = useStatsStore((s) => s.statsScope)
 
-  const slices: Slice[] = [
+  const workSlices: Slice[] = (() => {
+    const map = new Map<string, number>()
+    for (const n of notes) {
+      if (n.deletedAt || !scopeIncludesNote(scope, n)) continue
+      const cat = (n.autoCategory as string) || classify(`${n.title}\n${n.contentMarkdown}`)
+      map.set(cat, (map.get(cat) ?? 0) + 1)
+    }
+    return [...map.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([name, value]) => ({ name, value, color: (CATEGORY_COLOR as Record<string, string>)[name] ?? '#d1d5db' }))
+      .filter((s) => s.value > 0)
+  })()
+
+  const kindSlices: Slice[] = [
     { name: '日报', value: counts.daily, color: 'var(--brand-500)' },
     { name: '随手记', value: counts.memo, color: '#94A3B8' },
     { name: '周报', value: counts.weekly, color: 'var(--blue)' },
@@ -34,7 +54,8 @@ export default function CategoryDonutCard({ baseDelay = 0.26 }: CategoryDonutCar
     { name: '计划', value: counts.plan, color: 'var(--amber)' },
   ].filter((s) => s.value > 0)
 
-  const total = counts.total
+  const slices = mode === 'work' ? workSlices : kindSlices
+  const total = mode === 'work' ? workSlices.reduce((a, b) => a + b.value, 0) : counts.total
 
   return (
     <motion.section
@@ -43,7 +64,18 @@ export default function CategoryDonutCard({ baseDelay = 0.26 }: CategoryDonutCar
       transition={{ delay: baseDelay, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
       className="col-span-12 rounded-xl border border-line bg-surface p-6 shadow-card xl:col-span-4"
     >
-      <h3 className="text-xl font-semibold leading-6 text-ink-900">分类分布</h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-xl font-semibold leading-6 text-ink-900">分类分布</h3>
+        <SegmentedControl
+          value={mode}
+          onChange={(v) => setMode(v as 'kind' | 'work')}
+          options={[
+            { value: 'kind', label: '按类型' },
+            { value: 'work', label: '按工作' },
+          ]}
+          size="sm"
+        />
+      </div>
 
       <div className="mt-2 flex items-center">
         <div className="relative h-[190px] w-[55%] shrink-0 [&_svg]:!overflow-visible">
