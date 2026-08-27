@@ -10,7 +10,7 @@ import { fileIo as fs, picker, fileUri, type ListFileOptions, type ReadTextOptio
 import { util } from '@kit.ArkTS'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { hilog } from '@kit.PerformanceAnalysisKit'
-import { common, Want, wantConstant } from '@kit.AbilityKit'
+import { abilityAccessCtrl, common, Want, wantConstant } from '@kit.AbilityKit'
 import { window, UIContext } from '@kit.ArkUI'
 import { http } from '@kit.NetworkKit'
 import { image } from '@kit.ImageKit'
@@ -63,6 +63,27 @@ function sanitizeSearchUrl(raw: string): string {
 /** 壳侧持有的 UIAbility 上下文（javaScriptProxy 注册对象禁止声明属性，故置于模块级） */
 let shellContext: common.Context | undefined = undefined
 let uiContext: UIContext | undefined = undefined
+
+/** 确保截屏权限已授予：已授予直接 true，未授予则弹框请求 */
+async function ensureScreenCapturePermission(): Promise<boolean> {
+  if (!shellContext) return false
+  try {
+    const atManager = abilityAccessCtrl.createAtManager()
+    // 检查当前授权状态
+    const tokenId = (shellContext as common.UIAbilityContext).callerTokenId ?? 0
+    // 更稳妥：直接请求，系统会自动判断已授权则静默通过
+    const perms: Array<string> = ['ohos.permission.CUSTOM_SCREEN_CAPTURE']
+    const res = await atManager.requestPermissionsFromUser(shellContext as common.UIAbilityContext, perms as unknown as Array<never>)
+    // authResults: 0 已授权，-1 拒绝
+    const granted = res.authResults[0] === 0
+    hilog.info(DOMAIN, TAG, 'requestPermissions result granted=%{public}s', String(granted))
+    return granted
+  } catch (e) {
+    const err = e as BusinessError
+    hilog.warn(DOMAIN, TAG, 'ensureScreenCapturePermission failed %{public}d %{public}s', err.code, err.message)
+    return false
+  }
+}
 
 /** 联网搜索结果项（webSearch 返回给 Web 端的结构） */
 interface WebSearchItem {
@@ -211,6 +232,8 @@ class FishNoteShell {
 
   /** 截屏：优先 screenshot.capture（系统级，需 CUSTOM_SCREEN_CAPTURE 权限，2in1/平板/手机）；失败回退 componentSnapshot（应用内 WebView） */
   async captureScreen(): Promise<string> {
+    // 0) 确保权限（首次会弹系统授权框）
+    await ensureScreenCapturePermission()
     // 1) 系统级全屏截屏
     try {
       const pm: image.PixelMap = await screenshot.capture({ displayId: 0 })

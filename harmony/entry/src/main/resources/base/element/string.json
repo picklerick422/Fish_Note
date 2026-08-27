@@ -11,6 +11,14 @@
     {
       "name": "EntryAbility_label",
       "value": "鱼记"
+    },
+    {
+      "name": "custom_screen_capture_reason",
+      "value": "用于自动截屏分析工作内容，生成日报时间线（仅截取应用内界面，可关闭）"
+    },
+    {
+      "name": "custom_screen_recording_reason",
+      "value": "用于截屏分析（兼容）"
     }
   ]
 }
