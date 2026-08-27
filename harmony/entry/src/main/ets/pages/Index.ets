@@ -10,11 +10,10 @@ import { fileIo as fs, picker, fileUri, type ListFileOptions, type ReadTextOptio
 import { util } from '@kit.ArkTS'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { hilog } from '@kit.PerformanceAnalysisKit'
-import { abilityAccessCtrl, common, Permissions, PermissionRequestResult, Want, wantConstant } from '@kit.AbilityKit'
+import { common, Want, wantConstant } from '@kit.AbilityKit'
 import { window, UIContext } from '@kit.ArkUI'
 import { http } from '@kit.NetworkKit'
 import { image } from '@kit.ImageKit'
-import { screenshot } from '@kit.ArkUI'
 import { textRecognition } from '@kit.CoreVisionKit'
 
 const DOMAIN = 0x0000
@@ -64,22 +63,7 @@ function sanitizeSearchUrl(raw: string): string {
 let shellContext: common.Context | undefined = undefined
 let uiContext: UIContext | undefined = undefined
 
-/** 确保截屏权限已授予：已授予直接 true，未授予则弹框请求 */
-async function ensureScreenCapturePermission(): Promise<boolean> {
-  if (!shellContext) return false
-  try {
-    const atManager: abilityAccessCtrl.AtManager = abilityAccessCtrl.createAtManager()
-    const perms: Array<Permissions> = ['ohos.permission.CUSTOM_SCREEN_CAPTURE']
-    const res: PermissionRequestResult = await atManager.requestPermissionsFromUser(shellContext as common.UIAbilityContext, perms)
-    const granted: boolean = res.authResults[0] === 0
-    hilog.info(DOMAIN, TAG, 'requestPermissions result granted=%{public}s', String(granted))
-    return granted
-  } catch (e) {
-    const err: BusinessError = e as BusinessError
-    hilog.warn(DOMAIN, TAG, 'ensureScreenCapturePermission failed %{public}d %{public}s', err.code, err.message)
-    return false
-  }
-}
+
 
 /** 联网搜索结果项（webSearch 返回给 Web 端的结构） */
 interface WebSearchItem {
@@ -226,47 +210,30 @@ class FishNoteShell {
     }
   }
 
-  /** 截屏：优先 screenshot.capture（系统级，需 CUSTOM_SCREEN_CAPTURE 权限，2in1/平板/手机）；失败回退 componentSnapshot（应用内 WebView） */
+  /** 截屏：应用内 WebView 快照（componentSnapshot，无需系统权限；系统级 screenshot 需系统签名，三方 9568289 受限） */
   async captureScreen(): Promise<string> {
-    // 0) 确保权限（首次会弹系统授权框）
-    await ensureScreenCapturePermission()
-    // 1) 系统级全屏截屏
-    try {
-      const pm: image.PixelMap = await screenshot.capture({ displayId: 0 })
-      try {
-        const packer = image.createImagePacker()
-        const buf: ArrayBuffer = await packer.packing(pm, { format: 'image/png', quality: 100 })
-        packer.release()
-        const b64 = new util.Base64Helper().encodeToStringSync(new Uint8Array(buf))
-        hilog.info(DOMAIN, TAG, 'captureScreen: screenshot.capture ok, bytes=%{public}d', b64.length)
-        return 'data:image/png;base64,' + b64
-      } finally {
-        pm.release()
-      }
-    } catch (e) {
-      const err = e as BusinessError
-      hilog.warn(DOMAIN, TAG, 'screenshot.capture failed %{public}d %{public}s, fallback to componentSnapshot', err.code, err.message)
-    }
-    // 2) 回退：组件级快照（仅截 WebView 自身，需 Web 已设 id="webview"）
+    // 仅截应用内 WebView（id="webview"），符合三方应用安全模型；系统全屏需系统应用
     try {
       if (uiContext) {
-        const pm = uiContext.getComponentSnapshot().getSync('webview', { scale: 1, waitUntilRenderFinished: true })
+        const pm: image.PixelMap = uiContext.getComponentSnapshot().getSync('webview', { scale: 1, waitUntilRenderFinished: true })
         try {
-          const packer = image.createImagePacker()
-          const buf: ArrayBuffer = await packer.packing(pm, { format: 'image/png', quality: 100 })
-          packer.release()
-          const b64 = new util.Base64Helper().encodeToStringSync(new Uint8Array(buf))
+          const imagePacker = image.createImagePacker()
+          const buf: ArrayBuffer = await imagePacker.packing(pm, { format: 'image/png', quality: 100 })
+          imagePacker.release()
+          const b64: string = new util.Base64Helper().encodeToStringSync(new Uint8Array(buf))
           hilog.info(DOMAIN, TAG, 'captureScreen: componentSnapshot ok, bytes=%{public}d', b64.length)
           return 'data:image/png;base64,' + b64
         } finally {
           pm.release()
         }
+      } else {
+        hilog.warn(DOMAIN, TAG, 'captureScreen: uiContext not ready')
       }
-    } catch (e2) {
-      const err2 = e2 as BusinessError
-      hilog.warn(DOMAIN, TAG, 'componentSnapshot failed %{public}d %{public}s', err2.code, err2.message)
+    } catch (e) {
+      const err: BusinessError = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'componentSnapshot failed %{public}d %{public}s', err.code, err.message)
     }
-    hilog.warn(DOMAIN, TAG, 'captureScreen: all methods failed, return placeholder')
+    hilog.warn(DOMAIN, TAG, 'captureScreen: fallback placeholder')
     return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAuMB5oVBp3IAAAAASUVORK5CYII='
   }
 
