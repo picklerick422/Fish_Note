@@ -15,7 +15,10 @@ export interface LocalPrefs {
     autoSave: boolean
     autoSaveInterval: '1s' | '3s' | '5s'
     lineNumbers: boolean
-    defaultView: 'split' | 'edit' | 'preview'
+    /** 手动创建/打开便签的默认视图 */
+    defaultManualView: 'split' | 'edit' | 'preview'
+    /** AI 生成便签的默认视图 */
+    defaultAiView: 'split' | 'edit' | 'preview'
     aiAutocomplete: boolean
     defaultNoteKind: 'memo' | 'daily'
   }
@@ -44,7 +47,8 @@ export const DEFAULT_LOCAL_PREFS: LocalPrefs = {
     autoSave: true,
     autoSaveInterval: '3s',
     lineNumbers: true,
-    defaultView: 'split',
+    defaultManualView: 'edit',
+    defaultAiView: 'preview',
     aiAutocomplete: true,
     defaultNoteKind: 'memo',
   },

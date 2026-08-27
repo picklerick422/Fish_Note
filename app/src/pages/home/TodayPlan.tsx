@@ -556,6 +556,12 @@ export default function TodayPlan() {
     return [sortedItems.slice(0, half), sortedItems.slice(half)]
   }, [sortedItems])
 
+  // IELTS 任务组同样双列按列填充（与每日计划一致）
+  const ieltsColumns = useMemo(() => {
+    const half = Math.ceil(ieltsDueItems.length / 2)
+    return [ieltsDueItems.slice(0, half), ieltsDueItems.slice(half)]
+  }, [ieltsDueItems])
+
   const handleAdd = useCallback(
     (item: PlanItem) => {
       if (!dailyNote) return
@@ -727,8 +733,17 @@ export default function TodayPlan() {
                 )}
               </div>
               {ieltsDueItems.length > 0 && (
-                <div className="divide-y divide-line">
-                  {ieltsDueItems.map((item, idx) => renderIeltsRow(item, idx))}
+                <div className="mt-3 grid grid-cols-1 gap-x-6 xl:grid-cols-2">
+                  {ieltsColumns.map((colItems, ci) => (
+                    <div key={ci} className="min-w-0 divide-y divide-line">
+                      <AnimatePresence initial={false}>
+                        {colItems.map((item, idx) => {
+                          const gIdx = ci === 0 ? idx : ieltsColumns[0].length + idx
+                          return renderIeltsRow(item, gIdx)
+                        })}
+                      </AnimatePresence>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>

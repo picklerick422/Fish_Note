@@ -122,7 +122,7 @@ export function SgSelect<T extends string>({
   'aria-label': ariaLabel,
 }: {
   value: T
-  options: Array<{ value: T; label: string }>
+  options: ReadonlyArray<{ value: T; label: string }>
   onChange: (v: T) => void
   disabled?: boolean
   className?: string

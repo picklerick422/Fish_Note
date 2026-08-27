@@ -32,6 +32,7 @@ import { relTime, wordCount } from '@/lib/date'
 import { getRelatedTargets } from '@/lib/related'
 import { notify } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+import { loadLocalPrefs } from '@/pages/settings/localPrefs'
 import { useNotesStore } from '@/store/useNotesStore'
 import { useAIReady } from '@/store/useSettingsStore'
 import type { Note, NoteKind } from '@/types'
@@ -123,14 +124,12 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved')
   const [cursor, setCursor] = useState({ ln: 1, col: 1 })
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
-    try {
-      const raw = localStorage.getItem('sg-local-prefs')
-      if (raw) {
-        const prefs = JSON.parse(raw)
-        const dv = prefs?.editor?.defaultView
-        if (dv === 'edit' || dv === 'preview' || dv === 'split') return dv
-      }
-    } catch { /* ignore corrupt localPrefs */ }
+    // 挂载即有便签时按类型预取默认视图，避免首帧闪烁；
+    // 无便签时保持 split，选中后由下方 noteId effect 按类型设置
+    if (note) {
+      const { defaultManualView, defaultAiView } = loadLocalPrefs().editor
+      return note.aiGenerated ? defaultAiView : defaultManualView
+    }
     return 'split'
   })
   const [aiEnabled, setAiEnabled] = useState(() => localStorage.getItem('sg-ai-completion') !== 'off')
@@ -210,9 +209,13 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
     setDirty(false)
     setSaveState('saved')
     setCursor({ ln: 1, col: 1 })
-    // 打开便签的默认视图：AI 生成 → 预览（成品直接看效果），手动创建 → 编辑（开箱即写）。
-    // 仅 noteId 变化时重设；同一便签内用户手动切换的视图不受影响
-    if (note) setViewMode(note.aiGenerated ? 'preview' : 'edit')
+    // 打开便签的默认视图由设置决定：AI 生成 → defaultAiView（成品直接看效果），
+    // 手动创建 → defaultManualView（开箱即写）。仅 noteId 变化时重设；
+    // 同一便签内用户手动切换的视图不受影响
+    if (note) {
+      const { defaultManualView, defaultAiView } = loadLocalPrefs().editor
+      setViewMode(note.aiGenerated ? defaultAiView : defaultManualView)
+    }
     // 草稿归属切换到新便签，此后 render 阶段才可继续同步快照
     loadedId.current = noteId
     latest.current = { id: noteId ?? '', title: nextTitle, content: nextContent, dirty: false }

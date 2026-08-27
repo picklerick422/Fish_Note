@@ -35,6 +35,7 @@ export type {
   CorrectWritingResult,
   GenerateVocabInput,
   GenerateStudyPlanInput,
+  GenerateSpeakingKeySentencesInput,
 } from '@/types'
 export { isAbortError } from './provider'
 export { retrieveNotes } from './mockEngine'

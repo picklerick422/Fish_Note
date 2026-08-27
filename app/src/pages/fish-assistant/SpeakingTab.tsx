@@ -20,6 +20,7 @@ import {
 import SegmentedControl from '@/components/shared/SegmentedControl'
 import { ActionButton, CardHead, CountPill, EASE, FeatureCard } from './ui'
 import SpeakingPractice from './SpeakingPractice'
+import SpeakingChat from './SpeakingChat'
 import SpeakingResult from './SpeakingResult'
 import { PART_DESCS, PART_LABELS, SPEAKING_BANK, randomSpeakingGroup, sampleSpeakingGroup } from './speaking'
 
@@ -84,6 +85,9 @@ const SpeakingTab = forwardRef<SpeakingTabHandle, SpeakingTabProps>(function Spe
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+  /** 草稿恢复：传给 SpeakingChat 的初始消息和起始索引 */
+  const [draftInitMsgs, setDraftInitMsgs] = useState<Array<{ id: string; role: 'assistant' | 'user'; content: string; questionId?: string }> | null>(null)
+  const [draftStartIdx, setDraftStartIdx] = useState(0)
 
   const viewRecord = viewRecordId ? (records.find((r) => r.id === viewRecordId) ?? null) : null
 
@@ -103,6 +107,8 @@ const SpeakingTab = forwardRef<SpeakingTabHandle, SpeakingTabProps>(function Spe
     setIndex(0)
     setStartedAt(at)
     setViewRecordId(null)
+    setDraftInitMsgs(null)
+    setDraftStartIdx(0)
     syncDraft(qs, 0, {}, at)
     changeMode('practice')
   }, [changeMode])
@@ -129,8 +135,10 @@ const SpeakingTab = forwardRef<SpeakingTabHandle, SpeakingTabProps>(function Spe
     syncDraft(group, next, answers, startedAt)
   }, [group, index, answers, startedAt])
 
-  const handleSubmit = useCallback(async (early = false) => {
-    const answeredQs = group.filter((q) => (answers[q.id] ?? '').trim())
+  const handleSubmit = useCallback(async (early = false, externalAnswers?: Record<string, string>) => {
+    // 优先用 externalAnswers（聊天模式传入），否则用组件 state
+    const ans = (externalAnswers && Object.keys(externalAnswers).length > 0) ? externalAnswers : answers
+    const answeredQs = group.filter((q) => (ans[q.id] ?? '').trim())
     if (early && answeredQs.length === 0) {
       notify.error('还没有作答内容')
       return
@@ -147,7 +155,7 @@ const SpeakingTab = forwardRef<SpeakingTabHandle, SpeakingTabProps>(function Spe
           items: submitQs.map((q) => ({
             question: q.question,
             prompts: q.prompts,
-            answer: (answers[q.id] ?? '').trim(),
+            answer: (ans[q.id] ?? '').trim(),
           })),
         }),
       )
@@ -162,7 +170,7 @@ const SpeakingTab = forwardRef<SpeakingTabHandle, SpeakingTabProps>(function Spe
           topic: q.topic,
           question: q.question,
           prompts: q.prompts,
-          answer: (answers[q.id] ?? '').trim(),
+          answer: (ans[q.id] ?? '').trim(),
           feedbacks: [{ ...result.items[i], updatedAt: now }],
         })),
         overall: result.overall ?? '',
@@ -213,11 +221,25 @@ const SpeakingTab = forwardRef<SpeakingTabHandle, SpeakingTabProps>(function Spe
       prompts: a.prompts,
     }))
     const qs = [...answeredQs, ...d.remaining]
+    // 重建聊天消息历史：已答的题 = assistant提问 + user回答
+    const initMsgs: Array<{ id: string; role: 'assistant' | 'user'; content: string; questionId?: string }> = []
+    d.answered.forEach((a, i) => {
+      initMsgs.push({ id: `q-${i}`, role: 'assistant', content: a.question, questionId: a.questionId })
+      if (a.answer) initMsgs.push({ id: `a-${i}`, role: 'user', content: a.answer })
+    })
+    // 如果还有剩余题目，显示下一题
+    const nextIdx = d.answered.length
+    if (nextIdx < qs.length) {
+      const nextQ = qs[nextIdx]
+      initMsgs.push({ id: `q-${nextIdx}`, role: 'assistant', content: nextQ.question, questionId: nextQ.id })
+    }
     setPart(d.part)
     setGroup(qs)
     setAnswers(Object.fromEntries(d.answered.map((a) => [a.questionId, a.answer])))
-    setIndex(Math.max(0, d.answered.length - 1))
+    setIndex(nextIdx)
     setStartedAt(d.startedAt)
+    setDraftInitMsgs(initMsgs)
+    setDraftStartIdx(nextIdx)
     setViewRecordId(null)
     changeMode('practice')
   }, [changeMode])
@@ -262,6 +284,52 @@ const SpeakingTab = forwardRef<SpeakingTabHandle, SpeakingTabProps>(function Spe
   /* ── 视图 ── */
 
   if (mode === 'practice') {
+    // Part 1：对话式聊天界面
+    if (part === 'part1') {
+      return (
+        <>
+          <SpeakingChat
+            group={group}
+            submitting={submitting}
+            initialMessages={draftInitMsgs ?? undefined}
+            startIndex={draftStartIdx}
+            onAnswerChange={(chatAnswers) => {
+              // 聊天模式：答案变化时同步草稿
+              // 找到最后一个已回答的题目在 group 中的索引
+              const answeredIds = Object.keys(chatAnswers).filter((k) => chatAnswers[k]?.trim())
+              const lastIdx = answeredIds.length > 0
+                ? Math.max(...answeredIds.map((id) => group.findIndex((q) => q.id === id)).filter((i) => i >= 0))
+                : 0
+              syncDraft(group, lastIdx, chatAnswers, startedAt)
+            }}
+            onSubmit={(chatAnswers) => {
+              // 将聊天答案转为 grading 格式，用全部 8 题提交
+              setAnswers(chatAnswers)
+              // 延迟一帧让 setAnswers 生效后再提交
+              setTimeout(() => handleSubmit(false, chatAnswers), 0)
+            }}
+            onExit={goHome}
+          />
+          <AlertDialog open={exitConfirmOpen} onOpenChange={setExitConfirmOpen}>
+            <AlertDialogContent className="rounded-xl bg-surface">
+              <AlertDialogHeader>
+                <AlertDialogTitle className="text-ink-900">练习尚未完成</AlertDialogTitle>
+                <AlertDialogDescription>
+                  退出后已答内容会自动保存为草稿，下次进入可继续。
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel className="rounded-sm">继续练习</AlertDialogCancel>
+                <AlertDialogAction className="rounded-sm bg-ok text-white hover:bg-ok" onClick={goHome}>
+                  保存并退出
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </>
+      )
+    }
+    // Part 2/3：卡片翻页界面
     return (
       <>
         <SpeakingPractice
@@ -445,9 +513,11 @@ const SpeakingTab = forwardRef<SpeakingTabHandle, SpeakingTabProps>(function Spe
           <>
             <div className="mt-3 grid max-h-[420px] grid-cols-1 gap-2.5 overflow-y-auto sm:grid-cols-2">
               {recordsShown.map((r) => (
-                <div
+                <button
                   key={r.id}
-                  className="group relative flex flex-col gap-2 rounded-lg border border-line bg-subtle p-3 transition-colors hover:border-ok-400 hover:bg-surface"
+                  type="button"
+                  onClick={() => openRecord(r.id)}
+                  className="group relative flex flex-col gap-2 rounded-lg border border-line bg-subtle p-3 text-left transition-colors hover:border-ok-400 hover:bg-surface"
                 >
                   <div className="flex w-full items-center justify-between gap-2">
                     <span className="shrink-0 rounded-full bg-ok-soft px-2 py-0.5 text-xs font-medium text-ok">
@@ -455,13 +525,9 @@ const SpeakingTab = forwardRef<SpeakingTabHandle, SpeakingTabProps>(function Spe
                     </span>
                     <span className="text-xs text-ink-400">{r.createdAt.slice(0, 10)} · {r.items.length} 题</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => openRecord(r.id)}
-                    className="w-full truncate text-left text-md font-medium text-ink-900 transition-colors hover:text-ok"
-                  >
+                  <span className="w-full truncate text-md font-medium text-ink-900 transition-colors group-hover:text-ok">
                     {r.topic}
-                  </button>
+                  </span>
                   {/* 综合分 + 四维子分 */}
                   {r.bandHint && (
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -473,16 +539,17 @@ const SpeakingTab = forwardRef<SpeakingTabHandle, SpeakingTabProps>(function Spe
                       ))}
                     </div>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(r.id)}
+                  <span
+                    role="button"
+                    tabIndex={-1}
+                    onClick={(e) => { e.stopPropagation(); setDeleteTarget(r.id) }}
                     className="absolute right-2 top-2 rounded-sm p-1.5 text-ink-300 opacity-0 transition-colors hover:bg-red-soft hover:text-red focus-visible:opacity-100 group-hover:opacity-100"
                     title="删除"
                     aria-label={`删除练习记录 ${r.topic}`}
                   >
                     <Trash2 size={14} />
-                  </button>
-                </div>
+                  </span>
+                </button>
               ))}
             </div>
             {visibleCount < records.length && (

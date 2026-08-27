@@ -12,7 +12,7 @@ import type {
   WritingTopic, GenerateWritingTopicInput, GenerateModelAnswerInput,
   ModelEssayAnalysisItem, AnalyzeModelEssayInput,
   SpeakingTopic, GenerateSpeakingTopicInput, GradeSpeakingInput, GradeSpeakingResult,
-  SpeakingAssistInput,
+  SpeakingAssistInput, GenerateSpeakingKeySentencesInput,
 } from '@/types'
 import type { MemoryScope } from '@/pages/memory/scope'
 
@@ -123,6 +123,24 @@ export interface PolishTextResult {
   comment?: string
 }
 
+/** 口语语音识别修复输入 */
+export interface PolishSpeechInput {
+  /** 当前题目（上下文） */
+  question: string
+  /** 话题 */
+  topic: string
+  /** 用户原始回答（可能含口胡/识别错误） */
+  answer: string
+}
+
+/** 口语语音识别修复结果 */
+export interface PolishSpeechResult {
+  /** 修正后的文本（若无错误则与原 answer 相同） */
+  polished: string
+  /** 是否有实际改动 */
+  hasChanges: boolean
+}
+
 export interface AIProvider {
   readonly name: 'mock' | 'openai'
 
@@ -171,6 +189,9 @@ export interface AIProvider {
   /** IELTS 口语答题大纲：英文骨架 + 中文注释的结构化大纲（开场 → 分点 → 结尾 → 高分表达） */
   speakingOutline(input: SpeakingAssistInput, opts?: StreamOptions): Promise<string>
 
+  /** IELTS 口语主题关键句：按话题生成需掌握的高频/高分句子（英文 + 中文翻译） */
+  generateSpeakingKeySentences(input: GenerateSpeakingKeySentencesInput, opts?: StreamOptions): Promise<string>
+
   /** IELTS 写作范文生成（按题目生成 9 分风格范文，支持流式） */
   generateModelAnswer(input: GenerateModelAnswerInput, opts?: StreamOptions): Promise<string>
 
@@ -189,6 +210,9 @@ export interface AIProvider {
 
   /** 雅思句子润色：整段润色（多轮对话；保留原意，中等改写自由度） */
   polishText(input: PolishTextInput, opts?: StreamOptions): Promise<PolishTextResult>
+
+  /** 口语语音识别修复：检测口胡/语音识别错误并修正，保留原意不改结构 */
+  polishSpeech(input: PolishSpeechInput, opts?: StreamOptions): Promise<PolishSpeechResult>
 
   /** 个人知识库：从原始素材提炼知识卡片草稿（标题/摘要/关键词/分类） */
   extractKnowledge(input: ExtractKnowledgeInput, opts?: StreamOptions): Promise<KnowledgeDraft>

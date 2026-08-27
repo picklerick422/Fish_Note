@@ -154,6 +154,7 @@ function FeedbackCard({ record, itemIndex }: {
                     )}
                   </div>
                   <p className="mt-1.5 text-body font-medium text-ok">{u.after}</p>
+                  {u.translation && <p className="mt-1 text-sm text-ink-500">{u.translation}</p>}
                   <p className="mt-1 text-xs leading-5 text-ink-400">{u.note}</p>
                 </div>
               ))}
@@ -249,8 +250,10 @@ interface SpeakingResultProps {
 /** 练习结果视图：整体点评 + 逐题多层反馈 + 重写闭环 + 收藏联动 */
 export default function SpeakingResult({ record, totalRecords, onBackHome, onPracticeAgain }: SpeakingResultProps) {
   const words = record.items.reduce((acc, it) => acc + it.answer.split(/\s+/).filter(Boolean).length, 0)
-  const { record: recordInteraction } = useRecordInteraction()
+  const [keySentences, setKeySentences] = useState('')
+  const [generatingKeySentences, setGeneratingKeySentences] = useState(false)
   const [rescorings, setRescorings] = useState(false)
+  const { record: recordInteraction } = useRecordInteraction()
 
   /** 重新评分：用同一组回答再跑一轮 AI 评分，只覆盖总分/整体点评/四项子分（逐题反馈与收藏不动） */
   const rescore = useCallback(async () => {
@@ -282,6 +285,27 @@ export default function SpeakingResult({ record, totalRecords, onBackHome, onPra
       setRescorings(false)
     }
   }, [rescorings, record, recordInteraction])
+
+  const generateKeySentences = useCallback(async () => {
+    if (generatingKeySentences) return
+    setGeneratingKeySentences(true)
+    try {
+      const text = await recordInteraction(
+        'ielts_speak',
+        `口语关键句 · ${record.topic}`,
+        getAIProvider().generateSpeakingKeySentences({
+          part: record.part,
+          topic: record.topic,
+          questions: record.items.map((it) => it.question),
+        }),
+      )
+      setKeySentences(text)
+    } catch {
+      notify.error('生成失败，请稍后重试')
+    } finally {
+      setGeneratingKeySentences(false)
+    }
+  }, [generatingKeySentences, record.part, record.topic, record.items, recordInteraction])
 
   return (
     <>
@@ -331,7 +355,27 @@ export default function SpeakingResult({ record, totalRecords, onBackHome, onPra
           </div>
         )}
 
-        <div className="mt-4 flex items-center gap-2">
+        {keySentences && (
+          <div className="mt-4 rounded-lg border border-line bg-subtle p-4">
+            <span className="flex items-center gap-1.5 text-sm font-medium text-ink-600">
+              <Sparkles size={13} className="text-ai-500" />
+              主题关键句
+            </span>
+            <div className="mt-1.5 text-body leading-relaxed text-ink-700">
+              <MarkdownRenderer>{keySentences}</MarkdownRenderer>
+            </div>
+          </div>
+        )}
+
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <ActionButton
+            accent={A}
+            onClick={generateKeySentences}
+            disabled={generatingKeySentences}
+            icon={generatingKeySentences ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+          >
+            {generatingKeySentences ? '生成中…' : 'AI 生成主题关键句'}
+          </ActionButton>
           <ActionButton
             variant="ghost"
             onClick={rescore}

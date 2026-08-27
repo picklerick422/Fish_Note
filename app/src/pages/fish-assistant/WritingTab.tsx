@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
-import { FileText, History, Sparkles } from 'lucide-react'
-import type { ModelEssayAnalysisRecord, WritingEssay, WritingTopic, WritingTopicType } from '@/types'
+import { FileText, History, Sparkles, X } from 'lucide-react'
+import type { ModelEssayAnalysisRecord, WritingEssay, WritingTopic, WritingTopicChart, WritingTopicType } from '@/types'
 import { getAIProvider, isAbortError } from '@/ai'
 import { notify } from '@/lib/toast'
 import { useIELTSStore } from '@/store/useIELTSStore'
@@ -26,6 +26,7 @@ import EssayAnalysis from './EssayAnalysis'
 import EssayHistoryList from './EssayHistoryList'
 import ScoreTrendCard from './ScoreTrendCard'
 import TopicHistoryPanel from './TopicHistoryPanel'
+import TopicChart, { isRenderable as isChartRenderable } from './TopicChart'
 import WritingResult from './WritingResult'
 
 /** 本页强调色：写作批改属于 AI 能力，用紫藤色（与首页 AI 元素一致） */
@@ -77,6 +78,8 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
   const [topicDraft, setTopicDraft] = useState<WritingTopic | null>(null)
   const [topicPreviewOpen, setTopicPreviewOpen] = useState(false)
   const [topicRevealDone, setTopicRevealDone] = useState(false)
+  // 已插入题目的 Task 1 配图：插入/历史选题后常驻显示在题目框下方，写作文时可随时对照（可手动收起）
+  const [topicChart, setTopicChart] = useState<WritingTopicChart | null>(null)
   const [generatingAnswer, setGeneratingAnswer] = useState(false)
   const [answerDraft, setAnswerDraft] = useState('')
   const [answerOpen, setAnswerOpen] = useState(false)
@@ -122,18 +125,21 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
       setTopicDraft(topic)
       setTopicRevealDone(false)
       setTopicPreviewOpen(true)
-    } catch {
-      notify.error('出题失败，请重试')
+    } catch (err) {
+      // 透出真实失败原因（如 JSON 解析重试仍失败 / 网络错误），便于区分「没配置 AI」和「生成异常」
+      const msg = err instanceof Error ? err.message.trim().slice(0, 80) : ''
+      notify.error(msg ? `出题失败：${msg}` : '出题失败，请重试')
     } finally {
       setGeneratingTopic(false)
     }
   }, [generatingTopic, topicType, writingTopics, record])
 
-  /** 预览确认：插入题目框 + 记入出题历史 */
+  /** 预览确认：插入题目框 + 记入出题历史；Task 1 配图一并保留展示 */
   const insertTopic = useCallback(() => {
     if (!topicDraft) return
     setTopic(topicDraft.description)
     setTopicType(topicDraft.type)
+    setTopicChart(topicDraft.type === 'task1' && topicDraft.chart ? topicDraft.chart : null)
     addWritingTopic(topicDraft)
     setTopicPreviewOpen(false)
     setTopicDraft(null)
@@ -307,6 +313,7 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
     if (!activeEssay) return
     setTopic(activeEssay.topic)
     setContent(activeEssay.content)
+    setTopicChart(null) // 批改记录未存配图，回填时收起旧图避免图文不符
     setShowResult(false)
   }, [activeEssay])
 
@@ -314,6 +321,7 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
   const startNew = useCallback(() => {
     setTopic('')
     setContent('')
+    setTopicChart(null)
     setActiveEssayId(null)
     setShowResult(false)
   }, [])
@@ -336,6 +344,127 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
   }, [deleteTarget, deleteEssay, deleteAnalysisRecord, deleteWritingTopic, activeEssayId, analysisView, closeResult])
 
   const resultMode = Boolean(activeEssay && showResult)
+  /** Task 1 带配图的编辑态布局开关：题目(含图表)|作答 左右双栏 + 写作卡通栏、趋势/历史移至下方 */
+  const chartMode = topicType === 'task1' && Boolean(topicChart && isChartRenderable(topicChart))
+
+  /* ── 编辑态复用子块：两种布局（单列 / Task1 双栏）共用同一份交互元素 ── */
+
+  /** 出题历史下拉触发器（题目标签右侧；无历史时不显示） */
+  const topicHistoryAside =
+    writingTopics.length > 0 ? (
+      <div className="relative">
+        <button
+          ref={topicPanelTriggerRef}
+          type="button"
+          onClick={() => setTopicPanelOpen((o) => !o)}
+          aria-expanded={topicPanelOpen}
+          className={cn(
+            'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors',
+            topicPanelOpen
+              ? 'border-ai-400 bg-ai-50 text-ai-600'
+              : 'border-line-strong text-ink-500 hover:border-ai-400 hover:bg-subtle hover:text-ink-700',
+          )}
+        >
+          <History size={12} className="text-ink-400" />
+          出题历史
+          <span className="rounded-full bg-subtle px-1.5 py-px text-2xs tabular-nums text-ink-500">
+            {writingTopics.length}
+          </span>
+        </button>
+        {topicPanelOpen && (
+          <TopicHistoryPanel
+            topics={writingTopics}
+            triggerRef={topicPanelTriggerRef}
+            onClose={() => setTopicPanelOpen(false)}
+            onPick={(t) => {
+              setTopic(t.description)
+              setTopicType(t.type)
+              // 历史记录带 Task 1 配图时一并恢复展示（旧记录无 chart 自动为空）
+              setTopicChart(t.type === 'task1' && t.chart ? t.chart : null)
+              setTopicPanelOpen(false)
+            }}
+            onDelete={(key) => setDeleteTarget({ kind: 'topic', key })}
+          />
+        )}
+      </div>
+    ) : undefined
+
+  /** 出题操作行：题型切换 + AI 随机出题（逐字预览确认后插入题目框） */
+  const topicActions = (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <SegmentedControl
+        size="sm"
+        value={topicType}
+        onChange={setTopicType}
+        options={[
+          { value: 'task1', label: 'Task 1 图表' },
+          { value: 'task2', label: 'Task 2 议论文' },
+        ]}
+      />
+      <button
+        type="button"
+        onClick={handleRandomTopic}
+        disabled={generatingTopic}
+        className={cn(
+          'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+          'border-ai-400 text-ai-600 hover:border-ai-500 hover:bg-ai-500 hover:text-white disabled:opacity-50',
+        )}
+      >
+        <Sparkles size={12} className={cn(generatingTopic && 'animate-pulse')} />
+        {generatingTopic ? '出题中…' : 'AI 随机出题'}
+      </button>
+    </div>
+  )
+
+  /** 词数徽标（作文内容标签右侧） */
+  const wordCountBadge = (
+    <span
+      className={cn(
+        'rounded-full px-2 py-0.5 text-xs font-medium tabular-nums',
+        wordCount >= wordMin ? 'bg-ok-soft text-ok' : 'bg-red-soft text-red',
+      )}
+    >
+      {wordCount} 词{wordCount < wordMin ? ` · 建议 ≥ ${wordMin}` : ''}
+    </span>
+  )
+
+  /** 批改主操作行：AI 批改 / 取消 / AI 范文 / 评分维度 */
+  const essayActions = (
+    <div className="flex flex-wrap items-center gap-3">
+      <AISparkleButton
+        size="md"
+        loading={correcting}
+        disabled={!topic.trim() || !content.trim()}
+        onClick={handleSubmit}
+      >
+        {correcting ? '批改中…' : 'AI 批改'}
+      </AISparkleButton>
+      {correcting && (
+        <button
+          type="button"
+          onClick={cancelCorrecting}
+          className="inline-flex h-9 items-center gap-1.5 rounded-sm border border-line-strong px-3 text-md font-medium text-ink-600 transition-colors hover:border-red hover:bg-red-soft hover:text-red"
+        >
+          取消批改
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={handleGenerateAnswer}
+        disabled={!topic.trim() || generatingAnswer}
+        className={cn(
+          'inline-flex h-9 items-center gap-1.5 rounded-sm border border-ai-400 px-3 text-md font-medium text-ai-600 transition-colors',
+          'hover:border-ai-500 hover:bg-ai-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-50',
+        )}
+      >
+        <FileText size={14} />
+        {generatingAnswer ? '生成中…' : 'AI 生成范文'}
+      </button>
+      <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">
+        评分维度：TR · CC · LR · GRA
+      </span>
+    </div>
+  )
 
   /* ═══ 返回键分级 ═══
    * 顶部返回键由父组件接管：结果态 → backToEdit（回编辑态），编辑态 → 回雅思中心。
@@ -354,11 +483,14 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
   }, [analysisView, resultMode, onModeChange])
 
   /* ═══ 三个弹窗：出题预览（可跳过动画）/ 范文预览 / 删除确认（编辑态与结果态共用） ═══ */
+  /* Task 1 配图：仅当 chart 结构合法时才留出右栏图位（旧历史记录 / 解析失败自动退回单栏题干） */
+  const draftChart =
+    topicDraft?.type === 'task1' && topicDraft.chart && isChartRenderable(topicDraft.chart) ? topicDraft.chart : null
   const dialogs = (
     <>
-      {/* AI 出题预览 Dialog：题目逐字出现，完成后可点「插入」填进题目框 */}
+      {/* AI 出题预览 Dialog：题目逐字出现（Task 1 题干旁同步渲染图表示意），完成后可点「插入」填进题目框 */}
       <Dialog open={topicPreviewOpen} onOpenChange={(o) => !o && closeTopicPreview()}>
-        <DialogContent className="sm:max-w-[600px]">
+        <DialogContent className={draftChart ? 'sm:max-w-[880px]' : 'sm:max-w-[600px]'}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Sparkles size={15} className="text-ai-500" />
@@ -366,25 +498,35 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
             </DialogTitle>
           </DialogHeader>
           {topicDraft && (
-            <div className="rounded-md border border-line bg-subtle p-4">
-              <span
-                className={cn(
-                  'inline-flex rounded-full px-2 py-0.5 text-xs font-medium',
-                  topicDraft.type === 'task1' ? 'bg-blue-soft text-blue' : 'bg-amber-soft text-amber',
-                )}
-              >
-                {topicDraft.type === 'task1' ? 'Task 1 图表描述' : 'Task 2 议论文'}
-              </span>
-              <h4 className="mt-2 text-lg font-semibold leading-6 text-ink-900">{topicDraft.title}</h4>
-              <p className="mt-2 text-md leading-relaxed text-ink-700">
-                {/* key 按题目内容：换题时强制重挂载，逐字揭示进度归零 */}
-                <StreamingText
-                  key={`${topicDraft.type}-${topicDraft.title}-${topicDraft.description}`}
-                  text={topicDraft.description}
-                  speed={40}
-                  onDone={() => setTopicRevealDone(true)}
-                />
-              </p>
+            /* Task 1 带配图时双栏：左题干右图表；Task 2 / 无图单栏 */
+            <div className={draftChart ? 'grid gap-4 md:grid-cols-[1fr_360px]' : undefined}>
+              {/* 题干列 */}
+              <div className="rounded-md border border-line bg-subtle p-4">
+                <span
+                  className={cn(
+                    'inline-flex rounded-full px-2 py-0.5 text-xs font-medium',
+                    topicDraft.type === 'task1' ? 'bg-blue-soft text-blue' : 'bg-amber-soft text-amber',
+                  )}
+                >
+                  {topicDraft.type === 'task1' ? 'Task 1 图表描述' : 'Task 2 议论文'}
+                </span>
+                <h4 className="mt-2 text-lg font-semibold leading-6 text-ink-900">{topicDraft.title}</h4>
+                <p className="mt-2 text-md leading-relaxed text-ink-700">
+                  {/* key 按题目内容：换题时强制重挂载，逐字揭示进度归零；速度 140 字/秒，避免长题干等待过久 */}
+                  <StreamingText
+                    key={`${topicDraft.type}-${topicDraft.title}-${topicDraft.description}`}
+                    text={topicDraft.description}
+                    speed={140}
+                    onDone={() => setTopicRevealDone(true)}
+                  />
+                </p>
+              </div>
+              {/* 图表列：撑满行高（移动端堆叠时以 min-h 保底），TopicChart 内部 flex 自适应 */}
+              {draftChart && (
+                <div className="h-full min-h-[300px]">
+                  <TopicChart chart={draftChart} />
+                </div>
+              )}
             </div>
           )}
           <DialogFooter className="flex items-center justify-end gap-2">
@@ -469,182 +611,154 @@ export default function WritingTab({ ref, onModeChange }: WritingTabProps) {
   if (!resultMode && !analysisView) {
     return (
       <>
-        <FeatureCard span={cn('col-span-12', essays.length > 0 && 'xl:col-span-8')} index={0}>
+        <FeatureCard span={cn('col-span-12', !chartMode && essays.length > 0 && 'xl:col-span-8')} index={0}>
           <CardHead
             title="写作批改"
             desc="AI 依据 IELTS 四项评分标准打分，并给出逐句修改建议"
           />
 
-          <div className="mt-5">
-            <FieldLabel
-              htmlFor="write-topic"
-              aside={
-                writingTopics.length > 0 ? (
-                  <div className="relative">
+          {chartMode ? (
+            /* Task 1 带配图：左「题目+图表」右「作答」等高双栏；grid 拉伸使两列底边对齐 */
+            <div className="mt-5 grid items-stretch gap-x-6 gap-y-4 lg:grid-cols-2">
+              {/* 左：题目列（题干 + 出题操作 + 配图撑满剩余高度） */}
+              <div className="flex min-h-0 flex-col">
+                <FieldLabel htmlFor="write-topic" aside={topicHistoryAside}>
+                  作文题目
+                </FieldLabel>
+                {/* 多行题目框：整题一次性完整显示，可拖动调节高度 */}
+                <textarea
+                  id="write-topic"
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  rows={topicRows}
+                  placeholder="输入 Task 1 图表描述…"
+                  className={cn(fieldClass(A), 'resize-y leading-relaxed')}
+                />
+                {topicActions}
+                {/* 配图撑满本列剩余高度，与右侧作答区底边对齐（右上 × 可收起） */}
+                {topicChart && (
+                  <div className="relative mt-3 min-h-[260px] flex-1">
                     <button
-                      ref={topicPanelTriggerRef}
                       type="button"
-                      onClick={() => setTopicPanelOpen((o) => !o)}
-                      aria-expanded={topicPanelOpen}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors',
-                        topicPanelOpen
-                          ? 'border-ai-400 bg-ai-50 text-ai-600'
-                          : 'border-line-strong text-ink-500 hover:border-ai-400 hover:bg-subtle hover:text-ink-700',
-                      )}
+                      onClick={() => setTopicChart(null)}
+                      aria-label="收起图表"
+                      className="absolute right-2 top-2 z-10 rounded-full border border-line bg-surface p-1 text-ink-400 transition-colors hover:bg-subtle hover:text-ink-700"
                     >
-                      <History size={12} className="text-ink-400" />
-                      出题历史
-                      <span className="rounded-full bg-subtle px-1.5 py-px text-2xs tabular-nums text-ink-500">
-                        {writingTopics.length}
-                      </span>
+                      <X size={13} />
                     </button>
-                    {topicPanelOpen && (
-                      <TopicHistoryPanel
-                        topics={writingTopics}
-                        triggerRef={topicPanelTriggerRef}
-                        onClose={() => setTopicPanelOpen(false)}
-                        onPick={(t) => {
-                          setTopic(t.description)
-                          setTopicType(t.type)
-                          setTopicPanelOpen(false)
-                        }}
-                        onDelete={(key) => setDeleteTarget({ kind: 'topic', key })}
-                      />
-                    )}
+                    <TopicChart chart={topicChart} />
                   </div>
-                ) : undefined
-              }
-            >
-              作文题目
-            </FieldLabel>
-            {/* 多行题目框：整题一次性完整显示，可拖动调节高度 */}
-            <textarea
-              id="write-topic"
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              rows={topicRows}
-              placeholder={topicType === 'task1' ? '输入 Task 1 图表描述…' : '输入 IELTS 写作题目…'}
-              className={cn(fieldClass(A), 'resize-y leading-relaxed')}
-            />
-
-            {/* 出题操作行：题型切换 + AI 随机出题（逐字预览确认后插入题目框） */}
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <SegmentedControl
-                size="sm"
-                value={topicType}
-                onChange={setTopicType}
-                options={[
-                  { value: 'task1', label: 'Task 1 图表' },
-                  { value: 'task2', label: 'Task 2 议论文' },
-                ]}
-              />
-              <button
-                type="button"
-                onClick={handleRandomTopic}
-                disabled={generatingTopic}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                  'border-ai-400 text-ai-600 hover:border-ai-500 hover:bg-ai-500 hover:text-white disabled:opacity-50',
                 )}
-              >
-                <Sparkles size={12} className={cn(generatingTopic && 'animate-pulse')} />
-                {generatingTopic ? '出题中…' : 'AI 随机出题'}
-              </button>
+              </div>
+              {/* 右：作答列（作答框 flex-1 吃满列高，操作行钉在底部） */}
+              <div className="flex min-h-0 flex-col">
+                <FieldLabel htmlFor="write-content" aside={wordCountBadge}>
+                  作文内容
+                </FieldLabel>
+                <textarea
+                  id="write-content"
+                  value={content}
+                  onChange={(e) => setContent(e.target.value)}
+                  rows={14}
+                  placeholder="在此输入你的作文…"
+                  className={fieldClass(A, 'min-h-[280px] flex-1 resize-y leading-relaxed')}
+                />
+                <div className="mt-auto pt-4">{essayActions}</div>
+              </div>
             </div>
-          </div>
+          ) : (
+            <>
+              {/* 单列布局：Task 2 或无配图时维持原样 */}
+              <div className="mt-5">
+                <FieldLabel htmlFor="write-topic" aside={topicHistoryAside}>
+                  作文题目
+                </FieldLabel>
+                {/* 多行题目框：整题一次性完整显示，可拖动调节高度 */}
+                <textarea
+                  id="write-topic"
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  rows={topicRows}
+                  placeholder={topicType === 'task1' ? '输入 Task 1 图表描述…' : '输入 IELTS 写作题目…'}
+                  className={cn(fieldClass(A), 'resize-y leading-relaxed')}
+                />
+                {topicActions}
+              </div>
 
-          <div className="mt-4">
-            <FieldLabel
-              htmlFor="write-content"
-              aside={
-                <span
-                  className={cn(
-                    'rounded-full px-2 py-0.5 text-xs font-medium tabular-nums',
-                    wordCount >= wordMin ? 'bg-ok-soft text-ok' : 'bg-red-soft text-red',
-                  )}
-                >
-                  {wordCount} 词{wordCount < wordMin ? ` · 建议 ≥ ${wordMin}` : ''}
-                </span>
-              }
-            >
-              作文内容
-            </FieldLabel>
-            <textarea
-              id="write-content"
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              rows={14}
-              placeholder="在此输入你的作文…"
-              className={fieldClass(A, 'resize-y leading-relaxed')}
-            />
-          </div>
+              <div className="mt-4">
+                <FieldLabel htmlFor="write-content" aside={wordCountBadge}>
+                  作文内容
+                </FieldLabel>
+                <textarea
+                  id="write-content"
+                  value={content}
+                  onChange={(e) => setContent(e.target.value)}
+                  rows={14}
+                  placeholder="在此输入你的作文…"
+                  className={fieldClass(A, 'resize-y leading-relaxed')}
+                />
+              </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <AISparkleButton
-              size="md"
-              loading={correcting}
-              disabled={!topic.trim() || !content.trim()}
-              onClick={handleSubmit}
-            >
-              {correcting ? '批改中…' : 'AI 批改'}
-            </AISparkleButton>
-            {correcting && (
-              <button
-                type="button"
-                onClick={cancelCorrecting}
-                className="inline-flex h-9 items-center gap-1.5 rounded-sm border border-line-strong px-3 text-md font-medium text-ink-600 transition-colors hover:border-red hover:bg-red-soft hover:text-red"
-              >
-                取消批改
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleGenerateAnswer}
-              disabled={!topic.trim() || generatingAnswer}
-              className={cn(
-                'inline-flex h-9 items-center gap-1.5 rounded-sm border border-ai-400 px-3 text-md font-medium text-ai-600 transition-colors',
-                'hover:border-ai-500 hover:bg-ai-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-50',
-              )}
-            >
-              <FileText size={14} />
-              {generatingAnswer ? '生成中…' : 'AI 生成范文'}
-            </button>
-            <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">
-              评分维度：TR · CC · LR · GRA
-            </span>
-          </div>
+              <div className="mt-4">{essayActions}</div>
+            </>
+          )}
 
         </FeatureCard>
 
-        {/* 右栏：趋势卡自然高度 + 历史卡 flex-1 吃满剩余，整栏与左表单卡等高对齐。
-            仅有解析记录（无批改记录）时也渲染历史栏，保证解析记录可回看 */}
-        {(essays.length > 0 || analysisRecords.length > 0) && (
-          <div className="col-span-12 flex min-h-0 flex-col gap-6 xl:col-span-4">
-            {essays.length > 0 && (
-              <ScoreTrendCard
+        {/* 趋势 + 历史：
+            · 默认（单列布局）：右竖栏与左表单卡等高对齐，仅有解析记录（无批改记录）时也渲染
+            · Task 1 带配图：写作卡通栏在上，两卡移到其下方并排 */}
+        {(essays.length > 0 || analysisRecords.length > 0) &&
+          (chartMode ? (
+            <div className="col-span-12 grid items-start gap-6 lg:grid-cols-2">
+              {essays.length > 0 && (
+                <ScoreTrendCard
+                  span="w-full"
+                  index={1}
+                  essays={essays}
+                  targetScore={targetScore}
+                  onPick={openEssay}
+                />
+              )}
+              <EssayHistoryList
                 span="w-full"
-                index={1}
+                index={2}
                 essays={essays}
-                targetScore={targetScore}
-                onPick={openEssay}
+                activeId={activeEssayId}
+                onOpen={openEssay}
+                onDelete={(id) => setDeleteTarget({ kind: 'essay', id })}
+                analyses={analysisRecords}
+                activeAnalysisId={null}
+                onOpenAnalysis={openAnalysis}
+                onDeleteAnalysis={(id) => setDeleteTarget({ kind: 'analysis', id })}
               />
-            )}
-            <EssayHistoryList
-              span="flex-1 min-h-0"
-              index={2}
-              fill
-              essays={essays}
-              activeId={activeEssayId}
-              onOpen={openEssay}
-              onDelete={(id) => setDeleteTarget({ kind: 'essay', id })}
-              analyses={analysisRecords}
-              activeAnalysisId={null}
-              onOpenAnalysis={openAnalysis}
-              onDeleteAnalysis={(id) => setDeleteTarget({ kind: 'analysis', id })}
-            />
-          </div>
-        )}
+            </div>
+          ) : (
+            <div className="col-span-12 flex min-h-0 flex-col gap-6 xl:col-span-4">
+              {essays.length > 0 && (
+                <ScoreTrendCard
+                  span="w-full"
+                  index={1}
+                  essays={essays}
+                  targetScore={targetScore}
+                  onPick={openEssay}
+                />
+              )}
+              <EssayHistoryList
+                span="flex-1 min-h-0"
+                index={2}
+                fill
+                essays={essays}
+                activeId={activeEssayId}
+                onOpen={openEssay}
+                onDelete={(id) => setDeleteTarget({ kind: 'essay', id })}
+                analyses={analysisRecords}
+                activeAnalysisId={null}
+                onOpenAnalysis={openAnalysis}
+                onDeleteAnalysis={(id) => setDeleteTarget({ kind: 'analysis', id })}
+              />
+            </div>
+          ))}
 
         {dialogs}
       </>

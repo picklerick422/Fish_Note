@@ -12,7 +12,7 @@ import type {
   WritingTopic, GenerateWritingTopicInput, GenerateModelAnswerInput,
   ModelEssayAnalysisItem, AnalyzeModelEssayInput,
   SpeakingTopic, GenerateSpeakingTopicInput, GradeSpeakingInput, GradeSpeakingResult, SpeakingCriteria,
-  SpeakingAssistInput,
+  SpeakingAssistInput, GenerateSpeakingKeySentencesInput,
 } from '@/types'
 import { KNOWLEDGE_LEVELS, DEFAULT_KNOWLEDGE_LEVEL } from '@/types'
 import type {
@@ -22,6 +22,8 @@ import type {
   AskResult,
   ExtractKnowledgeInput,
   GenerateReportInput,
+  PolishSpeechInput,
+  PolishSpeechResult,
   PolishTextInput,
   PolishTextResult,
   RefinePlanItemInput,
@@ -737,6 +739,47 @@ class MockEngine implements AIProvider {
     return draft
   }
 
+  /* ---------------- 口语语音识别修复 ---------------- */
+
+  async polishSpeech(input: PolishSpeechInput, opts?: StreamOptions): Promise<PolishSpeechResult> {
+    await sleep(500)
+    throwIfAborted(opts?.signal)
+    let text = input.answer
+    let changed = false
+
+    // 规则 1：修复重复词（I I I went → I went）
+    const repeatFixed = text.replace(/\b(\w+)(\s+\1){2,}\b/gi, (_, w: string) => {
+      changed = true
+      return w
+    })
+    text = repeatFixed
+
+    // 规则 2：去除常见填充词（um, uh, like, you know, I mean）
+    const fillerFixed = text.replace(/\b(um|uh|erm|ah|like|you know|I mean|sort of|kind of)\b[,.]?\s*/gi, (_, filler: string) => {
+      // 只去除非句首的填充词，保留 like 作为动词的情况
+      if (filler.toLowerCase() === 'like' && !/^[,.]?\s*(um|uh|erm|ah)/i.test(text.slice(text.indexOf(filler)))) return ''
+      changed = true
+      return ''
+    })
+    text = fillerFixed
+
+    // 规则 3：修复双空格
+    const spaceFixed = text.replace(/ {2,}/g, ' ')
+    if (spaceFixed !== text) changed = true
+    text = spaceFixed
+
+    // 规则 4：修复句首小写
+    const capitalFixed = text.replace(/(^|[.!?]\s+)([a-z])/g, (_m, pre: string, letter: string) => {
+      changed = true
+      return pre + letter.toUpperCase()
+    })
+    text = capitalFixed
+
+    text = text.trim()
+
+    return { polished: text, hasChanges: changed }
+  }
+
   /* ---------------- IELTS 写作批改 ---------------- */
 
   async correctWriting(input: CorrectWritingInput, opts?: StreamOptions): Promise<CorrectWritingResult> {
@@ -831,8 +874,8 @@ class MockEngine implements AIProvider {
         return {
           diagnosis: `复查：这一版比上一轮有明显进步，内容更具体、结构更完整。还可以继续打磨：句与句之间多用连接词衔接，收尾时回扣题目观点，让回答更有整体感。`,
           upgrades: [
-            { before, after: `What strikes me most is that ${before.toLowerCase().replace(/[.!?。！？]$/, '')}, which has genuinely changed the way I look at things.`, note: '升级为「强调句 + 非限制性定语从句」，观点更突出、衔接更紧凑。' },
-            { before, after: `Had I not gone through this, I would never have realised how much it could teach me.`, note: '虚拟语气倒装句式，适合在结尾升华观点，是 7+ 分的标志性句式。' },
+            { before, after: `What strikes me most is that ${before.toLowerCase().replace(/[.!?。！？]$/, '')}, which has genuinely changed the way I look at things.`, note: '升级为「强调句 + 非限制性定语从句」，观点更突出、衔接更紧凑。', translation: '最让我印象深刻的是……，它确实改变了我看待事物的方式。' },
+            { before, after: `Had I not gone through this, I would never have realised how much it could teach me.`, note: '虚拟语气倒装句式，适合在结尾升华观点，是 7+ 分的标志性句式。', translation: '如果我没有经历过这件事，我永远不会意识到它能教会我多少。' },
           ],
           expressions: [
             { phrase: 'on reflection', meaning: '回过头来看（替换 thinking about it now）', example: 'On reflection, I believe that decision was absolutely right.' },
@@ -842,10 +885,10 @@ class MockEngine implements AIProvider {
         }
       }
       return {
-        diagnosis: `诊断：整体意思表达清楚，但存在两个典型问题——①「${before.slice(0, 24)}…」句式偏平铺直叙，缺少从句变化；②用词较基础（good、important 等高频词反复出现），可以用更精准的地道表达替换。`,
+        diagnosis: `诊断：整体意思表达清楚，提升重点在**句式多样性与逻辑连贯性**——①「${before.slice(0, 24)}…」句式偏平铺直叙，句间衔接还可以更顺；②用词较基础（good、important 等高频词反复出现），可以用更精准的地道表达替换。拼写或轻微语法口误不影响理解，不用纠结。`,
         upgrades: [
-          { before, after: `What strikes me most about this is that ${before.toLowerCase().replace(/[.!?。！？]$/, '')}, which has genuinely shaped the way I see things.`, note: '把平铺直叙升级为「强调句 + 非限制性定语从句」，观点更突出、衔接更紧凑。' },
-          { before, after: `Were it not for this experience, I doubt I would have developed such a strong sense of it.`, note: '虚拟语气倒装句式，适合在 Part 2/3 结尾升华观点，是 7+ 分的标志性句式。' },
+          { before, after: `What strikes me most about this is that ${before.toLowerCase().replace(/[.!?。！？]$/, '')}, which has genuinely shaped the way I see things.`, note: '把平铺直叙升级为「强调句 + 非限制性定语从句」，观点更突出、衔接更紧凑。', translation: '最让我印象深刻的是……，它确实塑造了我看待事物的方式。' },
+          { before, after: `Were it not for this experience, I doubt I would have developed such a strong sense of it.`, note: '虚拟语气倒装句式，适合在 Part 2/3 结尾升华观点，是 7+ 分的标志性句式。', translation: '如果不是这段经历，我怀疑自己不会对它有如此强烈的体会。' },
         ],
         expressions: [
           { phrase: 'play a pivotal role in', meaning: '在…中起关键作用（比 play an important role 更书面）', example: 'Family education plays a pivotal role in shaping a child’s values.' },
@@ -853,10 +896,10 @@ class MockEngine implements AIProvider {
           { phrase: 'a double-edged sword', meaning: '双刃剑（利弊类话题高频）', example: 'Social media is a double-edged sword for teenagers.' },
         ],
         referenceAnswer: input.part === 'part2'
-          ? `To begin with, I would like to talk about ${input.topic}. The reason I feel so strongly about this is that it has played a truly pivotal role in shaping who I am today, and I cannot imagine my life without it. When I was younger, I used to think it was just an ordinary part of my daily routine, but over time I have come to realise how significant and meaningful it really is. What strikes me most is that it has taught me the value of consistency, patience, and hard work — qualities that I now apply in every aspect of my life. For instance, I remember a specific moment when I was facing a particularly difficult challenge, and it was this experience that gave me the confidence to push through and find a solution. Moreover, it has opened up wonderful new opportunities for me to connect with like-minded people, learn from their perspectives, and grow both personally and professionally in ways I never expected. Looking back, I genuinely believe this is one of the most rewarding experiences I have ever had, and I would wholeheartedly recommend it to anyone who is looking for meaningful growth and a deeper understanding of themselves.`
+          ? `To begin with, I would like to talk about ${input.topic}. The reason I feel strongly about this is that it has played a pivotal role in shaping who I am today. For instance, when I was younger, I used to think it was just an ordinary part of life, but over time I have come to realise how significant it truly is. What strikes me most is that it has taught me the value of consistency and hard work — qualities that I now apply in every aspect of my daily routine. Moreover, it has opened up new opportunities for me to connect with like-minded people and grow both personally and professionally. Looking back, I genuinely believe this is one of the most rewarding experiences I have ever had, and I would recommend it to anyone who is looking for meaningful growth.`
           : input.part === 'part3'
-          ? `I think ${input.topic} is something that affects people in very different ways, and there is no single right answer to this question. From my perspective, the most important aspect is that it encourages us to step out of our comfort zone and try new things that we might not otherwise consider. For example, I have noticed that people who embrace it tend to develop stronger problem-solving skills, a more open-minded attitude, and a greater willingness to learn from their mistakes. That said, it is not without its challenges — it requires patience, dedication, and a genuine commitment to personal growth. On the other hand, some people might argue that the risks outweigh the benefits, particularly if they have had negative experiences in the past. However, I believe that as long as we approach it with a balanced mindset and realistic expectations, the rewards far outweigh the drawbacks. Ultimately, I would say it is a valuable experience that can shape us in profoundly positive ways, provided we are willing to put in the effort.`
-          : `Well, I would say that ${input.topic} is something I feel quite passionate about. It has played a significant role in my life, and I have come to appreciate it more and more over the years. What I like most is how it has helped me grow as a person, develop new skills, and build meaningful connections with others who share similar interests.",
+          ? `I think ${input.topic} is something that affects people in different ways. From my perspective, the most important aspect is that it encourages us to step out of our comfort zone and try new things. For example, I have noticed that people who embrace it tend to develop stronger problem-solving skills and a more open mindset. That said, it is not without its challenges — it requires patience and a willingness to learn from mistakes. Ultimately, I believe it is a valuable experience that can shape us in positive ways.`
+          : `Well, I would say that ${input.topic} is something I feel quite strongly about. It has played a significant role in my life, and I have come to appreciate it more over time. What I like most is how it has helped me grow as a person and connect with others.`,
       }
     })
     const totalWords = input.items.reduce((acc, it) => acc + it.answer.trim().split(/\s+/).filter(Boolean).length, 0)
@@ -877,7 +920,11 @@ class MockEngine implements AIProvider {
   async speakingHint(input: SpeakingAssistInput, opts?: StreamOptions): Promise<string> {
     await sleep(700)
     throwIfAborted(opts?.signal)
-    const out = `- 开门见山点题：用「直接回应 + 感受词」开场，让考官立刻知道你理解了题目（例如 *To be honest, I've never really thought about it until now…*）
+    const isPart1 = input.part === 'part1'
+    const out = isPart1
+      ? `- 直接回答 + 一个小细节（例如 *Yes, I do. I find it really relaxing.*）
+- 补充一个具体例子或原因（例如 *For example, I usually…*）`
+      : `- 开门见山点题：用「直接回应 + 感受词」开场，让考官立刻知道你理解了题目（例如 *To be honest, I've never really thought about it until now…*）
 - 讲一个具体的小经历：细节越具体越有画面感，用时间顺序词串联（例如 *When I was in high school, …*），给「${input.topic}」这个主题一个真实的故事支点
 - 补充对比视角：从「过去 vs 现在」或「他人 vs 自己」展开，丰富回答层次（例如 *Compared with my childhood, things have changed a lot…*）
 - 收尾回扣题目：用一句感想或总结收束，体现观点完整（例如 *Overall, I would say it has shaped me in a positive way.*）`
@@ -886,11 +933,17 @@ class MockEngine implements AIProvider {
     return out
   }
 
-  /** 口语答题大纲（mock：固定演示结构，英文骨架 + 中文注释） */
+  /** 口语答题大纲（mock：Part 1 简短参考回答 / Part 2/3 完整大纲） */
   async speakingOutline(input: SpeakingAssistInput, opts?: StreamOptions): Promise<string> {
     await sleep(900)
     throwIfAborted(opts?.signal)
-    const out = `**Opening — 直接回应 + 表态**（一句话点题并给出态度，避免"我要想一想"式的无效开场）
+    const isPart1 = input.part === 'part1'
+    const out = isPart1
+      ? `Yes, I do. I really enjoy it because it helps me relax after a busy day. For example, I usually spend about an hour on it every evening.
+
+**高分表达**
+- *after a busy day* — 忙碌的一天之后`
+      : `**Opening — 直接回应 + 表态**（一句话点题并给出态度，避免"我要想一想"式的无效开场）
 To be honest, this is a topic I feel quite strongly about.
 
 **Point 1 — 具体经历**（讲一个 3-4 句的小故事：时间、地点、人物、当时的感受，用时间顺序词衔接）
@@ -911,6 +964,34 @@ Overall, I would say this experience has shaped me in a positive way.
 - *step out of my comfort zone* — 突破舒适区（体验类话题高频）`
     await streamText(`大纲已生成`, opts, 28)
     recordTokens(`${input.part} ${input.question}`, out)
+    return out
+  }
+
+  /** 口语主题关键句（mock：固定演示句，结构贴近真实输出） */
+  async generateSpeakingKeySentences(input: GenerateSpeakingKeySentencesInput, opts?: StreamOptions): Promise<string> {
+    await sleep(900)
+    throwIfAborted(opts?.signal)
+    const t = input.topic || '这个话题'
+    const partTip = input.part === 'part1' ? '日常问答' : input.part === 'part2' ? '话题卡独白' : '观点讨论'
+    const out = `以下是「${t}」在 IELTS 口语 ${partTip} 中值得掌握的关键句（离线演示）：
+
+**观点句**
+- *To be honest, I've never really thought about ${t} in that way before, but I'd say...* — 说实话，我以前还真没从这个角度想过${t}，但我会说……
+- *What I value most about ${t} is that it gives me a chance to...* — 关于${t}我最看重的是，它给了我一个……的机会
+
+**经历/细节句**
+- *I can still remember the first time I came across ${t}; it was...* — 我还记得第一次接触${t}的时候，那是在……
+- *What made it memorable was not the ... itself, but the way it ...* — 让它令人难忘的不是……本身，而是它……的方式
+
+**对比/转折句**
+- *Compared with my childhood, ${t} has changed dramatically...* — 和童年时相比，${t}已经发生了巨大的变化……
+- *While some people argue that ..., I tend to believe that ...* — 虽然有人认为……，但我倾向于认为……
+
+**收尾升华句**
+- *Overall, I would say ${t} has shaped the way I see the world in a positive way.* — 总的来说，我认为${t}以积极的方式塑造了我看世界的方式。
+- *On reflection, it is not the result but the process that really matters.* — 回过头看，真正重要的不是结果，而是过程。`
+    await streamText(`主题关键句已生成`, opts, 28)
+    recordTokens(`speaking-key-sentences ${input.part}`, out)
     return out
   }
 
@@ -1046,7 +1127,7 @@ Overall, I would say this experience has shaped me in a positive way.
 
 /* ===== IELTS 写作 mock 素材：固定题库 + 范文模板（离线演示） ===== */
 
-/** 随机出题固定题库：Task 1 三道（题干内文字化描述图表场景）、Task 2 四道 */
+/** 随机出题固定题库：Task 1 五道（线/柱/饼/表/流程，均带配套示意数据）、Task 2 四道 */
 const MOCK_TOPIC_BANK: Record<WritingTopic['type'], WritingTopic[]> = {
   task1: [
     {
@@ -1054,18 +1135,77 @@ const MOCK_TOPIC_BANK: Record<WritingTopic['type'], WritingTopic[]> = {
       title: '线图：城市交通方式占比变化',
       description:
         'The line graph below shows the percentage of commuters using four different modes of transport (underground, bus, bicycle and private car) in a city from 2000 to 2020.\n\nSummarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+      chart: {
+        kind: 'line',
+        unit: '%',
+        categories: ['2000', '2005', '2010', '2015', '2020'],
+        series: [
+          { name: 'Underground', values: [12, 18, 25, 30, 34] },
+          { name: 'Bus', values: [38, 33, 28, 24, 21] },
+          { name: 'Bicycle', values: [8, 11, 15, 19, 22] },
+          { name: 'Private car', values: [42, 38, 32, 27, 23] },
+        ],
+      },
     },
     {
       type: 'task1',
       title: '柱状图：各年龄段每周上网时长',
       description:
         'The bar chart below shows the average number of hours that people in different age groups spent online per week in 2021.\n\nSummarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+      chart: {
+        kind: 'bar',
+        unit: 'hours/week',
+        categories: ['16-24', '25-34', '35-44', '45-54', '55-64', '65+'],
+        series: [{ name: 'Hours online per week', values: [41, 38, 32, 26, 19, 12] }],
+      },
     },
     {
       type: 'task1',
       title: '饼图：毕业生就业去向变化',
       description:
         'The pie charts below show the destinations of university graduates three years after graduation (full-time work, further study, part-time work and unemployment) in 2005 and 2020.\n\nSummarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+      chart: {
+        kind: 'pie',
+        unit: '%',
+        categories: ['Full-time work', 'Further study', 'Part-time work', 'Unemployment'],
+        series: [
+          { name: '2005', values: [55, 25, 12, 8] },
+          { name: '2020', values: [42, 36, 16, 6] },
+        ],
+      },
+    },
+    {
+      type: 'task1',
+      title: '表格：四国可再生能源发电占比',
+      description:
+        'The table below shows the percentage of electricity generated from renewable sources in four countries in 2010 and 2020.\n\nSummarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+      chart: {
+        kind: 'table',
+        unit: '%',
+        categories: ['Denmark', 'Germany', 'Spain', 'Australia'],
+        series: [
+          { name: '2010', values: [21, 17, 16, 10] },
+          { name: '2020', values: [48, 35, 24, 28] },
+        ],
+      },
+    },
+    {
+      type: 'task1',
+      title: '流程图：玻璃瓶回收再造',
+      description:
+        'The diagram below shows how waste glass bottles are recycled and turned into new glass products.\n\nSummarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+      chart: {
+        kind: 'process',
+        steps: [
+          'Used bottles are collected from households and drop-off points',
+          'Bottles are sorted by colour (clear, green and brown)',
+          'Non-glass caps and labels are removed by hand',
+          'Sorted glass is crushed into small pieces (cullet)',
+          'Cullet is melted in a furnace at about 1,500°C',
+          'Molten glass is moulded into new bottles',
+          'New bottles are inspected, packed and distributed to shops',
+        ],
+      },
     },
   ],
   task2: [

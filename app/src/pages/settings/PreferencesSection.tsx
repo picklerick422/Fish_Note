@@ -8,6 +8,14 @@ import { SavedFlash, SettingCard, SettingRow, SgSelect, SgSwitch } from './contr
 import { triggerThemeRipple } from '@/components/ThemeRipple'
 
 type ThemeMode = LocalPrefs['themeMode']
+type ViewMode = LocalPrefs['editor']['defaultManualView']
+
+/** 编辑器视图模式选项（手写/AI 便签默认视图共用） */
+const VIEW_OPTIONS = [
+  { value: 'split', label: '分栏' },
+  { value: 'edit', label: '编辑' },
+  { value: 'preview', label: '预览' },
+] as const satisfies ReadonlyArray<{ value: ViewMode; label: string }>
 
 /**
  * 96×64 微缩界面预览（CSS 绘制的迷你 UI：侧边条 + 卡片示意）。
@@ -204,17 +212,24 @@ export default function PreferencesSection() {
               }}
             />
           </SettingRow>
-          <SettingRow label="默认视图">
-            <SgSelect
-              aria-label="默认视图"
-              value={prefs.editor.defaultView}
-              options={[
-                { value: 'split', label: '分栏' },
-                { value: 'edit', label: '编辑' },
-                { value: 'preview', label: '预览' },
-              ]}
+          <SettingRow label="手写便签默认视图" hint="手动创建/打开便签时默认进入的视图">
+            <SgSelect<ViewMode>
+              aria-label="手写便签默认视图"
+              value={prefs.editor.defaultManualView}
+              options={VIEW_OPTIONS}
               onChange={(v) => {
-                updatePrefs((p) => ({ ...p, editor: { ...p.editor, defaultView: v } }))
+                updatePrefs((p) => ({ ...p, editor: { ...p.editor, defaultManualView: v } }))
+                setSavedTick((t) => t + 1)
+              }}
+            />
+          </SettingRow>
+          <SettingRow label="AI 便签默认视图" hint="AI 生成的便签默认进入的视图">
+            <SgSelect<ViewMode>
+              aria-label="AI 便签默认视图"
+              value={prefs.editor.defaultAiView}
+              options={VIEW_OPTIONS}
+              onChange={(v) => {
+                updatePrefs((p) => ({ ...p, editor: { ...p.editor, defaultAiView: v } }))
                 setSavedTick((t) => t + 1)
               }}
             />

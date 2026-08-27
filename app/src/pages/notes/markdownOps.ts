@@ -38,11 +38,12 @@ function linePrefix(sel: Slice, prefix: string): EditResult {
   const lineEnd = lineEndIdx === -1 ? value.length : lineEndIdx
   const block = value.slice(lineStart, lineEnd)
   const lines = block.split('\n')
-  const allHave = lines.every((l) => l.startsWith(prefix) || l.trim() === '')
+  const nonEmpty = lines.filter((l) => l.trim() !== '')
+  const allHave = nonEmpty.length > 0 && nonEmpty.every((l) => l.startsWith(prefix))
   const next = lines
     .map((l) => {
-      if (l.trim() === '') return l
-      return allHave ? l.slice(prefix.length) : prefix + l
+      if (allHave) return l.startsWith(prefix) ? l.slice(prefix.length) : l
+      return l.startsWith(prefix) ? l : prefix + l
     })
     .join('\n')
   const v = value.slice(0, lineStart) + next + value.slice(lineEnd)

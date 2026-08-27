@@ -466,6 +466,25 @@ export interface CorrectWritingResult {
 /** IELTS 写作题型：Task 1 图表描述 / Task 2 议论文 */
 export type WritingTopicType = 'task1' | 'task2'
 
+/**
+ * Task 1 配图类型：覆盖真题六大图表——
+ * 折线图 / 柱状图 / 饼图 / 表格 / 流程图 / 地图（前四种为数据图，后两种为步骤/要点式）
+ */
+export type WritingChartKind = 'line' | 'bar' | 'pie' | 'table' | 'process' | 'map'
+
+/** Task 1 题目配套图表数据：AI 出题时同步生成，渲染在题干旁帮助理解图表场景 */
+export interface WritingTopicChart {
+  kind: WritingChartKind
+  /** 数值单位说明（如 "%"、"hours"），仅展示用；process/map 无数值时省略 */
+  unit?: string
+  /** 数据图的横轴/类别标签（时间点或分组）；pie 时为各扇区名称；process/map 省略 */
+  categories?: string[]
+  /** 数据图的数据系列（values 与 categories 一一对应）；pie 取前两个系列画对比双饼；process/map 省略 */
+  series?: Array<{ name: string; values: number[] }>
+  /** process：按顺序的流程步骤；map：两时期布局的主要变化要点 */
+  steps?: string[]
+}
+
 /** 一道写作题目（随机出题结果；历史记录为其 + createdAt） */
 export interface WritingTopic {
   type: WritingTopicType
@@ -473,6 +492,8 @@ export interface WritingTopic {
   title: string
   /** 完整题目：Task 2 为题干，Task 1 为图表场景文字描述 */
   description: string
+  /** Task 1 专用：随题生成的可视化图表数据；缺省 = 无图（旧记录/解析失败时） */
+  chart?: WritingTopicChart
 }
 
 /** 写作出题历史记录（最新在前） */
@@ -512,7 +533,7 @@ export interface SpeakingFeedback {
   /** 问题诊断：语法/用词/中式表达等 */
   diagnosis: string
   /** 句式升级：before → after 对比 + 升级说明 */
-  upgrades: Array<{ before: string; after: string; note: string }>
+  upgrades: Array<{ before: string; after: string; note: string; translation?: string }>
   /** 高分表达替换：短语 + 释义 + 例句 */
   expressions: Array<{ phrase: string; meaning: string; example: string }>
   /** 参考回答 */
@@ -601,7 +622,7 @@ export interface GradeSpeakingResult {
   criteria?: SpeakingCriteria[]
   items: Array<{
     diagnosis: string
-    upgrades: Array<{ before: string; after: string; note: string }>
+    upgrades: Array<{ before: string; after: string; note: string; translation?: string }>
     expressions: Array<{ phrase: string; meaning: string; example: string }>
     referenceAnswer: string
   }>
@@ -613,6 +634,14 @@ export interface SpeakingAssistInput {
   topic: string
   question: string
   prompts?: string[]
+}
+
+/** 口语主题关键句生成入参：按话题 + 本次练习题目生成需掌握的关键句 */
+export interface GenerateSpeakingKeySentencesInput {
+  part: SpeakingPart
+  topic: string
+  /** 该主题下本次练习的题目，供 AI 结合具体题目生成更贴合的关键句 */
+  questions: string[]
 }
 
 export interface GenerateVocabInput {

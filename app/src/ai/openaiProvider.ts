@@ -3,7 +3,7 @@
  * 读取 useSettingsStore 中的 baseURL / apiKey / model / temperature。
  */
 import { format } from 'date-fns'
-import type { NoteSource, PlanScenario, PlanTimeRange, ThinkingStep, CorrectWritingInput, CorrectWritingResult, GenerateVocabInput, VocabItem, GenerateStudyPlanInput, StudyPlanGroup, PlanItem, KnowledgeDraft, KnowledgeLevel, WritingTopic, WritingTopicType, GenerateWritingTopicInput, GenerateModelAnswerInput, ModelEssayAnalysisItem, AnalyzeModelEssayInput, SpeakingTopic, GenerateSpeakingTopicInput, GradeSpeakingInput, GradeSpeakingResult, SpeakingAssistInput } from '@/types'
+import type { NoteSource, PlanScenario, PlanTimeRange, ThinkingStep, CorrectWritingInput, CorrectWritingResult, GenerateVocabInput, VocabItem, GenerateStudyPlanInput, StudyPlanGroup, PlanItem, KnowledgeDraft, KnowledgeLevel, WritingTopic, WritingTopicChart, WritingTopicType, GenerateWritingTopicInput, GenerateModelAnswerInput, ModelEssayAnalysisItem, AnalyzeModelEssayInput, SpeakingTopic, GenerateSpeakingTopicInput, GradeSpeakingInput, GradeSpeakingResult, SpeakingAssistInput, GenerateSpeakingKeySentencesInput } from '@/types'
 import { KNOWLEDGE_LEVELS, DEFAULT_KNOWLEDGE_LEVEL } from '@/types'
 import type {
   AIChatMessage,
@@ -12,6 +12,8 @@ import type {
   AskResult,
   ExtractKnowledgeInput,
   GenerateReportInput,
+  PolishSpeechInput,
+  PolishSpeechResult,
   PolishTextInput,
   PolishTextResult,
   RefinePlanItemInput,
@@ -21,6 +23,7 @@ import type {
   SuggestPolishDirectionsInput,
   SuggestPolishDirectionsResult,
 } from './provider'
+import { isAbortError } from './provider'
 import { retrieveNotes } from './mockEngine'
 import { parsePlanOutput } from '@/lib/plan'
 import { buildSearchQuery, searchWeb } from '@/lib/search'
@@ -50,6 +53,132 @@ function formatBandHint(v: unknown): string {
   const raw = String(v ?? '').trim()
   const n = Number(raw)
   return Number.isFinite(n) && raw !== '' ? n.toFixed(1) : raw
+}
+
+/**
+ * 从模型回复中提取第一个平衡的 JSON 对象文本（忽略字符串内的括号）。
+ * 模型经常不按契约把 JSON 放进指定代码块，或前后混入说明文字，裸扫描兜底。
+ */
+function extractJsonObjectText(text: string): string | null {
+  const start = text.indexOf('{')
+  if (start < 0) return null
+  let depth = 0
+  let inStr = false
+  let esc = false
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i]
+    if (inStr) {
+      if (esc) esc = false
+      else if (ch === '\\') esc = true
+      else if (ch === '"') inStr = false
+      continue
+    }
+    if (ch === '"') inStr = true
+    else if (ch === '{') depth++
+    else if (ch === '}') {
+      depth--
+      if (depth === 0) return text.slice(start, i + 1)
+    }
+  }
+  return null // 未闭合（截断）→ 交给调用方重试
+}
+
+/**
+ * 修复模型 JSON 的两类高频格式漂移后再 parse：
+ * 1. 字符串值内出现未转义的换行/制表符（Task 1 图表描述多段时尤其常见）；
+ * 2. 尾随逗号（",}" / ",]"）。
+ */
+function tryParseLooseJson(text: string): Record<string, unknown> | null {
+  const candidates = [text]
+  // 字符串内控制字符转义（逐字符扫描，只在引号内替换）
+  let inStr = false
+  let esc = false
+  let fixed = ''
+  for (const ch of text) {
+    if (inStr) {
+      if (esc) { esc = false; fixed += ch; continue }
+      if (ch === '\\') { esc = true; fixed += ch; continue }
+      if (ch === '"') { inStr = false; fixed += ch; continue }
+      if (ch === '\n') { fixed += '\\n'; continue }
+      if (ch === '\r') { fixed += ''; continue }
+      if (ch === '\t') { fixed += '\\t'; continue }
+      fixed += ch
+      continue
+    }
+    if (ch === '"') inStr = true
+    fixed += ch
+  }
+  candidates.push(fixed, fixed.replace(/,\s*([}\]])/g, '$1'))
+  for (const c of candidates) {
+    try {
+      const parsed = JSON.parse(c)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>
+    } catch { /* 试下一个候选 */ }
+  }
+  return null
+}
+
+/**
+ * 多策略解码出题回复：契约块 ```ielts-topic → 任意代码块 → 裸 JSON 平衡扫描。
+ * 任一策略解析成功即返回；全部失败返回 null（调用方自动重试一次）。
+ */
+function decodeTopicReply(reply: string): Record<string, unknown> | null {
+  const fenced = [...reply.matchAll(/```[a-z-]*\s*\n?([\s\S]*?)```/gi)].map((m) => m[1])
+  for (const seg of [...fenced, reply]) {
+    const objText = seg.includes('{') ? (seg.trim().startsWith('{') ? seg.trim() : extractJsonObjectText(seg)) : null
+    if (!objText) continue
+    const parsed = tryParseLooseJson(objText)
+    if (parsed && ('title' in parsed || 'description' in parsed)) return parsed
+  }
+  return null
+}
+
+/** 规范化 Task 1 配图数据：结构不合法（kind 不支持/数据不足）时整体丢弃，只展示题干 */
+function normalizeTopicChart(raw: unknown): WritingTopicChart | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const o = raw as Record<string, unknown>
+  const kind = ['line', 'bar', 'pie', 'table', 'process', 'map'].includes(String(o.kind))
+    ? (String(o.kind) as WritingTopicChart['kind'])
+    : undefined
+  if (!kind) return undefined
+
+  /* 流程图 / 地图：只看 steps（有序要点），无数值 */
+  if (kind === 'process' || kind === 'map') {
+    const steps = Array.isArray(o.steps)
+      ? o.steps.map((s) => String(s).trim()).filter(Boolean).slice(0, 8)
+      : []
+    if (steps.length < 3) return undefined
+    return { kind, steps: steps.map((s) => s.slice(0, 160)) }
+  }
+
+  /* 数据图（line/bar/pie/table）：categories × series */
+  const categories = Array.isArray(o.categories)
+    ? o.categories.map((c) => String(c).trim()).filter(Boolean).slice(0, 10)
+    : []
+  if (categories.length < 2) return undefined
+  const series = (Array.isArray(o.series) ? o.series : [])
+    .slice(0, 6)
+    .map((s) => {
+      const so = (s ?? {}) as Record<string, unknown>
+      const name = String(so.name ?? '').trim() || 'Data'
+      const rawVals = Array.isArray(so.values) ? so.values : []
+      // values 与 categories 一一对齐，非法数值落 0（避免错位）
+      const values = categories.map((_c, i) => {
+        const n = Number(rawVals[i])
+        return Number.isFinite(n) ? n : 0
+      })
+      return { name: name.slice(0, 30), values }
+    })
+    .filter((s) => s.name.length > 0)
+  if (series.length === 0) return undefined
+  const unitRaw = String(o.unit ?? '').trim()
+  return {
+    kind,
+    unit: unitRaw ? unitRaw.slice(0, 12) : undefined,
+    categories,
+    // pie 最多两个系列（两年份/两地区对比双饼）
+    series: kind === 'pie' ? series.slice(0, 2) : series,
+  }
 }
 
 function recordTokens(input: string, output: string) {
@@ -450,6 +579,50 @@ class OpenAIProvider implements AIProvider {
     }
   }
 
+  /* ---------------- 口语语音识别修复 ---------------- */
+
+  async polishSpeech(input: PolishSpeechInput, opts?: StreamOptions): Promise<PolishSpeechResult> {
+    const systemPrompt = `你是英语口语练习的语音识别修复助手。考生正在进行 IELTS Speaking Part 1 练习，通过语音输入回答问题。
+你的任务是修复语音识别产生的错误，同时保留说话者的真实表达意图。
+
+修复范围（仅限以下类型，不要改变句子意思或风格）：
+- 语音识别错误（如 "sevent" → "student"、"wash" → "watch"）
+- 口胡/重复词（如 "I I I went" → "I went"）
+- 无意义填充词（um, uh, er, ah, you know）的残留
+- 断断续续导致的不完整句子碎片
+- 明显的语法断裂（因犹豫/改口导致的半截句子）
+
+不要做的事：
+- 不要改变用词风格或句式结构
+- 不要添加内容或美化表达
+- 不要纠正口音导致的拼写（如 "wanna" 保留）
+- 不要改变说话者的意思
+
+输出格式（严格 JSON，不要代码块包裹）：
+{"polished": "修复后的完整文本", "hasChanges": true/false}
+
+hasChanges = false 表示原文无需修改。`
+
+    const userMsg = `话题：${input.topic}\n题目：${input.question}\n\n语音输入原文：\n${input.answer}`
+
+    const reply = await callChat([
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userMsg },
+    ], opts)
+
+    // 宽容解析 JSON
+    try {
+      const jsonMatch = reply.match(/\{[\s\S]*\}/)
+      if (jsonMatch) {
+        const obj = JSON.parse(jsonMatch[0])
+        const polished = String(obj.polished ?? input.answer).trim()
+        const hasChanges = polished !== input.answer.trim()
+        return { polished, hasChanges }
+      }
+    } catch { /* 解析失败兜底 */ }
+    return { polished: input.answer, hasChanges: false }
+  }
+
   /* ---------------- 今日计划单条 AI 完善 ---------------- */
 
   async refinePlanItem(input: RefinePlanItemInput, opts?: StreamOptions): Promise<RefinePlanItemResult> {
@@ -653,37 +826,74 @@ class OpenAIProvider implements AIProvider {
   /* ---------------- IELTS 写作：随机出题 + 范文 ---------------- */
 
   async generateWritingTopic(input: GenerateWritingTopicInput, opts?: StreamOptions): Promise<WritingTopic> {
-    const typeDesc = input.type === 'task1' ? 'Task 1 图表描述题' : 'Task 2 议论文题'
+    const isTask1 = input.type === 'task1'
+    const typeDesc = isTask1 ? 'Task 1 图表描述题' : 'Task 2 议论文题'
     const excludeHint = input.exclude.length > 0
       ? `\n以下是已出过的题目，必须生成话题与题干都不同的新题（避免雷同）：\n${input.exclude.map((t) => `- ${t}`).join('\n')}`
       : ''
+    // Task 1 需要同步给出与题干一致的图表示意数据，供前端渲染在题干旁
+    const chartContract = isTask1
+      ? `,
+  "chart": {
+    "kind": "line",
+    "unit": "%",
+    "categories": ["2000", "2005", "2010", "2015", "2020"],
+    "series": [ { "name": "Underground", "values": [12, 18, 25, 30, 34] }, { "name": "Bus", "values": [38, 33, 28, 24, 21] }, { "name": "Bicycle", "values": [8, 11, 15, 19, 22] } ],
+    "steps": ["Step 1 ..."]
+  }`
+      : ''
+    const chartRule = isTask1
+      ? `
+- Task 1 必须同时输出 chart 字段：与 description 完全一致的合理示意数据。kind 按题意从六类中选择，并在连续出题时轮换类型（不要每次都是折线图）：
+  · line 折线图：3-5 条 series 做多对象趋势对比（至少 3 条），categories 为 5-8 个连续时间点；
+  · bar 柱状图：1-4 条 series，categories 为 4-8 个分组；
+  · pie 饼图：1-2 条 series（单饼，或两年份/两地区对比双饼），每条 3-6 个扇区且各值之和约等于 100；
+  · table 表格：categories 为 4-8 个行标签，series 为 1-6 个数据列；
+  · process 流程图：categories/series 留空数组，steps 给 4-7 个按先后顺序的英文短句描述完整流程；
+  · map 地图题：categories/series 留空数组，steps 给 3-6 条英文要点描述两个时期布局的主要变化。
+- series 的 values 个数必须与 categories 一一对应，数值只给纯数字（不带单位符号）；数据走势/分布要能体现 description 概括的关键特征；unit 用简短单位说明（%、hours、km 等）。
+- Task 1 的 description 中不要罗列具体数值，只描述图表类型、对象、时间范围与总体趋势（具体数值由图表呈现）。`
+      : `
+- Task 2 不要输出 chart 字段；description 为完整题干（含观点立场与提问）。`
     const systemPrompt = `你是 IELTS 写作出题专家。生成一道贴近真题风格、有代表性的 ${typeDesc}。
 返回 JSON 包裹在 \`\`\`ielts-topic 代码块中：
 {
   "title": "一句话标题（不超过 30 字，用于列表展示）",
-  "description": "完整题目"
+  "description": "完整题目"${chartContract}
 }
-要求：Task 2 的 description 为完整题干（含观点立场与提问）；Task 1 的 description 为图表场景的具体文字描述（图表类型、对象、时间范围、关键特征）。${excludeHint}`
-    const reply = await callChat([
+要求：${chartRule}${excludeHint}`
+    const messages: AIChatMessage[] = [
       { role: 'system', content: systemPrompt },
-      { role: 'user', content: `请生成一道 IELTS ${input.type === 'task1' ? 'Task 1' : 'Task 2'} 题目` },
-    ], opts)
-    return this._parseTopicResult(reply, input.type)
+      { role: 'user', content: `请生成一道 IELTS ${isTask1 ? 'Task 1' : 'Task 2'} 题目` },
+    ]
+    // 解析失败自动重试一次：模型偶发截断/格式漂移，避免用户看到一次性失败
+    try {
+      const reply = await callChat(messages, opts)
+      return this._parseTopicResult(reply, input.type)
+    } catch (err) {
+      if (isAbortError(err)) throw err
+      const retried = await callChat(messages, opts)
+      return this._parseTopicResult(retried, input.type)
+    }
   }
 
   private _parseTopicResult(reply: string, type: WritingTopicType): WritingTopic {
-    try {
-      const m = reply.match(/```ielts-topic\s*\n([\s\S]*?)```/)
-      if (m) {
-        const parsed = JSON.parse(m[1].trim())
-        const title = String(parsed.title ?? '').trim()
-        const description = String(parsed.description ?? '').trim()
-        if (title && description) {
-          return { type, title, description }
-        }
-      }
-    } catch { /* fallback */ }
-    throw new Error('AI 未返回有效题目，请重试')
+    // 多策略宽容解码：契约块 → 任意代码块 → 裸 JSON（含字符串内换行/尾随逗号修复）
+    const parsed = decodeTopicReply(reply)
+    if (!parsed) throw new Error('AI 未返回有效题目，请重试')
+    const title = String(parsed.title ?? '').trim()
+    const description = String(parsed.description ?? '').trim()
+    if (!description) throw new Error('AI 未返回有效题目，请重试')
+    // 标题缺失时从题干首句截取兜底，不再整体判失败
+    const fallbackTitle =
+      description.split(/[.\n]/)[0]?.trim().slice(0, 30) || description.trim().slice(0, 30) || 'AI 新题'
+    const topic: WritingTopic = { type, title: title || fallbackTitle, description }
+    // 仅 Task 1 附带配图；结构不合法时静默丢弃（不影响出题成功）
+    if (type === 'task1') {
+      const chart = normalizeTopicChart(parsed.chart)
+      if (chart) topic.chart = chart
+    }
+    return topic
   }
 
   /* ---------------- IELTS 口语：AI 出题 + 表达评分 + 思路提示/答题大纲 ---------------- */
@@ -727,10 +937,10 @@ ${input.part === 'part2' ? 'Part 2 的 question 为 "Describe ..." 形式的话�
       ? '\n本轮是「根据反馈重写」后的复查：重点检查考生是否用上了上一轮建议的句式与表达，指出仍可提升的地方，语气以鼓励为主。'
       : ''
     const refLengthHint = input.part === 'part1'
-      ? '50-80 词（Part 1 自然对话，3-5 句，充实但不啰嗦）'
+      ? '30-60 词（Part 1 简短自然对话，2-4 句即可，不要冗长）'
       : input.part === 'part2'
-      ? '200-300 词（Part 2 独白要覆盖话题卡所有要点，充分展开细节和个人感受，模拟真实考试 2 分钟独白节奏）'
-      : '150-200 词（Part 3 讨论要有观点+论据+例子+对比，体现分析深度）'
+      ? '120-180 词（Part 2 独白要覆盖话题卡所有要点，充分展开细节和个人感受）'
+      : '60-100 词（Part 3 讨论要有观点+论据+例子，体现分析深度）'
     const overallJson = input.recheck
       ? ''
       : `"overall": "整体点评（80-120 字，指出最大提升空间）",
@@ -744,8 +954,8 @@ ${input.part === 'part2' ? 'Part 2 的 question 为 "Describe ..." 形式的话�
 `
     const systemPrompt = `你是资深 IELTS 口语考官兼表达教练。你的目标不是打分，而是帮考生练出更地道的表达和更高级的句式。${recheckHint}
 考生正在练习${partDesc}。对考生的每个回答给出：
-1. diagnosis：一段问题诊断（语法错误、用词重复、句式单一、中式表达等），引用考生原句具体指出；
-2. upgrades：2 条句式升级建议（before 为考生原句摘录，after 为改写后的高分句式，note 用中文说明升级了什么手法，如从句、强调句、虚拟语气倒装）；
+1. diagnosis：一段问题诊断，**以口语句式多样性、逻辑连贯性与表达地道度为主**；不要纠结拼写或轻微语法口误（口语允许少量不完美），只在这些问题严重影响理解时才提一句。引用考生原句具体指出；
+2. upgrades：2 条句式升级建议（before 为考生原句摘录，after 为改写后的高分句式，note 用中文说明升级了什么手法，如从句、强调句、虚拟语气倒装；translation 为 after 的中文翻译）；
 3. expressions：2-3 个高分表达替换（phrase 为地道短语、meaning 为中文释义、example 为例句）；
 4. referenceAnswer：一段 ${refLengthHint} 的参考回答，体现上述句式与表达；${input.part === 'part2' ? '按话题卡提示要点逐一展开，用连接词串联，模拟真实考试独白节奏' : '语言地道自然、结构完整'}
 ${input.recheck ? '' : `另外给出：
@@ -757,7 +967,7 @@ ${input.recheck ? '' : `另外给出：
 返回 JSON 包裹在 \`\`\`speaking-grade 代码块中，items 数量与输入题目一一对应：
 {
     ${overallJson}"items": [
-    { "diagnosis": "...", "upgrades": [{ "before": "...", "after": "...", "note": "..." }], "expressions": [{ "phrase": "...", "meaning": "...", "example": "..." }], "referenceAnswer": "..." }
+    { "diagnosis": "...", "upgrades": [{ "before": "...", "after": "...", "note": "...", "translation": "..." }], "expressions": [{ "phrase": "...", "meaning": "...", "example": "..." }], "referenceAnswer": "..." }
   ]
 }`
     const payload = input.items
@@ -779,7 +989,7 @@ ${input.recheck ? '' : `另外给出：
 
   private _parseSpeakingGrade(reply: string, input: GradeSpeakingInput): GradeSpeakingResult {
     /* 模型 JSON 原始形状：字段一律 unknown，逐项清洗 */
-    interface RawUpgrade { before?: unknown; after?: unknown; note?: unknown }
+    interface RawUpgrade { before?: unknown; after?: unknown; note?: unknown; translation?: unknown }
     interface RawExpression { phrase?: unknown; meaning?: unknown; example?: unknown }
     interface RawGradeItem { diagnosis?: unknown; upgrades?: unknown; expressions?: unknown; referenceAnswer?: unknown }
     interface RawCriteria { name?: unknown; score?: unknown; comment?: unknown }
@@ -799,6 +1009,7 @@ ${input.recheck ? '' : `另外给出：
                     before: String(u?.before ?? '').trim(),
                     after: String(u?.after ?? '').trim(),
                     note: String(u?.note ?? '').trim(),
+                    translation: String(u?.translation ?? '').trim(),
                   })).filter((u) => u.after.length > 0)
                 : [],
               expressions: Array.isArray(it?.expressions)
@@ -831,7 +1042,14 @@ ${input.recheck ? '' : `另外给出：
 
   async speakingHint(input: SpeakingAssistInput, opts?: StreamOptions): Promise<string> {
     const partDesc = input.part === 'part1' ? 'Part 1 日常问答' : input.part === 'part2' ? 'Part 2 话题卡独白' : 'Part 3 讨论观点'
-    const systemPrompt = `你是 IELTS 口语陪练导师。考生正在练习${partDesc}，需要快速的答题思路引导。请用中文给出 3-5 条简明思路要点，每条一行、总字数 180 字以内，说明「说什么、往哪个方向展开」，并在括号内附 1-2 个可直接使用的英文关键词或句式片段。
+    const isPart1 = input.part === 'part1'
+    const systemPrompt = isPart1
+      ? `你是 IELTS 口语陪练导师。考生正在练习 Part 1 日常问答，需要快速答题思路。
+Part 1 回答要简短自然（2-3 句话），像和朋友聊天一样。
+请用中文给出 2-3 条简短思路，每条一行、总字数 80 字以内，括号内附 1 个英文关键词。
+- 直接给出具体内容方向，不写空话；
+- 只输出 markdown 无序列表，不要标题、不要任何前后缀解释。`
+      : `你是 IELTS 口语陪练导师。考生正在练习${partDesc}，需要快速的答题思路引导。请用中文给出 3-5 条简明思路要点，每条一行、总字数 180 字以内，说明「说什么、往哪个方向展开」，并在括号内附 1-2 个可直接使用的英文关键词或句式片段。
 
 要求：
 - 要点间逻辑递进，避免「多练习、多积累」这类空话；
@@ -846,7 +1064,16 @@ ${input.recheck ? '' : `另外给出：
 
   async speakingOutline(input: SpeakingAssistInput, opts?: StreamOptions): Promise<string> {
     const partDesc = input.part === 'part1' ? 'Part 1 日常问答' : input.part === 'part2' ? 'Part 2 话题卡独白' : 'Part 3 讨论观点'
-    const systemPrompt = `你是 IELTS 口语陪练导师。考生正在练习${partDesc}。请为这道题生成一份「具体、详细、清晰」的英文答题大纲，作为考生展开作答的脚手架。
+    const isPart1 = input.part === 'part1'
+    const systemPrompt = isPart1
+      ? `你是 IELTS 口语陪练导师。考生正在练习 Part 1 日常问答。
+Part 1 回答要简短自然（2-3 句话），像和朋友聊天。
+
+请为这道题生成一个简短的参考回答范例（英文）：
+- 直接给出 2-3 句话的完整参考回答（可直接照说）；
+- 末尾加 1 个高分表达（英文短语 + 中文释义）。
+- 只输出参考回答本身，不要标题、不要前后缀解释。`
+      : `你是 IELTS 口语陪练导师。考生正在练习${partDesc}。请为这道题生成一份「具体、详细、清晰」的英文答题大纲，作为考生展开作答的脚手架。
 
 【格式】markdown 结构化输出：
 - 开场：加粗行给 1 句英文开场模板，括号内中文注释说明开场手法；
@@ -863,6 +1090,24 @@ ${input.recheck ? '' : `另外给出：
       { role: 'system', content: systemPrompt },
       { role: 'user', content: `话题：${input.topic}\n题目：${input.question}${input.prompts?.length ? `\n提示要点：${input.prompts.join('；')}` : ''}` },
     ], opts)
+  }
+
+  async generateSpeakingKeySentences(input: GenerateSpeakingKeySentencesInput, opts?: StreamOptions): Promise<string> {
+    const partDesc = input.part === 'part1' ? 'Part 1 日常问答' : input.part === 'part2' ? 'Part 2 话题卡独白' : 'Part 3 讨论观点'
+    const systemPrompt = `你是 IELTS 口语陪练导师。考生正在练习${partDesc}，需要掌握「${input.topic}」这个主题的关键句子。
+生成 6-8 句该主题在口语考试中值得掌握的高分关键句，覆盖：观点句、经历/细节句、对比/转折句、收尾升华句。
+每句格式：英文原句（可直接照说）+ 中文翻译。
+【要求】
+- 句子要地道、口语化，符合真实说话节奏，不要书面化的长难句堆砌；
+- 结合考生本次练习的题目方向，让句子能直接迁移到答题中；
+- 只输出 markdown 无序列表，不要标题外的前后缀解释。`
+    const questions = input.questions.length > 0 ? `\n本次练习题目：\n${input.questions.map((q, i) => `${i + 1}. ${q}`).join('\n')}` : ''
+    const reply = await callChat([
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: `话题：${input.topic}${questions}` },
+    ], opts)
+    recordTokens(`speaking-key-sentences ${input.part}`, reply)
+    return reply
   }
 
   async generateModelAnswer(input: GenerateModelAnswerInput, opts?: StreamOptions): Promise<string> {
