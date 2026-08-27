@@ -11,9 +11,10 @@ import { util } from '@kit.ArkTS'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { hilog } from '@kit.PerformanceAnalysisKit'
 import { common, Want, wantConstant } from '@kit.AbilityKit'
-import { window } from '@kit.ArkUI'
+import { window, UIContext } from '@kit.ArkUI'
 import { http } from '@kit.NetworkKit'
 import { image } from '@kit.ImageKit'
+import { screenshot } from '@kit.ArkUI'
 import { textRecognition } from '@kit.CoreVisionKit'
 
 const DOMAIN = 0x0000
@@ -61,6 +62,7 @@ function sanitizeSearchUrl(raw: string): string {
 
 /** 壳侧持有的 UIAbility 上下文（javaScriptProxy 注册对象禁止声明属性，故置于模块级） */
 let shellContext: common.Context | undefined = undefined
+let uiContext: UIContext | undefined = undefined
 
 /** 联网搜索结果项（webSearch 返回给 Web 端的结构） */
 interface WebSearchItem {
@@ -207,9 +209,45 @@ class FishNoteShell {
     }
   }
 
-  /** 截屏（实验）：Web 端调用 window.fishNoteShell.captureScreen() 获取 dataUrl；Harmony 侧当前为 skeleton 占位 */
+  /** 截屏：优先 screenshot.capture（系统级，需 CUSTOM_SCREEN_CAPTURE 权限，2in1/平板/手机）；失败回退 componentSnapshot（应用内 WebView） */
   async captureScreen(): Promise<string> {
-    hilog.info(DOMAIN, TAG, 'captureScreen: skeleton placeholder')
+    // 1) 系统级全屏截屏
+    try {
+      const pm: image.PixelMap = await screenshot.capture({ displayId: 0 })
+      try {
+        const packer = image.createImagePacker()
+        const buf: ArrayBuffer = await packer.packing(pm, { format: 'image/png', quality: 100 })
+        packer.release()
+        const b64 = new util.Base64Helper().encodeToStringSync(new Uint8Array(buf))
+        hilog.info(DOMAIN, TAG, 'captureScreen: screenshot.capture ok, bytes=%{public}d', b64.length)
+        return 'data:image/png;base64,' + b64
+      } finally {
+        pm.release()
+      }
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'screenshot.capture failed %{public}d %{public}s, fallback to componentSnapshot', err.code, err.message)
+    }
+    // 2) 回退：组件级快照（仅截 WebView 自身，需 Web 已设 id="webview"）
+    try {
+      if (uiContext) {
+        const pm = uiContext.getComponentSnapshot().getSync('webview', { scale: 1, waitUntilRenderFinished: true })
+        try {
+          const packer = image.createImagePacker()
+          const buf: ArrayBuffer = await packer.packing(pm, { format: 'image/png', quality: 100 })
+          packer.release()
+          const b64 = new util.Base64Helper().encodeToStringSync(new Uint8Array(buf))
+          hilog.info(DOMAIN, TAG, 'captureScreen: componentSnapshot ok, bytes=%{public}d', b64.length)
+          return 'data:image/png;base64,' + b64
+        } finally {
+          pm.release()
+        }
+      }
+    } catch (e2) {
+      const err2 = e2 as BusinessError
+      hilog.warn(DOMAIN, TAG, 'componentSnapshot failed %{public}d %{public}s', err2.code, err2.message)
+    }
+    hilog.warn(DOMAIN, TAG, 'captureScreen: all methods failed, return placeholder')
     return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAuMB5oVBp3IAAAAASUVORK5CYII='
   }
 
@@ -241,7 +279,9 @@ struct Index {
 
   aboutToAppear(): void {
     // getContext(this) 自 API 18 废弃，改用 UIContext.getHostContext
-    shellContext = this.getUIContext().getHostContext()
+    const ctx = this.getUIContext()
+    uiContext = ctx
+    shellContext = ctx.getHostContext()
   }
 
   /**
@@ -869,6 +909,7 @@ struct Index {
     Stack() {
       // ===== 底层：WebView 全屏填充 =====
       Web({ src: '', controller: this.controller })
+        .id("webview")
         .onControllerAttached(() => {
           try {
             const ctx = this.getUIContext().getHostContext()

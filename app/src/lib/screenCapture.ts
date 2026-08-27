@@ -79,10 +79,13 @@ export async function captureScreen(): Promise<CaptureResult> {
   return captureViaHtml2Canvas()
 }
 
-/** 权限检测：尝试轻量 getDisplayMedia 探测（不真正截屏） */
+/** 权限检测：Harmony 壳内走系统截屏权限（CUSTOM_SCREEN_CAPTURE），浏览器走 getDisplayMedia */
 export async function checkCapturePermission(): Promise<'granted' | 'prompt' | 'denied' | 'unsupported'> {
+  // Harmony 壳内：系统截屏权限由 module.json5 声明，首次调用 screenshot.capture 时系统会弹框，无需 Web 侧预检
+  const w = window as unknown as { fishNoteShell?: { captureScreen?: () => Promise<string> } }
+  if (w.fishNoteShell?.captureScreen) return 'granted'
   try {
-    if (!navigator.mediaDevices?.getDisplayMedia) return 'unsupported'
+    if (typeof navigator.mediaDevices?.getDisplayMedia !== 'function') return 'unsupported'
     // 权限 API 在部分浏览器不支持 display-capture，按 prompt 回退
     const perm = await navigator.permissions.query({ name: 'display-capture' as PermissionName })
     return perm.state as 'granted' | 'prompt' | 'denied'

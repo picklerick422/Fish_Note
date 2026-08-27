@@ -58,7 +58,14 @@ async function runOnce(source: 'screenshot' | 'manual' = 'screenshot'): Promise<
       model = res.model
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
-      summary = `截图分析失败（${msg.slice(0, 60)}），已按本地规则生成占位摘要。`
+      // 网络/CORS 失败时静默回退到本地模板，不把错误暴露为摘要（与小黑隐私规则一致：保留工作事项）
+      console.warn('[capture] Vision fallback:', msg)
+      const lower = `${app} ${title}`.toLowerCase()
+      if (/code|vscode|idea|terminal|git|github/i.test(lower)) summary = `正在 ${app} 中进行代码开发/调试相关工作（Vision 暂不可用，本地生成）。`
+      else if (/微信|飞书|钉钉|slack|mail/i.test(lower)) summary = `正在 ${app} 内处理工作沟通事项，已脱敏（Vision 暂不可用）。`
+      else summary = `正在 ${app} 中处理「${title.slice(0, 16) || '日常工作'}」相关任务（Vision 暂不可用，本地生成）。`
+      provider = 'local-fallback'
+      model = 'heuristic'
     }
     const category = classify(summary)
     const confidence = 0.8
@@ -80,9 +87,9 @@ async function runOnce(source: 'screenshot' | 'manual' = 'screenshot'): Promise<
     })
     lastCaptureAt = endedAt
   } catch (e) {
-    // 截图本身失败（如用户拒绝授权），静默
     console.warn('[capture] failed', e)
     lastCaptureAt = endedAt
+    if (source === 'manual') throw e
   } finally {
     isRunning = false
   }
