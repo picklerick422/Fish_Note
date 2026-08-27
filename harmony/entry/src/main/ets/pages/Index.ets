@@ -10,7 +10,7 @@ import { fileIo as fs, picker, fileUri, type ListFileOptions, type ReadTextOptio
 import { util } from '@kit.ArkTS'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { hilog } from '@kit.PerformanceAnalysisKit'
-import { abilityAccessCtrl, common, Want, wantConstant } from '@kit.AbilityKit'
+import { abilityAccessCtrl, common, Permissions, PermissionRequestResult, Want, wantConstant } from '@kit.AbilityKit'
 import { window, UIContext } from '@kit.ArkUI'
 import { http } from '@kit.NetworkKit'
 import { image } from '@kit.ImageKit'
@@ -68,18 +68,14 @@ let uiContext: UIContext | undefined = undefined
 async function ensureScreenCapturePermission(): Promise<boolean> {
   if (!shellContext) return false
   try {
-    const atManager = abilityAccessCtrl.createAtManager()
-    // 检查当前授权状态
-    const tokenId = (shellContext as common.UIAbilityContext).callerTokenId ?? 0
-    // 更稳妥：直接请求，系统会自动判断已授权则静默通过
-    const perms: Array<string> = ['ohos.permission.CUSTOM_SCREEN_CAPTURE']
-    const res = await atManager.requestPermissionsFromUser(shellContext as common.UIAbilityContext, perms as unknown as Array<never>)
-    // authResults: 0 已授权，-1 拒绝
-    const granted = res.authResults[0] === 0
+    const atManager: abilityAccessCtrl.AtManager = abilityAccessCtrl.createAtManager()
+    const perms: Array<Permissions> = ['ohos.permission.CUSTOM_SCREEN_CAPTURE']
+    const res: PermissionRequestResult = await atManager.requestPermissionsFromUser(shellContext as common.UIAbilityContext, perms)
+    const granted: boolean = res.authResults[0] === 0
     hilog.info(DOMAIN, TAG, 'requestPermissions result granted=%{public}s', String(granted))
     return granted
   } catch (e) {
-    const err = e as BusinessError
+    const err: BusinessError = e as BusinessError
     hilog.warn(DOMAIN, TAG, 'ensureScreenCapturePermission failed %{public}d %{public}s', err.code, err.message)
     return false
   }
