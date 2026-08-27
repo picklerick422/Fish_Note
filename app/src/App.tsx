@@ -22,7 +22,9 @@ import { useSettingsStore } from '@/store/useSettingsStore'
 import { useNotesStore } from '@/store/useNotesStore'
 import { loadLocalPrefs, onLocalPrefsChange } from '@/pages/settings/localPrefs'
 import { cleanupFocus, setFocusKey, startFocusTracker } from '@/lib/focusTracker'
-import { isEnabled as isCaptureEnabled, startCollector as startCaptureCollector } from '@/lib/captureCollector'
+import { isEnabled as isCaptureEnabled, startCollector as startCaptureCollector, scheduleDailyReport } from '@/lib/captureCollector'
+import { cleanupWallpaperRecords, runStartupCheck } from '@/lib/permissionCheck'
+import { generateAndSaveDailyReport } from '@/lib/dailyCaptureReport'
 
 type FishNoteShell = { setDarkMode?: (dark: boolean) => void }
 
@@ -70,6 +72,16 @@ export default function App() {
     cleanupFocus()
     startFocusTracker()
     if (isCaptureEnabled()) startCaptureCollector()
+    // Phase3：壁纸垃圾清理 + 启动自检（对标小黑 _cleanup_wallpaper_records + run_startup_check）
+    try { const removed = cleanupWallpaperRecords(); if (removed) console.info('[fishnote] 清理壁纸记录', removed) } catch { /* ignore */ }
+    void runStartupCheck().then((r) => console.info('[fishnote] 自检', r.verdict)).catch(() => {})
+    // Phase3：18:00 自动报告 + 退出前落盘
+    try { scheduleDailyReport(() => { const id = generateAndSaveDailyReport(); if (id) console.info('[fishnote] 自动日报已生成', id) }) } catch { /* ignore */ }
+    const onBeforeUnload = () => { try { generateAndSaveDailyReport() } catch { /* ignore */ } }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    // 清理由框架卸载时自动移除？此处返回移除以防 HMR 重复注册
+    // 注意：useEffect 清理函数在 HMR 时会执行
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [])
 
   // 本地存储写满提示：persistStorage 写失败（配额不足）时派发该事件，
