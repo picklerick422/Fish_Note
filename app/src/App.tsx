@@ -22,6 +22,7 @@ import { useSettingsStore } from '@/store/useSettingsStore'
 import { useNotesStore } from '@/store/useNotesStore'
 import { loadLocalPrefs, onLocalPrefsChange } from '@/pages/settings/localPrefs'
 import { cleanupFocus, setFocusKey, startFocusTracker } from '@/lib/focusTracker'
+import { isEnabled as isCaptureEnabled, startCollector as startCaptureCollector } from '@/lib/captureCollector'
 
 type FishNoteShell = { setDarkMode?: (dark: boolean) => void }
 
@@ -68,6 +69,7 @@ export default function App() {
     useNotesStore.getState().purgeExpired()
     cleanupFocus()
     startFocusTracker()
+    if (isCaptureEnabled()) startCaptureCollector()
   }, [])
 
   // 本地存储写满提示：persistStorage 写失败（配额不足）时派发该事件，

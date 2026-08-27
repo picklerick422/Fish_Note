@@ -18,6 +18,8 @@ import { KNOWLEDGE_LEVELS, DEFAULT_KNOWLEDGE_LEVEL } from '@/types'
 import type {
   AIChatMessage,
   AIProvider,
+  AnalyzeScreenshotInput,
+  AnalyzeScreenshotResult,
   AskOptions,
   AskResult,
   ExtractKnowledgeInput,
@@ -740,6 +742,42 @@ class MockEngine implements AIProvider {
     }
     recordTokens(raw, JSON.stringify(draft))
     return draft
+  }
+
+  /* ---------------- 截屏视觉分析（mock 模拟小黑 Vision） ---------------- */
+
+  async analyzeScreenshot(input: AnalyzeScreenshotInput, opts?: StreamOptions): Promise<AnalyzeScreenshotResult> {
+    await sleep(600)
+    throwIfAborted(opts?.signal)
+    const app = input.app ?? 'FishNote'
+    const title = input.windowTitle ?? ''
+    // 基于 app/标题的模板化摘要（脱敏后）
+    const pools: Record<string, string[]> = {
+      '开发': [
+        `正在 ${app} 中进行代码开发/调试相关工作${title ? '（' + title.slice(0, 20) + '）' : ''}。`,
+        `在 ${app} 内查看或编写项目代码，涉及接口/组件/构建流程。`,
+      ],
+      '沟通': [
+        `正在 ${app} 内处理工作沟通事项，已脱敏具体对话内容。`,
+        `在沟通工具中跟进任务进展与待办（主题已提炼，原话已脱敏）。`,
+      ],
+      '文档': [
+        `正在 ${app} 中撰写或整理文档/方案资料。`,
+      ],
+      '默认': [
+        `正在 ${app} 中处理${title ? '「' + title.slice(0, 16) + '」相关' : ''}工作任务。`,
+        `当前在 ${app} 内进行的日常工作活动（已按隐私规则脱敏）。`,
+      ],
+    }
+    // 简易按 app 关键词映射类别
+    const lower = `${app} ${title}`.toLowerCase()
+    let cat: keyof typeof pools = '默认'
+    if (/code|vscode|idea|xcode|terminal|git/i.test(lower)) cat = '开发'
+    else if (/微信|飞书|钉钉|slack|mail|outlook/i.test(lower)) cat = '沟通'
+    else if (/notion|doc|word|wps|confluence/i.test(lower)) cat = '文档'
+    const list = pools[cat]
+    const summary = list[Math.floor(Math.random() * list.length)]
+    return { summary, provider: 'mock', model: 'mock-vision' }
   }
 
   /* ---------------- 口语语音识别修复 ---------------- */

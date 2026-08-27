@@ -8,6 +8,8 @@ import { KNOWLEDGE_LEVELS, DEFAULT_KNOWLEDGE_LEVEL } from '@/types'
 import type {
   AIChatMessage,
   AIProvider,
+  AnalyzeScreenshotInput,
+  AnalyzeScreenshotResult,
   AskOptions,
   AskResult,
   ExtractKnowledgeInput,
@@ -355,6 +357,57 @@ ${FISHNOTE_FEATURES_PROMPT}
 只输出上述格式，不要额外解释。`
 }
 
+const SCREENSHOT_SYSTEM_PROMPT_ZH = `根据当前电脑屏幕截图，记录此刻正在进行的工作活动。
+
+核心目标：
+1. 尽可能记录有日报价值的工作内容。
+2. 保留工作主题、任务名称、项目方向、需求内容、技术问题、交付物、进展、待办。
+3. 保护员工隐私：不记录私人聊天细节，不记录联系人身份，不记录账号、密钥、完整链接等敏感信息。
+4. 不要因为隐私保护而把所有内容都写成空泛描述。只需要脱敏"身份信息"和"敏感字段"，工作任务本身要尽量保留。
+
+优先级：
+1. 隐私与敏感信息脱敏
+2. 保留工作任务信息
+3. 准确描述当前活动
+4. 简洁输出
+
+你应该记录什么：
+1. 当前正在做的具体工作任务。
+2. 当前正在阅读、编辑、核对、调试、整理、沟通的内容主题。
+3. 当前任务属于哪个工作方向，例如：产品设计、代码开发、运营分析、数据复盘、客户支持、项目管理、日报整理、资料研究等。
+4. 能用于日报的具体进展。
+5. 如果是在聊天工具里处理工作，要提取"工作事项"和"任务含义"，但不要复述聊天原文。
+
+你不应该记录什么：
+1. 不要描述桌面壁纸、系统状态栏、时间、电量、天气、Dock、任务栏等无关信息。
+2. 不要输出联系人昵称、群名、备注名、头像文字、账号名。
+3. 不要逐字复述聊天消息。
+4. 不要输出私人聊天细节。
+5. 不要输出手机号、邮箱、身份证、银行卡、地址、验证码、密码、Token、API Key、Cookie。
+6. 不要输出客户个人身份、员工个人身份、具体薪酬绩效、敏感财务明细。
+
+关于聊天和沟通界面的处理：
+如果截图中出现微信、飞书、钉钉、Slack、Telegram、邮件、私信、群聊、文件传输助手、评论区等沟通界面：
+允许输出：沟通的工作主题/任务方向/可识别的工作需求待办结论文件用途。
+禁止输出：联系人是谁/群名是什么/对方原话/聊天逐字内容/完整链接账号等。
+
+示例：
+如果截图里聊天内容是："做一个 ios 的原生 app 原型"
+可以输出："正在整理或沟通 iOS 原生 App 原型设计相关任务。"
+如果截图里聊天内容是："做海龟策略回测"
+可以输出："正在处理量化交易策略回测相关任务。"
+如果截图里聊天内容是私人闲聊：只输出："当前包含私人沟通内容，具体内容已脱敏，不纳入日报。"
+输出要求：内容要对日报有用；允许保留工作任务细节；不要泄露敏感字段；不要逐字复述；不要输出无关桌面环境；不要编造；隐私与工作冲突时优先保留脱敏后的工作事项。`;
+
+function buildScreenshotUserPrompt(app?: string, windowTitle?: string): string {
+  if (app) {
+    const ctx = [`【当前活跃应用】${app}`]
+    if (windowTitle) ctx.push(`【当前窗口标题】${windowTitle}`)
+    return ctx.join("\n") + "\n\n请重点分析上述活跃应用窗口中的工作内容，其他窗口仅作辅助参考。窗口标题可帮你判断具体在操作哪个文件/网页/对话场景，但不要逐字复述标题内容，也不要泄露其中的账号/路径等敏感信息。用中文描述当前正在进行的工作活动。"
+  }
+  return "请分析这张屏幕截图，用中文描述当前正在进行的工作活动。"
+}
+
 class OpenAIProvider implements AIProvider {
   readonly name = 'openai' as const
 
@@ -505,6 +558,41 @@ class OpenAIProvider implements AIProvider {
     )
     const sources: NoteSource[] = hits.map((h) => ({ noteId: h.note.id, title: h.note.title, excerpt: h.excerpt }))
     return { answer, sources, thinkingSteps: steps }
+  }
+
+  /* ---------------- 截屏视觉分析（对标小黑 Vision） ---------------- */
+
+  async analyzeScreenshot(input: AnalyzeScreenshotInput, opts?: StreamOptions): Promise<AnalyzeScreenshotResult> {
+    const { baseURL, apiKey, model } = cfg()
+    if (!apiKey.trim()) throw new Error('请先在「设置 → AI 供应商」中填写 API Key')
+    const systemPrompt = SCREENSHOT_SYSTEM_PROMPT_ZH
+    const userText = buildScreenshotUserPrompt(input.app, input.windowTitle)
+    // 组装多模态消息：文本 + image_url
+    const messages: Array<{ role: string; content: unknown }> = [
+      { role: 'system', content: systemPrompt },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: userText },
+          { type: 'image_url', image_url: { url: input.dataUrl } },
+        ],
+      },
+    ]
+    // 直接 fetch（非 SSE，截图分析为单次返回）
+    const res = await fetch(`${baseURL.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model, messages, max_tokens: 1000, stream: false }),
+      signal: opts?.signal,
+    })
+    if (!res.ok) {
+      const t = await res.text().catch(() => '')
+      throw new Error(`Vision 请求失败（${res.status}）：${t.slice(0, 200)}`)
+    }
+    const json = await res.json() as { choices?: Array<{ message?: { content?: string } }> }
+    const content = json.choices?.[0]?.message?.content?.trim()
+    if (!content) throw new Error('Vision 返回为空')
+    return { summary: content, provider: 'openai', model }
   }
 
   /* ---------------- 个人知识库：知识卡片提炼 ---------------- */

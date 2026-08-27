@@ -8,6 +8,7 @@ import CategoryDonutCard from './stats/CategoryDonutCard'
 import HourChartCard from './stats/HourChartCard'
 import TopTagsCard from './stats/TopTagsCard'
 import FocusUsageCard from './stats/FocusUsageCard'
+import CaptureTimelineCard from './stats/CaptureTimelineCard'
 import AchievementWall from './stats/AchievementWall'
 import TimeRangeControl from './stats/TimeRangeControl'
 import ScopeControl from './stats/ScopeControl'
@@ -68,6 +69,8 @@ export default function Stats() {
       <TopTagsCard range={range} baseDelay={0.36} />
       {/* R4-2 专注排行（小黑 app-usage 对标） */}
       <FocusUsageCard range={range} baseDelay={0.38} />
+      {/* R4-3 截屏时间线（小黑 timeline 对标） */}
+      <CaptureTimelineCard range={range} baseDelay={0.42} />
       {/* R5 成就墙 */}
       <AchievementWall baseDelay={0.4} />
     </div>

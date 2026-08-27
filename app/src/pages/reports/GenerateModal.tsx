@@ -20,6 +20,7 @@ import { summarizeDaily, fmtMinutes } from '@/lib/dailySummary'
 import { CATEGORY_COLOR } from '@/lib/classifier'
 import { trackReportAttempt, trackReportAdopted } from '@/lib/metrics'
 import { fetchReadData } from '@/lib/wereadApi'
+import { useCaptureStore } from '@/store/useCaptureStore'
 import { formatReadingTime } from '@/pages/reading/format'
 
 type Stage = 'config' | 'generating' | 'done'
@@ -28,6 +29,15 @@ type Stage = 'config' | 'generating' | 'done'
 const READING_MODE: Record<ReportType, 'weekly' | 'monthly'> = { daily: 'weekly', weekly: 'weekly', monthly: 'monthly' }
 
 /** 阅读统计 → 注入报告的 Markdown 块 */
+function captureStatsMarkdown(records: ReturnType<typeof useCaptureStore.getState>['records']): string {
+  if (records.length === 0) return ''
+  const catMap = new Map<string, number>()
+  for (const r of records) catMap.set(r.category, (catMap.get(r.category) ?? 0) + 1)
+  const top = [...catMap.entries()].sort((a,b)=> b[1]-a[1]).slice(0, 4).map(([k,n])=> `${k}${n}条`).join('、')
+  const lines = [`## 自动截屏记录（${records.length} 条）`, top ? `- 分类：${top}` : '', ...records.slice(-8).map(r => `- ${new Date(r.startedAt).toLocaleTimeString('zh-CN', {hour:'2-digit',minute:'2-digit'})} [${r.category}] ${r.summary}`)].filter(Boolean)
+  return lines.join('\n')
+}
+
 function readingStatsMarkdown(stats: WereadReadStats): string {
   const lines = [`- 阅读 ${formatReadingTime(stats.totalReadTime)} · 有效阅读 ${stats.readDays} 天`]
   if (stats.readLongest.length) {
@@ -137,6 +147,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
   const [minimized, setMinimized] = useState(false)
   /** 报告是否附带微信读书阅读统计 */
   const [includeReading, setIncludeReading] = useState(false)
+  const [includeCapture, setIncludeCapture] = useState(false)
   /** 生成失败原因；非空时在配置页顶部给出可重试的错误条 */
   const [error, setError] = useState<string | null>(null)
   /** 焦点陷阱：Tab 不再穿透到背景页面（手写浮层没有 Radix 的焦点管理） */
@@ -314,15 +325,21 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
       // 第 2 步：梳理脉络
       await tweenProgress(34, 560, controller.signal)
       advanceStep(1)
-      // 阅读统计（可选）：从微信读书拉取对应周期时长/书目，注入报告上下文；失败不阻断
-      let extraContext: string | undefined
+      // 额外上下文：阅读统计 + 自动截屏记录（可选，小黑 time-line 对标）
+      const extraParts: string[] = []
       if (includeReading) {
         try {
-          extraContext = readingStatsMarkdown(await fetchReadData(READING_MODE[type]))
+          extraParts.push(readingStatsMarkdown(await fetchReadData(READING_MODE[type])))
         } catch {
-          extraContext = undefined
+          // 忽略
         }
       }
+      if (includeCapture) {
+        const caps = useCaptureStore.getState().query(range.start, range.end)
+        const md = captureStatsMarkdown(caps as any)
+        if (md) extraParts.push(md)
+      }
+      const extraContext = extraParts.length ? extraParts.join('\n\n') : undefined
       // 第 3 步：AI 撰写初稿（真实流式，失败则本地兜底）
       let md: string
       const aiReady = isAIReady()
@@ -381,7 +398,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
     } finally {
       abortRef.current = null
     }
-  }, [enough, stage, tweenProgress, advanceStep, setProgressBoth, type, selected, range, record, includeReading])
+  }, [enough, stage, tweenProgress, advanceStep, setProgressBoth, type, selected, range, record, includeReading, includeCapture])
 
   /* 完成后若处于最小化：自动保存 + Toast（后台运行路径） */
   useEffect(() => {
@@ -635,6 +652,23 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                     </div>
                   </div>
                 )}
+
+                {/* 自动截屏记录开关 */}
+                <button
+                  type="button"
+                  onClick={() => setIncludeCapture((v) => !v)}
+                  className="flex items-center gap-2.5 text-sm text-ink-700"
+                >
+                  <span
+                    className={cn(
+                      'flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border-[1.5px] transition-colors duration-150',
+                      includeCapture ? 'border-brand-500 bg-brand-500' : 'border-line-strong bg-surface',
+                    )}
+                  >
+                    {includeCapture && <Check size={12} strokeWidth={3} className="text-white" />}
+                  </span>
+                  附带自动截屏时间线（分类+摘要）
+                </button>
 
                 {/* 阅读统计开关 */}
                 <button

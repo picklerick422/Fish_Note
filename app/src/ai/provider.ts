@@ -133,6 +133,23 @@ export interface PolishSpeechInput {
   answer: string
 }
 
+/** 截屏视觉分析输入（对标小黑 screenshot → AI Vision） */
+export interface AnalyzeScreenshotInput {
+  /** base64 dataUrl（data:image/png;base64,...） */
+  dataUrl: string
+  /** 前台应用上下文（Web 侧为路由/标题） */
+  app?: string
+  windowTitle?: string
+}
+
+/** 截屏视觉分析结果 */
+export interface AnalyzeScreenshotResult {
+  /** 中文工作摘要（已脱敏） */
+  summary: string
+  provider: string
+  model: string
+}
+
 /** 口语语音识别修复结果 */
 export interface PolishSpeechResult {
   /** 修正后的文本（若无错误则与原 answer 相同） */
@@ -213,6 +230,9 @@ export interface AIProvider {
 
   /** 口语语音识别修复：检测口胡/语音识别错误并修正，保留原意不改结构 */
   polishSpeech(input: PolishSpeechInput, opts?: StreamOptions): Promise<PolishSpeechResult>
+
+  /** 截屏视觉分析：多模态模型根据截图+前台上下文输出工作摘要（小黑核心） */
+  analyzeScreenshot(input: AnalyzeScreenshotInput, opts?: StreamOptions): Promise<AnalyzeScreenshotResult>
 
   /** 个人知识库：从原始素材提炼知识卡片草稿（标题/摘要/关键词/分类） */
   extractKnowledge(input: ExtractKnowledgeInput, opts?: StreamOptions): Promise<KnowledgeDraft>

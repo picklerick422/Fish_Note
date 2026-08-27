@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { motion } from 'framer-motion'
-import { BookOpen, Database, FileClock, Info, Keyboard, SlidersHorizontal, Sparkles, type LucideIcon } from 'lucide-react'
+import { BookOpen, Camera, Database, FileClock, Info, Keyboard, SlidersHorizontal, Sparkles, type LucideIcon } from 'lucide-react'
 import { usePageHeader } from '@/components/Layout'
 import { cn } from '@/lib/utils'
 import PreferencesSection from './settings/PreferencesSection'
@@ -10,14 +10,16 @@ import WereadSection from './settings/WereadSection'
 import ShortcutsSection from './settings/ShortcutsSection'
 import DataSection from './settings/DataSection'
 import AboutSection from './settings/AboutSection'
+import CaptureSection from './settings/CaptureSection'
 
-type SectionId = 'prefs' | 'ai' | 'weread' | 'shortcuts' | 'data' | 'about'
+type SectionId = 'prefs' | 'ai' | 'weread' | 'shortcuts' | 'capture' | 'data' | 'about'
 
 const NAV: Array<{ id: SectionId | 'history'; label: string; icon: LucideIcon; aiBadge?: boolean; external?: boolean }> = [
   { id: 'prefs', label: '偏好', icon: SlidersHorizontal },
   { id: 'ai', label: 'AI 供应商', icon: Sparkles, aiBadge: true },
   { id: 'weread', label: '微信读书', icon: BookOpen },
   { id: 'shortcuts', label: '快捷键', icon: Keyboard },
+  { id: 'capture', label: '自动截屏', icon: Camera },
   { id: 'data', label: '数据管理', icon: Database },
   { id: 'history', label: 'AI 交互记录', icon: FileClock, external: true },
   { id: 'about', label: '关于', icon: Info },
@@ -33,7 +35,7 @@ export default function Settings() {
   // 初始 active 直接取当前 hash，避免打开 /settings#ai 时先高亮 prefs 再切换的闪烁
   const [active, setActive] = useState<SectionId>(() => {
     const hash = location.hash.replace('#', '') as SectionId
-    return hash === 'ai' || hash === 'weread' || hash === 'shortcuts' || hash === 'data' || hash === 'about' ? hash : 'prefs'
+    return hash === 'ai' || hash === 'weread' || hash === 'shortcuts' || hash === 'capture' || hash === 'data' || hash === 'about' ? hash : 'prefs'
   })
   const scrollingLockRef = useRef(false)
   const sectionRefs = useRef<Record<SectionId, HTMLElement | null>>({
@@ -41,6 +43,7 @@ export default function Settings() {
     ai: null,
     weread: null,
     shortcuts: null,
+    capture: null,
     data: null,
     about: null,
   })
@@ -155,6 +158,7 @@ export default function Settings() {
               {item.id === 'ai' && <AISection />}
               {item.id === 'weread' && <WereadSection />}
               {item.id === 'shortcuts' && <ShortcutsSection />}
+              {item.id === 'capture' && <CaptureSection />}
               {item.id === 'data' && <DataSection />}
               {item.id === 'about' && <AboutSection />}
             </motion.div>

@@ -20,6 +20,7 @@ const DOMAIN = 0x0000
 const TAG = 'FishNoteShell'
 /** 联网搜索回调全局函数名前缀：Web 端按请求注册 __fishSearchCb_<reqId>，壳侧据此精确回调 */
 const WEB_SEARCH_CB_PREFIX = '__fishSearchCb'
+const CAPTURE_CB_PREFIX = '__fishCaptureCb'
 /** 微信读书官方 Agent Skills 网关 skill_version（官方 Skill 包要求每次请求携带） */
 const WEREAD_SKILL_VERSION = '1.0.4'
 
@@ -204,6 +205,12 @@ class FishNoteShell {
     } catch (_) {
       // AppStorage 未就绪时忽略
     }
+  }
+
+  /** 截屏（实验）：Web 端调用 window.fishNoteShell.captureScreen() 获取 dataUrl；Harmony 侧当前为 skeleton 占位 */
+  async captureScreen(): Promise<string> {
+    hilog.info(DOMAIN, TAG, 'captureScreen: skeleton placeholder')
+    return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAuMB5oVBp3IAAAAASUVORK5CYII='
   }
 
   /** Web 端主题切换时调用，同步系统状态栏/导航栏图标颜色 */
@@ -393,6 +400,32 @@ struct Index {
     } finally {
       req.destroy()
     }
+  }
+
+  /** 截屏快照回调（__fishCaptureCb_<req>） */
+  private callbackCapture(reqId: string, dataUrl: string): void {
+    const cb = reqId ? `${CAPTURE_CB_PREFIX}_${reqId}` : CAPTURE_CB_PREFIX
+    try {
+      this.controller.runJavaScript(`window.${cb}(${JSON.stringify(dataUrl)})`, (error) => {
+        if (error) hilog.warn(DOMAIN, TAG, 'capture callback failed')
+      })
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'capture runJavaScript threw: %{public}d %{public}s', err.code, err.message)
+    }
+  }
+
+  private async handleCaptureScreen(url: string): Promise<void> {
+    const qs = url.split('?')[1] ?? ''
+    let reqId = ''
+    for (const kv of qs.split('&')) {
+      const i = kv.indexOf('=')
+      if (i <= 0) continue
+      if (kv.slice(0, i) === 'req') reqId = kv.slice(i + 1).replace(/[^a-zA-Z0-9_]/g, '')
+    }
+    // 当前为 skeleton：直接返回 1x1 占位；后续可在此接入 componentSnapshot → PixelMap → Base64
+    const dataUrl = await this.shell.captureScreen()
+    this.callbackCapture(reqId, dataUrl)
   }
 
   /** runJavaScript 回调节点（__fishWereadCb_<req>），透传 {status, body|error} */
@@ -858,7 +891,7 @@ struct Index {
           object: this.shell,
           name: 'fishNoteShell',
           methodList: ['startMoving', 'setDarkMode'],
-          asyncMethodList: ['saveFile'],
+          asyncMethodList: ['saveFile', 'captureScreen'],
           controller: this.controller,
         })
         .onLoadIntercept((event) => {
@@ -890,6 +923,10 @@ struct Index {
           if (url.startsWith('fishnote://openFile?')) {
             this.handleOpenFile(url)
             return true // 取消导航，由壳侧拉起系统默认应用打开文件
+          }
+          if (url.startsWith('fishnote://captureScreen?')) {
+            void this.handleCaptureScreen(url)
+            return true // 取消导航，由壳侧快照 WebView 并回调
           }
           return false
         })
