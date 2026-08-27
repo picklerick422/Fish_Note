@@ -10,7 +10,7 @@ interface CaptureTimelineCardProps {
   baseDelay?: number
 }
 
-/** 截屏时间线（对标小黑报告的“活动时间线” + timeline API） */
+/** 活动时间线（自动记录的活动时间线） */
 export default function CaptureTimelineCard({ range, baseDelay = 0.4 }: CaptureTimelineCardProps) {
   const records = useCaptureStore((s) => s.records)
   const data = useMemo(() => {
@@ -35,17 +35,17 @@ export default function CaptureTimelineCard({ range, baseDelay = 0.4 }: CaptureT
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="flex items-center gap-2 text-xl font-semibold leading-6 text-ink-900">
           <Camera size={18} className="text-brand-500" />
-          截屏时间线
+          活动时间线
           <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-ink-500">{data.length} 条</span>
         </h3>
-        <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">小黑 timeline 对标 · 自动 Vision 摘要</span>
+        <span className="text-sm leading-[18px] tracking-[0.02em] text-ink-400">自动记录 · AI 视觉摘要</span>
       </div>
 
       {data.length === 0 ? (
         <div className="mt-4 flex h-[160px] flex-col items-center justify-center gap-2 rounded-md border border-dashed border-line-strong px-4 text-center">
           <Sparkles size={18} className="text-ink-300" />
-          <span className="text-body text-ink-400">暂无截屏记录 · 去设置页开启“自动截屏”或点“手动截屏一次”</span>
-          <span className="text-sm text-ink-300">每 60s 截屏 → Vision 脱敏摘要 → 分类入库（与小黑 collector 流程一致）</span>
+          <span className="text-body text-ink-400">暂无记录 · 去设置页开启“自动记录”或点“手动记录一次”</span>
+          <span className="text-sm text-ink-300">定时截屏 → 视觉摘要 → 自动分类</span>
         </div>
       ) : (
         <div className="mt-4 max-h-[320px] overflow-y-auto rounded-md border border-line">

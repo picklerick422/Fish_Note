@@ -1,6 +1,6 @@
 /**
- * 每日自动报告 — 移植小黑 report.py generate_and_save + main.py 18:00 cron + 退出前落盘
- * Web 侧：18:00 定时 + beforeunload 时各生成一次，落盘到 sg-reports（Reports  store），并清理旧截屏记录
+ * 每日自动报告 — 18:00 定时 + 退出前落盘
+ * Web 侧：18:00 定时 + beforeunload 时各生成一次，落盘到 sg-reports，并清理旧截屏记录
  */
 import { format } from 'date-fns'
 import { useCaptureStore } from '@/store/useCaptureStore'
@@ -18,7 +18,7 @@ function captureStatsBlock(): string {
   const range = todayRange()
   const caps = useCaptureStore.getState().query(range.start, range.end)
   if (caps.length === 0) return ''
-  const lines: string[] = ['## 自动截屏时间线', '']
+  const lines: string[] = ['## 自动记录时间线', '']
   for (const r of caps) {
     const t = new Date(r.startedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
     lines.push(`### ${t} [${r.category}]`)
@@ -66,7 +66,7 @@ export function generateAndSaveDailyReport(): string | null {
     return existing.id
   }
   const report = useReportsStore.getState().addReport({ type: 'daily', title, contentMarkdown: md, dateRange: range, sources: sources.map((n) => n.id) })
-  // 报告落盘后清理旧截屏（小黑 keep_days=3）
+  // 报告落盘后清理旧截屏（保留 3 天）
   try { useCaptureStore.getState().clearOld(3, 2000) } catch { /* ignore */ }
   return report.id
 }

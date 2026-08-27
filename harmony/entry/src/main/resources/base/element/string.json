@@ -14,11 +14,15 @@
     },
     {
       "name": "custom_screen_capture_reason",
-      "value": "用于自动截屏分析工作内容，生成日报时间线（仅截取应用内界面，可关闭）"
+      "value": "用于自动截屏分析工作内容，生成日报时间线（截取全屏，需授权，可关闭）"
     },
     {
       "name": "custom_screen_recording_reason",
       "value": "用于截屏分析（兼容）"
+    },
+    {
+      "name": "keep_background_running_reason",
+      "value": "保持后台采集运行，分屏/自由窗口时持续截屏（可关闭）"
     }
   ]
 }

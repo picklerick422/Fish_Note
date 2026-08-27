@@ -2,6 +2,7 @@ import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.Ab
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
+import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 
 const DOMAIN = 0x0000;
 
@@ -17,6 +18,8 @@ export default class EntryAbility extends UIAbility {
 
   onDestroy(): void {
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onDestroy');
+    // 保活清理：应用销毁时停止长时任务，避免通知残留
+    try { backgroundTaskManager.stopBackgroundRunning(this.context).catch(() => {}) } catch {}
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {

@@ -10,17 +10,22 @@ import { fileIo as fs, picker, fileUri, type ListFileOptions, type ReadTextOptio
 import { util } from '@kit.ArkTS'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { hilog } from '@kit.PerformanceAnalysisKit'
-import { common, Want, wantConstant } from '@kit.AbilityKit'
-import { window, UIContext } from '@kit.ArkUI'
+import { common, Want, wantConstant, abilityAccessCtrl, wantAgent } from '@kit.AbilityKit'
+import type { WantAgent } from '@kit.AbilityKit'
+import { window, UIContext, screenshot } from '@kit.ArkUI'
 import { http } from '@kit.NetworkKit'
 import { image } from '@kit.ImageKit'
 import { textRecognition } from '@kit.CoreVisionKit'
+import { backgroundTaskManager } from '@kit.BackgroundTasksKit'
 
 const DOMAIN = 0x0000
 const TAG = 'FishNoteShell'
 /** 联网搜索回调全局函数名前缀：Web 端按请求注册 __fishSearchCb_<reqId>，壳侧据此精确回调 */
 const WEB_SEARCH_CB_PREFIX = '__fishSearchCb'
 const CAPTURE_CB_PREFIX = '__fishCaptureCb'
+const SHELL_CB_PREFIX = '__fishShellCb'
+/** URL scheme 桥请求 ID 计数器（Web 端注册 __fishShellCb_<reqId> 回调） */
+let shellReqCounter: number = 0
 /** 微信读书官方 Agent Skills 网关 skill_version（官方 Skill 包要求每次请求携带） */
 const WEREAD_SKILL_VERSION = '1.0.4'
 
@@ -62,6 +67,16 @@ function sanitizeSearchUrl(raw: string): string {
 /** 壳侧持有的 UIAbility 上下文（javaScriptProxy 注册对象禁止声明属性，故置于模块级） */
 let shellContext: common.Context | undefined = undefined
 let uiContext: UIContext | undefined = undefined
+/** 最近一次系统截屏失败原因（供 Web 诊断，成功时清空） */
+let lastCaptureErr: string = ''
+/** WebView 控制器（原生定时推送用） */
+let webController: webview.WebviewController | undefined = undefined
+/** 原生定时器 */
+let nativeCollectorTimer: number | undefined = undefined
+let nativeCollectorInterval: number = 60
+/** 短时挂起延迟信息 */
+let backgroundSuspendInfo: backgroundTaskManager.DelaySuspendInfo | undefined = undefined
+let continuousRunning: boolean = false
 
 
 
@@ -76,6 +91,34 @@ interface WebSearchItem {
 interface FileManagerCandidate {
   bundle: string
   ability: string
+}
+
+/** 截屏溯源 JSON */
+interface CaptureMeta {
+  dataUrl: string
+  source: string
+  err: string
+}
+
+/** 权限请求扩展结果（用于日志，不依赖 unknown） */
+interface PermissionRequestDetail {
+  dialogShownResults?: boolean[]
+  errorReasons?: string[]
+}
+
+/** 权限诊断详情（显式类型规避 arkts-no-untyped-obj-literals） */
+interface PermissionDetailInfo {
+  selfCapture: number
+  selfRecording: number
+  tokenId: number
+  tokenCapture: number
+  tokenRecording: number
+  lastErr: string
+}
+
+interface ErrorDetailInfo {
+  error: string
+  lastErr: string
 }
 
 /** 知识库文件选择回调项（pickFiles/pickDirectory 返回给 Web 端；图片走壳侧 OCR 直接给 text，其余给 base64） */
@@ -210,31 +253,515 @@ class FishNoteShell {
     }
   }
 
-  /** 截屏：应用内 WebView 快照（componentSnapshot，无需系统权限；系统级 screenshot 需系统签名，三方 9568289 受限） */
-  async captureScreen(): Promise<string> {
-    // 仅截应用内 WebView（id="webview"），符合三方应用安全模型；系统全屏需系统应用
+  /** 检查截屏权限状态（供 Web 端展示）— 精确区分 granted/denied/prompt + 兼容 CUSTOM_SCREEN_RECORDING OR 逻辑 */
+  async checkCapturePermission(): Promise<string> {
+    if (!shellContext) return 'prompt'
     try {
-      if (uiContext) {
-        const pm: image.PixelMap = uiContext.getComponentSnapshot().getSync('webview', { scale: 1, waitUntilRenderFinished: true })
+      const atManager = abilityAccessCtrl.createAtManager()
+      // 优先用 API20+ getSelfPermissionStatus（免 tokenId，防 stale）
+      try {
+        const st = atManager.getSelfPermissionStatus('ohos.permission.CUSTOM_SCREEN_CAPTURE')
+        hilog.info(DOMAIN, TAG, 'checkCapturePermission: getSelfPermissionStatus CAPTURE=%{public}d', st)
+        if (st === abilityAccessCtrl.PermissionStatus.GRANTED) return 'granted'
+        if (st === abilityAccessCtrl.PermissionStatus.DENIED) {
+          // 仍检查 RECORDING OR 分支（API22+）
+          try {
+            const st2 = atManager.getSelfPermissionStatus('ohos.permission.CUSTOM_SCREEN_RECORDING')
+            hilog.info(DOMAIN, TAG, 'checkCapturePermission: getSelfPermissionStatus RECORDING=%{public}d', st2)
+            if (st2 === abilityAccessCtrl.PermissionStatus.GRANTED) return 'granted'
+          } catch {}
+          return 'denied'
+        }
+        if (st === abilityAccessCtrl.PermissionStatus.NOT_DETERMINED) return 'prompt'
+        // INVALID/RESTRICTED 等视为 prompt
+      } catch (e2) {
+        const err2 = e2 as BusinessError
+        hilog.warn(DOMAIN, TAG, 'checkCapturePermission getSelf failed %{public}d %{public}s', err2.code ?? -1, err2.message ?? String(e2))
+      }
+      const tokenId: number = shellContext.applicationInfo.accessTokenId
+      const status = await atManager.checkAccessToken(tokenId, 'ohos.permission.CUSTOM_SCREEN_CAPTURE')
+      hilog.info(DOMAIN, TAG, 'checkCapturePermission: checkAccessToken CAPTURE=%{public}d token=%{public}d', status, tokenId)
+      if (status === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) return 'granted'
+      // API22+ 或逻辑：RECORDING 也计为已授权
+      try {
+        const status2 = await atManager.checkAccessToken(tokenId, 'ohos.permission.CUSTOM_SCREEN_RECORDING')
+        hilog.info(DOMAIN, TAG, 'checkCapturePermission: checkAccessToken RECORDING=%{public}d', status2)
+        if (status2 === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) return 'granted'
+      } catch {}
+      // status === -1 视为 denied，其他视为 prompt
+      if (status === abilityAccessCtrl.GrantStatus.PERMISSION_DENIED) return 'denied'
+      return 'prompt'
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'checkCapturePermission failed %{public}d %{public}s', err.code, err.message)
+      return 'prompt'
+    }
+  }
+
+  /** 详细权限诊断（供设置页实时展示，无 token 依赖问题） */
+  async getPermissionDetail(): Promise<string> {
+    try {
+      const atManager = abilityAccessCtrl.createAtManager()
+      let selfStatus: number = -9
+      let selfStatus2: number = -9
+      try { selfStatus = atManager.getSelfPermissionStatus('ohos.permission.CUSTOM_SCREEN_CAPTURE') as number } catch {}
+      try { selfStatus2 = atManager.getSelfPermissionStatus('ohos.permission.CUSTOM_SCREEN_RECORDING') as number } catch {}
+      let tokenCapture: number = -9
+      let tokenRecording: number = -9
+      let tokenId: number = -1
+      try {
+        if (shellContext) {
+          tokenId = shellContext.applicationInfo.accessTokenId
+          tokenCapture = await atManager.checkAccessToken(tokenId, 'ohos.permission.CUSTOM_SCREEN_CAPTURE') as number
+          try { tokenRecording = await atManager.checkAccessToken(tokenId, 'ohos.permission.CUSTOM_SCREEN_RECORDING') as number } catch {}
+        }
+      } catch {}
+      const detail: PermissionDetailInfo = {
+        selfCapture: selfStatus,
+        selfRecording: selfStatus2,
+        tokenId: tokenId,
+        tokenCapture: tokenCapture,
+        tokenRecording: tokenRecording,
+        lastErr: lastCaptureErr
+      }
+      hilog.info(DOMAIN, TAG, 'getPermissionDetail %{public}s', JSON.stringify(detail))
+      return JSON.stringify(detail)
+    } catch (e) {
+      const err = e as BusinessError
+      const errInfo: ErrorDetailInfo = { error: `${err.code}:${err.message}`, lastErr: lastCaptureErr }
+      return JSON.stringify(errInfo)
+    }
+  }
+
+  /** 跳转系统应用权限设置页（被永拒后唯一恢复路径） */
+  async openPermissionSettings(): Promise<boolean> {
+    if (!shellContext) {
+      hilog.warn(DOMAIN, TAG, 'openPermissionSettings: shellContext not ready')
+      return false
+    }
+    try {
+      const atManager = abilityAccessCtrl.createAtManager()
+      // 已授权则无需跳转
+      try {
+        const st = atManager.getSelfPermissionStatus('ohos.permission.CUSTOM_SCREEN_CAPTURE')
+        if (st === abilityAccessCtrl.PermissionStatus.GRANTED) {
+          hilog.info(DOMAIN, TAG, 'openPermissionSettings: already granted')
+          return true
+        }
+      } catch {}
+      // requestPermissionOnSetting（API12+，适用于曾经 request 后被拒的 user_grant）
+      // 文档要求先调用 requestPermissionsFromUser（requestCapturePermission 中已调用），再调此方法
+      // 无论返回 granted 还是 denied 均视为「系统弹窗已展示」→ return true
+      try {
+        const res: Array<abilityAccessCtrl.GrantStatus> = await atManager.requestPermissionOnSetting(shellContext, ['ohos.permission.CUSTOM_SCREEN_CAPTURE'])
+        hilog.info(DOMAIN, TAG, 'requestPermissionOnSetting result=%{public}s', JSON.stringify(res))
+        // 弹窗已展示（用户选择允许或拒绝都算成功）
+        return true
+      } catch (e2) {
+        const err2 = e2 as BusinessError
+        hilog.warn(DOMAIN, TAG, 'requestPermissionOnSetting failed %{public}d %{public}s', err2.code, err2.message)
+        // 12100011=已授权 12100012=列表含未撤回权限 → 也算成功（弹窗已展示或无需弹窗）
+        if (err2.code === 12100011 || err2.code === 12100012) {
+          return true
+        }
+        // 其他错误码（如 12100014 非法类型）走兜底
+      }
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'openPermissionSettings outer failed %{public}d %{public}s', err.code, err.message)
+    }
+    // 兜底：显式拉起系统设置（不硬编码 abilityName，用隐式 Want 让系统自行路由）
+    try {
+      const ctx = shellContext as common.UIAbilityContext
+      // 隐式 Want：仅指定 action，系统会找到能处理「设置」的系统应用
+      // 加 uri 帮助系统定位到权限相关页面；若设备不支持该 URI 会打开设置首页
+      const wants: Want[] = [
+        { action: 'ohos.want.action.viewData', uri: 'settings://permissions' },
+        { action: 'ohos.want.action.manageAppStorage', bundleName: 'com.huawei.hmos.settings' },
+        { action: 'ohos.want.action.appDataDir', bundleName: 'com.huawei.hmos.settings' },
+        { bundleName: 'com.huawei.hmos.settings', abilityName: 'MainAbility' },
+        { bundleName: 'com.ohos.settings', abilityName: 'MainAbility' },
+      ]
+      for (const w of wants) {
         try {
-          const imagePacker = image.createImagePacker()
-          const buf: ArrayBuffer = await imagePacker.packing(pm, { format: 'image/png', quality: 100 })
-          imagePacker.release()
+          await new Promise<void>((resolve, reject) => {
+            ctx.startAbility(w, (err: BusinessError) => {
+              if (err.code) reject(err)
+              else resolve()
+            })
+          })
+          hilog.info(DOMAIN, TAG, 'openPermissionSettings: startAbility ok %{public}s', w.bundleName ?? w.action ?? 'unknown')
+          return true
+        } catch (e3) {
+          const err3 = e3 as BusinessError
+          hilog.warn(DOMAIN, TAG, 'openPermissionSettings try %{public}s failed %{public}d %{public}s', w.bundleName ?? w.action ?? '', err3.code, err3.message)
+        }
+      }
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'openPermissionSettings fallback failed %{public}d %{public}s', err.code, err.message)
+    }
+    return false
+  }
+
+  /** 主动请求截屏权限（用户授权后才能全屏截屏）— 打印完整 PermissionRequestResult 供排查 */
+  async requestCapturePermission(): Promise<boolean> {
+    if (!shellContext) {
+      hilog.warn(DOMAIN, TAG, 'requestCapturePermission: shellContext not ready')
+      return false
+    }
+    try {
+      const atManager = abilityAccessCtrl.createAtManager()
+      const result = await atManager.requestPermissionsFromUser(shellContext, ['ohos.permission.CUSTOM_SCREEN_CAPTURE'])
+      // 详细日志：便于区分「用户点允许/拒绝」与「未弹框被永拒」
+      let dialogShownVal: boolean | undefined = undefined
+      try {
+        const detailStr = JSON.stringify(result)
+        const detail = JSON.parse(detailStr) as PermissionRequestDetail
+        dialogShownVal = detail.dialogShownResults ? detail.dialogShownResults[0] : undefined
+        hilog.info(DOMAIN, TAG,
+          'requestCapturePermission detail perms=%{public}s auth=%{public}s dialogShown=%{public}s reason=%{public}s',
+          JSON.stringify(result.permissions), JSON.stringify(result.authResults), JSON.stringify(detail.dialogShownResults ?? []), JSON.stringify(detail.errorReasons ?? []))
+      } catch {}
+      const granted = result.authResults[0] === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED
+      const dialogShown = dialogShownVal
+      if (!granted && dialogShown === false) {
+        // 永拒：系统不会再弹框，需引导去设置页
+        lastCaptureErr = '201:PERMANENT_DENIED_NEED_SETTINGS'
+        hilog.warn(DOMAIN, TAG, 'requestCapturePermission permanently denied (dialog not shown)')
+      } else if (granted) {
+        lastCaptureErr = ''
+      }
+      hilog.info(DOMAIN, TAG, 'requestCapturePermission result=%{public}s dialogShown=%{public}s', granted ? 'granted' : 'denied', String(dialogShown))
+      return granted
+    } catch (e) {
+      const err = e as BusinessError
+      // 12100009 弹窗创建失败等
+      lastCaptureErr = `${err.code}:${err.message}`
+      hilog.warn(DOMAIN, TAG, 'requestCapturePermission failed %{public}d %{public}s', err.code, err.message)
+      return false
+    }
+  }
+
+  /** 系统全屏截屏（screenshot.capture）→ 真·全设备；失败时返回 null 并记录错误码 */
+  private async captureViaSystem(): Promise<string | null> {
+    if (!shellContext) {
+      lastCaptureErr = 'shellContext not ready'
+      hilog.warn(DOMAIN, TAG, 'captureViaSystem: shellContext not ready')
+      return null
+    }
+    // 先查询权限状态仅用于日志，实际用 try 捕获 201 更可靠（tokenId 刷新时机差异）— 同时兼容 getSelfPermissionStatus
+    try {
+      const atManager = abilityAccessCtrl.createAtManager()
+      try {
+        const selfSt = atManager.getSelfPermissionStatus('ohos.permission.CUSTOM_SCREEN_CAPTURE')
+        hilog.info(DOMAIN, TAG, 'captureViaSystem: getSelf CAPTURE=%{public}d', selfSt as number)
+        try {
+          const selfSt2 = atManager.getSelfPermissionStatus('ohos.permission.CUSTOM_SCREEN_RECORDING')
+          hilog.info(DOMAIN, TAG, 'captureViaSystem: getSelf RECORDING=%{public}d', selfSt2 as number)
+        } catch {}
+      } catch (e0) {
+        const err0 = e0 as BusinessError
+        hilog.warn(DOMAIN, TAG, 'captureViaSystem selfCheck failed %{public}d', err0.code ?? -1)
+      }
+      const tokenId: number = shellContext.applicationInfo.accessTokenId
+      const status = await atManager.checkAccessToken(tokenId, 'ohos.permission.CUSTOM_SCREEN_CAPTURE')
+      hilog.info(DOMAIN, TAG, 'captureViaSystem: checkAccessToken CAPTURE=%{public}d token=%{public}d', status, tokenId)
+      try {
+        const status2 = await atManager.checkAccessToken(tokenId, 'ohos.permission.CUSTOM_SCREEN_RECORDING')
+        hilog.info(DOMAIN, TAG, 'captureViaSystem: checkAccessToken RECORDING=%{public}d', status2)
+      } catch {}
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'captureViaSystem check failed %{public}d %{public}s', err.code, err.message)
+    }
+    try {
+      // displayId 0 为主屏；API21+ 支持 phone/tablet/2in1
+      const capOpt: screenshot.CaptureOption = { displayId: 0 }
+      const pm: image.PixelMap = await screenshot.capture(capOpt)
+      try {
+        const info = pm.getImageInfoSync()
+        hilog.info(DOMAIN, TAG,
+          'captureViaSystem: screenshot.capture ok size=%{public}dx%{public}d bytes=%{public}d',
+          info.size.width, info.size.height, pm.getPixelBytesNumber())
+        const packer = image.createImagePacker()
+        const packOpts: image.PackingOption = { format: 'image/png', quality: 100 }
+        const buf: ArrayBuffer = await packer.packToData(pm, packOpts)
+        packer.release()
+        const b64: string = new util.Base64Helper().encodeToStringSync(new Uint8Array(buf))
+        hilog.info(DOMAIN, TAG, 'captureViaSystem: packed b64Len=%{public}d', b64.length)
+        lastCaptureErr = ''
+        return 'data:image/png;base64,' + b64
+      } finally {
+        pm.release()
+      }
+    } catch (e) {
+      const err = e as BusinessError
+      // 201=权限未授予 801=设备不支持 1400003=服务异常(通常窗口不可见/被遮挡) 401=参数错误
+      // 201 关键排查：设置里已开但运行时报 201 —— 进程内 token 未刷新，需完全杀掉应用再启动
+      lastCaptureErr = `${err.code}:${err.message}`
+      hilog.warn(DOMAIN, TAG, 'captureViaSystem failed code=%{public}d msg=%{public}s', err.code, err.message)
+      if (err.code === 201) {
+        hilog.warn(DOMAIN, TAG, 'captureViaSystem: 201 despite settings -> kill & restart app to refresh token, pick() fallback will try')
+      }
+      return null
+    }
+  }
+
+  /** 应用内快照 — 优先窗口可见视口（非全文档），回退组件快照 */
+  private async captureViaComponent(): Promise<string | null> {
+    // 1) 窗口快照：捕获当前窗口可见视口（文档建议替代 componentSnapshot）
+    try {
+      const w = AppStorage.get<window.Window>('mainWindow')
+      if (w) {
+        const pm: image.PixelMap = await w.snapshot()
+        try {
+          const packer = image.createImagePacker()
+          const opts: image.PackingOption = { format: 'image/png', quality: 100 }
+          const buf: ArrayBuffer = await packer.packToData(pm, opts)
+          packer.release()
           const b64: string = new util.Base64Helper().encodeToStringSync(new Uint8Array(buf))
-          hilog.info(DOMAIN, TAG, 'captureScreen: componentSnapshot ok, bytes=%{public}d', b64.length)
+          hilog.info(DOMAIN, TAG, 'captureViaComponent: window.snapshot ok, bytes=%{public}d', b64.length)
           return 'data:image/png;base64,' + b64
         } finally {
           pm.release()
         }
-      } else {
-        hilog.warn(DOMAIN, TAG, 'captureScreen: uiContext not ready')
       }
     } catch (e) {
-      const err: BusinessError = e as BusinessError
-      hilog.warn(DOMAIN, TAG, 'componentSnapshot failed %{public}d %{public}s', err.code, err.message)
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'captureViaComponent window.snapshot failed %{public}d %{public}s', err.code ?? -1, err.message ?? String(e))
     }
-    hilog.warn(DOMAIN, TAG, 'captureScreen: fallback placeholder')
-    return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAuMB5oVBp3IAAAAASUVORK5CYII='
+    // 2) 组件快照回退（仅截 webview 视口大小，非全文档）
+    try {
+      if (!uiContext) {
+        hilog.warn(DOMAIN, TAG, 'captureViaComponent: uiContext not ready')
+        return null
+      }
+      const pm: image.PixelMap = uiContext.getComponentSnapshot().getSync('webview', { scale: 1, waitUntilRenderFinished: true })
+      try {
+        const packer = image.createImagePacker()
+        const compPackOpts: image.PackingOption = { format: 'image/png', quality: 100 }
+        const buf: ArrayBuffer = await packer.packToData(pm, compPackOpts)
+        packer.release()
+        const b64: string = new util.Base64Helper().encodeToStringSync(new Uint8Array(buf))
+        hilog.info(DOMAIN, TAG, 'captureViaComponent: componentSnapshot ok, bytes=%{public}d', b64.length)
+        return 'data:image/png;base64,' + b64
+      } finally {
+        pm.release()
+      }
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'captureViaComponent failed %{public}d %{public}s', err.code, err.message)
+      return null
+    }
+  }
+
+  /**
+   * 系统截屏 pick（API12+，2in1/平板支持）— 文档未声明需要任何权限（错误码仅 801/1400003），
+   * 当 screenshot.capture 因权限/窗口可见性失败时作为无权限的第二全屏路径。
+   * 注意：pick 仅支持 displayId=0 主屏。
+   */
+  private async captureViaPick(): Promise<string | null> {
+    try {
+      const pickInfo: screenshot.PickInfo = await screenshot.pick()
+      const pm: image.PixelMap = pickInfo.pixelMap
+      try {
+        const packer = image.createImagePacker()
+        const packOpts: image.PackingOption = { format: 'image/png', quality: 100 }
+        const buf: ArrayBuffer = await packer.packToData(pm, packOpts)
+        packer.release()
+        const b64: string = new util.Base64Helper().encodeToStringSync(new Uint8Array(buf))
+        hilog.info(DOMAIN, TAG, 'captureViaPick: ok, bytes=%{public}d', b64.length)
+        return 'data:image/png;base64,' + b64
+      } finally {
+        pm.release()
+      }
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'captureViaPick failed %{public}d %{public}s', err.code ?? -1, err.message ?? String(e))
+      return null
+    }
+  }
+
+  /** 暴露最近一次截屏错误供 Web 诊断 */
+  getLastCaptureError(): string {
+    return lastCaptureErr
+  }
+
+  // ===== 原生定时采集（M档保活核心：分屏/前台稳定全屏，完全后台 1400003 静默丢弃）=====
+  private nativeCollecting: boolean = false
+
+  private pushNativeCapture(metaStr: string): void {
+    if (!webController) {
+      hilog.warn(DOMAIN, TAG, 'pushNativeCapture: webController not ready')
+      return
+    }
+    try {
+      const meta = JSON.parse(metaStr) as CaptureMeta
+      // 只丢弃占位图（系统与 pick 全失败且组件也失败）；component 回退即使带 1400003 也保留证据入库，
+      // 否则自动采集在 1400003 场景下会完全无记录，且用户看不到“应用内回退”提示
+      if (meta.source === 'placeholder') {
+        hilog.info(DOMAIN, TAG, 'nativeCollector: placeholder drop err=%{public}s', meta.err)
+        return
+      }
+      // metaStr 已是 JSON 字符串，直接传给 Web 端 parse；不再二次 stringify（会导致双引号转义）
+      webController.runJavaScript(`window.__fishNativeCapturePush && window.__fishNativeCapturePush(JSON.parse(${JSON.stringify(metaStr)}))`, (err) => {
+        if (err) hilog.warn(DOMAIN, TAG, 'nativeCollector push failed')
+      })
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'pushNativeCapture threw %{public}d %{public}s', err.code ?? -1, err.message ?? String(e))
+    }
+  }
+
+  async startNativeCollector(intervalSec: number): Promise<boolean> {
+    try {
+      const sec = (intervalSec === 30 || intervalSec === 60 || intervalSec === 300) ? intervalSec : 60
+      nativeCollectorInterval = sec
+      if (nativeCollectorTimer !== undefined) {
+        clearInterval(nativeCollectorTimer)
+        nativeCollectorTimer = undefined
+      }
+      hilog.info(DOMAIN, TAG, 'startNativeCollector interval=%{public}d', sec)
+      // 立即首拍
+      this.pushNativeCapture(await this.captureScreenWithMeta())
+      nativeCollectorTimer = setInterval(async () => {
+        if (this.nativeCollecting) {
+          hilog.info(DOMAIN, TAG, 'nativeCollector: skip tick, previous still running')
+          return
+        }
+        this.nativeCollecting = true
+        try {
+          const metaStr = await this.captureScreenWithMeta()
+          this.pushNativeCapture(metaStr)
+        } catch (e) {
+          const err = e as BusinessError
+          hilog.warn(DOMAIN, TAG, 'nativeCollector tick failed %{public}d %{public}s', err.code ?? -1, err.message ?? String(e))
+        } finally {
+          this.nativeCollecting = false
+        }
+      }, sec * 1000)
+      return true
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'startNativeCollector failed %{public}d %{public}s', err.code ?? -1, err.message ?? String(e))
+      return false
+    }
+  }
+
+  stopNativeCollector(): void {
+    if (nativeCollectorTimer !== undefined) {
+      clearInterval(nativeCollectorTimer)
+      nativeCollectorTimer = undefined
+      hilog.info(DOMAIN, TAG, 'stopNativeCollector')
+    }
+    this.nativeCollecting = false
+  }
+
+  isNativeCollecting(): boolean {
+    return nativeCollectorTimer !== undefined
+  }
+
+  // ===== 后台保活（M档：常驻通知 + 短时兜底）=====
+  async requestBackgroundRunning(): Promise<boolean> {
+    if (!shellContext) {
+      hilog.warn(DOMAIN, TAG, 'requestBackgroundRunning: shellContext not ready')
+      return false
+    }
+    if (continuousRunning) return true
+    try {
+      const wantAgentInfo: wantAgent.WantAgentInfo = {
+        wants: [{ bundleName: shellContext.applicationInfo.name, abilityName: 'EntryAbility' }],
+        actionType: wantAgent.OperationType.START_ABILITY,
+        requestCode: 0,
+        wantAgentFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
+      }
+      const wa: WantAgent = await wantAgent.getWantAgent(wantAgentInfo)
+      await backgroundTaskManager.startBackgroundRunning(shellContext, backgroundTaskManager.BackgroundMode.DATA_TRANSFER, wa)
+      continuousRunning = true
+      hilog.info(DOMAIN, TAG, 'requestBackgroundRunning ok')
+      return true
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'requestBackgroundRunning failed %{public}d %{public}s', err.code, err.message)
+      try {
+        backgroundSuspendInfo = backgroundTaskManager.requestSuspendDelay('fishnote-capture', () => {
+          hilog.info(DOMAIN, TAG, 'requestSuspendDelay will timeout')
+        })
+        hilog.info(DOMAIN, TAG, 'requestSuspendDelay ok id=%{public}d delay=%{public}d', backgroundSuspendInfo.requestId, backgroundSuspendInfo.actualDelayTime)
+        return backgroundSuspendInfo.actualDelayTime > 0
+      } catch (e2) {
+        const err2 = e2 as BusinessError
+        hilog.warn(DOMAIN, TAG, 'requestSuspendDelay failed %{public}d %{public}s', err2.code, err2.message)
+        return false
+      }
+    }
+  }
+
+  async stopBackgroundRunning(): Promise<void> {
+    try {
+      if (continuousRunning && shellContext) {
+        await backgroundTaskManager.stopBackgroundRunning(shellContext)
+        hilog.info(DOMAIN, TAG, 'stopBackgroundRunning ok')
+      }
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'stopBackgroundRunning failed %{public}d %{public}s', err.code, err.message)
+    } finally {
+      continuousRunning = false
+    }
+    if (backgroundSuspendInfo) {
+      try { backgroundTaskManager.cancelSuspendDelay(backgroundSuspendInfo.requestId) } catch {}
+      backgroundSuspendInfo = undefined
+    }
+  }
+
+  checkBackgroundRunning(): boolean {
+    return continuousRunning
+  }
+
+  /** 带溯源的截屏（供调试与 AI 区分）：返回 JSON {dataUrl, source, err}
+   *  链路：screenshot.capture（全屏，需权限）→ screenshot.pick（全屏，无需权限，2in1 支持）
+   *        → componentSnapshot（应用内，无需权限）→ placeholder
+   */
+  async captureScreenWithMeta(): Promise<string> {
+    const sys = await this.captureViaSystem()
+    if (sys) {
+      hilog.info(DOMAIN, TAG, 'captureScreenWithMeta: source=system')
+      const metaSys: CaptureMeta = { dataUrl: sys, source: 'system', err: '' }
+      return JSON.stringify(metaSys)
+    }
+    const sysErr = lastCaptureErr
+    // 第二优先：无权限的全屏 pick（capture 报 201/801 时往往能成功）
+    const pick = await this.captureViaPick()
+    if (pick) {
+      hilog.info(DOMAIN, TAG, 'captureScreenWithMeta: pick fullscreen ok, sysErr=%{public}s', sysErr)
+      const metaPick: CaptureMeta = { dataUrl: pick, source: 'pick', err: sysErr }
+      return JSON.stringify(metaPick)
+    }
+    // 系统失败详细原因已在 captureViaSystem/captureViaPick 中 hilog，继续尝试应用内
+    const comp = await this.captureViaComponent()
+    if (comp) {
+      hilog.info(DOMAIN, TAG, 'captureScreenWithMeta: fallback to componentSnapshot, sysErr=%{public}s', sysErr)
+      // 将系统失败原因透传给前端，便于 toast 精确提示（201 需重授权，801 设备不支持）
+      const metaComp: CaptureMeta = { dataUrl: comp, source: 'component', err: sysErr }
+      return JSON.stringify(metaComp)
+    }
+    hilog.warn(DOMAIN, TAG, 'captureScreenWithMeta: all paths failed, placeholder sysErr=%{public}s', sysErr)
+    const placeholder = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAuMB5oVBp3IAAAAASUVORK5CYII='
+    const metaPlace: CaptureMeta = { dataUrl: placeholder, source: 'placeholder', err: sysErr || 'all_failed' }
+    return JSON.stringify(metaPlace)
+  }
+
+  /** 统一截屏入口：优先系统全屏，失败回退应用内（兼容旧 Web） */
+  async captureScreen(): Promise<string> {
+    const metaStr = await this.captureScreenWithMeta()
+    try {
+      const obj = JSON.parse(metaStr) as CaptureMeta
+      return obj.dataUrl ?? metaStr
+    } catch {
+      return metaStr
+    }
   }
 
   /** Web 端主题切换时调用，同步系统状态栏/导航栏图标颜色 */
@@ -268,6 +795,7 @@ struct Index {
     const ctx = this.getUIContext()
     uiContext = ctx
     shellContext = ctx.getHostContext()
+    webController = this.controller
   }
 
   /**
@@ -452,6 +980,63 @@ struct Index {
     // 当前为 skeleton：直接返回 1x1 占位；后续可在此接入 componentSnapshot → PixelMap → Base64
     const dataUrl = await this.shell.captureScreen()
     this.callbackCapture(reqId, dataUrl)
+  }
+
+  // ===== URL scheme 桥：截屏/权限（绕过 javaScriptProxy asyncMethodList 返回值不稳定）=====
+
+  /** 通用 shell 回调：__fishShellCb_<reqId>(jsonString) */
+  private shellCallback(reqId: string, json: string): void {
+    const cb = reqId ? `${SHELL_CB_PREFIX}_${reqId}` : SHELL_CB_PREFIX
+    try {
+      this.controller.runJavaScript(`window.${cb}(${JSON.stringify(json)})`, (error) => {
+        if (error) hilog.warn(DOMAIN, TAG, 'shellCallback failed for %{public}s', cb)
+      })
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'shellCallback threw: %{public}d %{public}s', err.code, err.message)
+    }
+  }
+
+  /** fishnote://captureScreenWithMeta?req=xxx → 返回 JSON {dataUrl, source, err} */
+  private async handleCaptureScreenWithMeta(url: string): Promise<void> {
+    const reqId = this.parseReqId(url)
+    try {
+      const metaStr = await this.shell.captureScreenWithMeta()
+      this.shellCallback(reqId, metaStr)
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'captureScreenWithMeta failed: %{public}d %{public}s', err.code, err.message)
+      const fallback: CaptureMeta = { dataUrl: '', source: 'placeholder', err: `${err.code}:${err.message}` }
+      this.shellCallback(reqId, JSON.stringify(fallback))
+    }
+  }
+
+  /** fishnote://checkCapturePermission?req=xxx → 返回 "granted"|"denied"|"prompt" */
+  private async handleCheckCapturePermission(url: string): Promise<void> {
+    const reqId = this.parseReqId(url)
+    const result = await this.shell.checkCapturePermission()
+    this.shellCallback(reqId, JSON.stringify(result))
+  }
+
+  /** fishnote://requestCapturePermission?req=xxx → 返回 "true"|"false" */
+  private async handleRequestCapturePermission(url: string): Promise<void> {
+    const reqId = this.parseReqId(url)
+    const result = await this.shell.requestCapturePermission()
+    this.shellCallback(reqId, JSON.stringify(result))
+  }
+
+  /** fishnote://openPermissionSettings?req=xxx → 返回 "true"|"false" */
+  private async handleOpenPermissionSettings(url: string): Promise<void> {
+    const reqId = this.parseReqId(url)
+    const result = await this.shell.openPermissionSettings()
+    this.shellCallback(reqId, JSON.stringify(result))
+  }
+
+  /** fishnote://getPermissionDetail?req=xxx → 返回 JSON detail */
+  private async handleGetPermissionDetail(url: string): Promise<void> {
+    const reqId = this.parseReqId(url)
+    const result = await this.shell.getPermissionDetail()
+    this.shellCallback(reqId, result)
   }
 
   /** runJavaScript 回调节点（__fishWereadCb_<req>），透传 {status, body|error} */
@@ -898,6 +1483,7 @@ struct Index {
         .id("webview")
         .onControllerAttached(() => {
           try {
+            webController = this.controller
             const ctx = this.getUIContext().getHostContext()
             if (ctx) {
               this.controller.setPathAllowingUniversalAccess([ctx.resourceDir])
@@ -917,8 +1503,8 @@ struct Index {
         .javaScriptProxy({
           object: this.shell,
           name: 'fishNoteShell',
-          methodList: ['startMoving', 'setDarkMode'],
-          asyncMethodList: ['saveFile', 'captureScreen'],
+          methodList: ['startMoving', 'setDarkMode', 'getLastCaptureError', 'stopNativeCollector', 'checkBackgroundRunning', 'isNativeCollecting'],
+          asyncMethodList: ['saveFile', 'captureScreen', 'captureScreenWithMeta', 'checkCapturePermission', 'requestCapturePermission', 'getPermissionDetail', 'openPermissionSettings', 'startNativeCollector', 'requestBackgroundRunning', 'stopBackgroundRunning'],
           controller: this.controller,
         })
         .onLoadIntercept((event) => {
@@ -955,6 +1541,27 @@ struct Index {
             void this.handleCaptureScreen(url)
             return true // 取消导航，由壳侧快照 WebView 并回调
           }
+          // ===== 截屏/权限 URL scheme 桥（绕过 javaScriptProxy asyncMethodList 不稳定返回值）=====
+          if (url.startsWith('fishnote://captureScreenWithMeta?')) {
+            void this.handleCaptureScreenWithMeta(url)
+            return true
+          }
+          if (url.startsWith('fishnote://checkCapturePermission?')) {
+            void this.handleCheckCapturePermission(url)
+            return true
+          }
+          if (url.startsWith('fishnote://requestCapturePermission?')) {
+            void this.handleRequestCapturePermission(url)
+            return true
+          }
+          if (url.startsWith('fishnote://openPermissionSettings?')) {
+            void this.handleOpenPermissionSettings(url)
+            return true
+          }
+          if (url.startsWith('fishnote://getPermissionDetail?')) {
+            void this.handleGetPermissionDetail(url)
+            return true
+          }
           return false
         })
         .onShowFileSelector((event) => {
@@ -962,6 +1569,21 @@ struct Index {
             return false
           }
           this.pickFile(event)
+          return true
+        })
+        .onAlert((event) => {
+          if (event) {
+            hilog.info(DOMAIN, TAG, 'Web alert: %{public}s', event.message ?? '')
+            event.result.handleConfirm()
+          }
+          return true
+        })
+        .onConfirm((event) => {
+          hilog.info(DOMAIN, TAG, 'Web confirm: %{public}s', event.message ?? '')
+          if (event) {
+            // 默认确认，避免 confirm 阻塞导致删除无反应（Harmony ArkWeb 默认需显式处理）
+            event.result.handleConfirm()
+          }
           return true
         })
         .onErrorReceive((event) => {

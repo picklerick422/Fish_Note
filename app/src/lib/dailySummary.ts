@@ -120,7 +120,7 @@ export function buildHeatMap(notes: Note[]): HeatMapDay[] {
   return out
 }
 
-/** 分钟格式化（复刻小黑 _fmt_min） */
+/** 分钟格式化 */
 export function fmtMinutes(minutes: number): string {
   if (minutes < 60) return `${minutes}min`
   return `${(minutes / 60).toFixed(1)}h`

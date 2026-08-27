@@ -37,7 +37,7 @@ function ShotCacheGuard() {
   return null
 }
 
-/** 专注追踪：路由变化即切换焦点，60s 心跳切片，复刻小黑 app_tracker.tick 语义 */
+/** 专注追踪：路由变化即切换焦点，60s 心跳切片 */
 function FocusTrackerGuard() {
   const { pathname } = useLocation()
   useEffect(() => {
@@ -72,7 +72,7 @@ export default function App() {
     cleanupFocus()
     startFocusTracker()
     if (isCaptureEnabled()) startCaptureCollector()
-    // Phase3：壁纸垃圾清理 + 启动自检（对标小黑 _cleanup_wallpaper_records + run_startup_check）
+    // 壁纸垃圾清理 + 启动自检
     try { const removed = cleanupWallpaperRecords(); if (removed) console.info('[fishnote] 清理壁纸记录', removed) } catch { /* ignore */ }
     void runStartupCheck().then((r) => console.info('[fishnote] 自检', r.verdict)).catch(() => {})
     // Phase3：18:00 自动报告 + 退出前落盘

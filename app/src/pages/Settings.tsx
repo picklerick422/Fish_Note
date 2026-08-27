@@ -19,7 +19,7 @@ const NAV: Array<{ id: SectionId | 'history'; label: string; icon: LucideIcon; a
   { id: 'ai', label: 'AI 供应商', icon: Sparkles, aiBadge: true },
   { id: 'weread', label: '微信读书', icon: BookOpen },
   { id: 'shortcuts', label: '快捷键', icon: Keyboard },
-  { id: 'capture', label: '自动截屏', icon: Camera },
+  { id: 'capture', label: '自动记录', icon: Camera },
   { id: 'data', label: '数据管理', icon: Database },
   { id: 'history', label: 'AI 交互记录', icon: FileClock, external: true },
   { id: 'about', label: '关于', icon: Info },

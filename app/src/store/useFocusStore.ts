@@ -25,7 +25,7 @@ export const useFocusStore = create<FocusState>()(
     (set, get) => ({
       sessions: [],
       pushSession: (key, label, startedAt, endedAt, durationSec) => {
-        if (durationSec < 5) return // 忽略极短切换（同小黑阈值）
+        if (durationSec < 5) return // 忽略极短切换
         const sess: FocusSession = {
           id: uid('focus'),
           key,

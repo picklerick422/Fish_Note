@@ -34,7 +34,7 @@ function captureStatsMarkdown(records: ReturnType<typeof useCaptureStore.getStat
   const catMap = new Map<string, number>()
   for (const r of records) catMap.set(r.category, (catMap.get(r.category) ?? 0) + 1)
   const top = [...catMap.entries()].sort((a,b)=> b[1]-a[1]).slice(0, 4).map(([k,n])=> `${k}${n}条`).join('、')
-  const lines = [`## 自动截屏记录（${records.length} 条）`, top ? `- 分类：${top}` : '', ...records.slice(-8).map(r => `- ${new Date(r.startedAt).toLocaleTimeString('zh-CN', {hour:'2-digit',minute:'2-digit'})} [${r.category}] ${r.summary}`)].filter(Boolean)
+  const lines = [`## 自动记录（${records.length} 条）`, top ? `- 分类：${top}` : '', ...records.slice(-8).map(r => `- ${new Date(r.startedAt).toLocaleTimeString('zh-CN', {hour:'2-digit',minute:'2-digit'})} [${r.category}] ${r.summary}`)].filter(Boolean)
   return lines.join('\n')
 }
 
@@ -325,7 +325,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
       // 第 2 步：梳理脉络
       await tweenProgress(34, 560, controller.signal)
       advanceStep(1)
-      // 额外上下文：阅读统计 + 自动截屏记录（可选，小黑 time-line 对标）
+      // 额外上下文：阅读统计 + 自动记录（可选）
       const extraParts: string[] = []
       if (includeReading) {
         try {
@@ -344,7 +344,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
       let md: string
       const aiReady = isAIReady()
       if (!aiReady) {
-        // 无 AI 配置时直接本地生成（小黑风格模板），避免空转失败
+        // 无 AI 配置时直接本地生成（本地模板），避免空转失败
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         md = generateReportMarkdown(selected as any, range, title)
         try { trackReportAttempt(true) } catch { /* ignore */ }
@@ -635,7 +635,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                   )}
                 </div>
 
-                {/* 分类预览（小黑风格） */}
+                {/* 分类预览 */}
                 {localSummary && selected.length > 0 && (
                   <div className="mt-3 rounded-sm border border-line bg-subtle px-3 py-2.5">
                     <div className="mb-2 flex items-center justify-between text-sm">
@@ -653,7 +653,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                   </div>
                 )}
 
-                {/* 自动截屏记录开关 */}
+                {/* 自动记录开关 */}
                 <button
                   type="button"
                   onClick={() => setIncludeCapture((v) => !v)}
@@ -667,7 +667,7 @@ export default function GenerateModal({ open, presetType, regenerateTarget, onCl
                   >
                     {includeCapture && <Check size={12} strokeWidth={3} className="text-white" />}
                   </span>
-                  附带自动截屏时间线（分类+摘要）
+                  附带自动记录时间线（分类+摘要）
                 </button>
 
                 {/* 阅读统计开关 */}

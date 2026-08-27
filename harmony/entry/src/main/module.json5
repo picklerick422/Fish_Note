@@ -6,12 +6,29 @@
     "mainElement": "EntryAbility",
     "deviceTypes": [
       "2in1",
-      "tablet"
+      "tablet",
+      "phone"
     ],
     "requestPermissions": [
       {
         // OpenAI 兼容 API 联网（system_grant，无需弹窗）；内置 mock 引擎不联网
         "name": "ohos.permission.INTERNET"
+      },
+      {
+        "name": "ohos.permission.CUSTOM_SCREEN_CAPTURE",
+        "reason": "$string:custom_screen_capture_reason",
+        "usedScene": {
+          "abilities": ["EntryAbility"],
+          "when": "inuse"
+        }
+      },
+      {
+        "name": "ohos.permission.KEEP_BACKGROUND_RUNNING",
+        "reason": "$string:keep_background_running_reason",
+        "usedScene": {
+          "abilities": ["EntryAbility"],
+          "when": "inuse"
+        }
       }
     ],
     "deliveryWithInstall": true,
@@ -27,6 +44,7 @@
         "startWindowIcon": "$media:startIcon",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
+        "backgroundModes": ["dataTransfer"],
         "skills": [
           {
             "entities": [

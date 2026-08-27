@@ -1,6 +1,6 @@
 /**
- * 前台专注追踪 — Web 版 app_tracker.ts
- * 移植小黑 `tick()/flush()` 思路：记录在各「焦点」停留的时长
+ * 前台专注追踪
+ * 记录在各「焦点」停留的时长
  * 焦点 key：路由（/notes, /knowledge…）+ 笔记本/分类（notebook:xxx / category:开发）
  * 触发：路由变化、便签选中变化、visibilityChange、60s 心跳
  */
@@ -31,12 +31,12 @@ export function setFocusKey(key: string, label?: string) {
   currentStart = now
 }
 
-/** 心跳：同小黑 tick() 的 max_instances=1 语义，60s 兜底冲正（即使用户不切换页面，也能产生时长） */
+/** 心跳：60s 兜底冲正（即使用户不切换页面，也能产生时长） */
 function heartbeatTick() {
   if (!currentKey || !currentStart) return
   const now = new Date()
   const elapsed = (now.getTime() - currentStart.getTime()) / 1000
-  // 超过 60s 未切换，切片为 60s 一段并续期，避免单段过长（小黑 interval=60s）
+  // 超过 60s 未切换，切片为 60s 一段并续期，避免单段过长
   if (elapsed >= 60) {
     const splitEnd = new Date(currentStart.getTime() + 60000)
     try { useFocusStore.getState().pushSession(currentKey, currentLabel ?? currentKey, nowIso(currentStart), nowIso(splitEnd), 60) } catch { /* ignore */ }
@@ -92,7 +92,7 @@ function onVisibility() {
 }
 function onBeforeUnload() { flush() }
 
-/** 清理旧会话（启动时调用，复刻小黑 keep_days=7 / max=2000） */
+/** 清理旧会话（启动时调用，保留 7 天 / 最多 2000 条） */
 export function cleanupFocus(keepDays = 7, maxCount = 2000): number {
   try { return useFocusStore.getState().clearOld(keepDays, maxCount) } catch { return 0 }
 }

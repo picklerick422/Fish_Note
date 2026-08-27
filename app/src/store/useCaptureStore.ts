@@ -13,7 +13,9 @@ export interface CaptureRecord {
   confidence: number
   source: 'screenshot' | 'manual'
   screenshotDataUrl?: string // 可选，PRESERVE=true 时保留（注意配额）
-  details?: string // JSON.stringify({ provider, model, app, windowTitle })
+  /** 缩略图（JPEG 0.6 / 512px 边），按 B 方案持久化，最多 12 张（auto 8 + manual 4） */
+  screenshotThumb?: string
+  details?: string // JSON.stringify({ provider, model, app, windowTitle, captureSource, captureErr })
   createdAt: string
 }
 
@@ -24,6 +26,7 @@ interface CaptureState {
   clearOld: (keepDays?: number, maxCount?: number) => number
   remove: (id: string) => void
   clearAll: () => void
+  clearThumbs: () => number
 }
 
 export const useCaptureStore = create<CaptureState>()(
@@ -32,7 +35,22 @@ export const useCaptureStore = create<CaptureState>()(
       records: [],
       addRecord: (input) => {
         const rec: CaptureRecord = { id: uid('cap'), createdAt: new Date().toISOString(), ...input }
-        set((s) => ({ records: [...s.records, rec] }))
+        let next = [...get().records, rec]
+        // 缩略图配额：总额 12，张内 auto 8 + manual 4（B方案）
+        const withThumb = next.filter((r) => !!r.screenshotThumb)
+        if (withThumb.length > 12) {
+          // 按类型统计
+          const autoThumbs = withThumb.filter((r) => r.source === 'screenshot')
+          const manualThumbs = withThumb.filter((r) => r.source === 'manual')
+          let toEvict: CaptureRecord | undefined
+          if (autoThumbs.length > 8) toEvict = autoThumbs[0] // 最旧 auto
+          else if (manualThumbs.length > 4) toEvict = manualThumbs[0]
+          else toEvict = withThumb[0] // 总额超限，踢最旧
+          if (toEvict) {
+            next = next.map((r) => (r.id === toEvict!.id ? { ...r, screenshotThumb: undefined } : r))
+          }
+        }
+        set({ records: next })
         return rec
       },
       query: (start, end) => {
@@ -58,6 +76,12 @@ export const useCaptureStore = create<CaptureState>()(
       },
       remove: (id) => set((s) => ({ records: s.records.filter((r) => r.id !== id) })),
       clearAll: () => set({ records: [] }),
+      clearThumbs: () => {
+        const before = get().records.filter((r) => !!r.screenshotThumb).length
+        if (before === 0) return 0
+        set((s) => ({ records: s.records.map((r) => (r.screenshotThumb ? { ...r, screenshotThumb: undefined } : r)) }))
+        return before
+      },
     }),
     { name: 'sg-captures', version: 1, storage: createThrottledStorage() },
   ),

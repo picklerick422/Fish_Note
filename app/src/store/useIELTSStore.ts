@@ -62,6 +62,12 @@ interface IELTSState {
   /** 当前活跃的功能子页面 */
   activeFeature: string | null
   setActiveFeature: (feature: string | null) => void
+
+  /** 全局划选高亮文本（会话级，不持久化） */
+  highlights: string[]
+  addHighlight: (text: string) => void
+  removeHighlight: (text: string) => void
+  toggleHighlight: (text: string) => void
 }
 
 /** 定位最近一张未删除的 IELTS 计划便签（重新生成时覆盖、编辑时同步、首页取今日任务的目标）。
@@ -200,8 +206,34 @@ export const useIELTSStore = create<IELTSState>()(
 
       activeFeature: null,
       setActiveFeature: (feature) => set({ activeFeature: feature }),
+
+      // 全局划选高亮（会话级，不持久化）
+      highlights: [],
+      addHighlight: (text) =>
+        set((s) => {
+          if (s.highlights.includes(text)) return s
+          return { highlights: [...s.highlights, text] }
+        }),
+      removeHighlight: (text) =>
+        set((s) => ({ highlights: s.highlights.filter((h) => h !== text) })),
+      toggleHighlight: (text) =>
+        set((s) => {
+          const idx = s.highlights.indexOf(text)
+          if (idx >= 0) return { highlights: s.highlights.filter((_, i) => i !== idx) }
+          return { highlights: [...s.highlights, text] }
+        }),
       }
     },
-    { name: 'sg-ielts', version: 1, storage: createThrottledStorage() },
+    {
+      name: 'sg-ielts',
+      version: 1,
+      storage: createThrottledStorage(),
+      // highlights 为会话级状态，不持久化到 localStorage
+      partialize: (s) => {
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { highlights, ...rest } = s
+        return rest
+      },
+    },
   ),
 )

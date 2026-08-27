@@ -200,7 +200,7 @@ export const fmtNum = (n: number) => n.toLocaleString('en-US')
 
 /* ---------------- 导出 ---------------- */
 
-/** 小黑风格 Markdown 日报：概要 + 分类分布 + 时间线（PR-A） */
+/** Markdown 日报模板：概要 + 分类分布 + 时间线 */
 export function generateReportMarkdown(notes: ReturnType<typeof collectSources>, _range: DateRange, title: string): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const summary = summarizeDaily(notes as any)

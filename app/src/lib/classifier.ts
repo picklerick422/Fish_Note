@@ -1,10 +1,9 @@
 /**
- * 工作分类器 — 移植自 xiaohei-daily-backend/classifier.py 的 12 类关键词规则。
+ * 工作分类器 — 12 类关键词规则
  * 纯本地、无 AI 成本，用于便签自动打标签/统计分布/日报分类表。
  *
  * 规则权重：strong_keywords ×3，keywords ×1，patterns（正则）×2，最高分胜出；
  * 低于阈值或空文本 → '其他'。
- * 与小黑保持同款词表，便于未来与 Vision 摘要复用同一套分类。
  */
 
 export type WorkCategory =
@@ -154,7 +153,7 @@ function getPattern(re: string): RegExp {
   return cached
 }
 
-/** 单文本分类（与小黑 classify 完全一致的权重逻辑） */
+/** 单文本分类（权重逻辑） */
 export function classify(summary: string): WorkCategory {
   const text = (summary ?? '').trim()
   if (!text) return '其他'
@@ -213,7 +212,7 @@ export function breakdownByCategory(texts: string[]): Record<WorkCategory, numbe
   return map
 }
 
-/** 12 类展示色（与小黑报表表头一致，鱼记 Stats 复用） */
+/** 12 类展示色 */
 export const CATEGORY_COLOR: Record<WorkCategory, string> = {
   开发: '#3b82f6',
   会议: '#f59e0b',

@@ -67,9 +67,9 @@ export default function Stats() {
       {/* R4 时段 + 标签 */}
       <HourChartCard range={range} baseDelay={0.3} />
       <TopTagsCard range={range} baseDelay={0.36} />
-      {/* R4-2 专注排行（小黑 app-usage 对标） */}
+      {/* R4-2 专注排行 */}
       <FocusUsageCard range={range} baseDelay={0.38} />
-      {/* R4-3 截屏时间线（小黑 timeline 对标） */}
+      {/* R4-3 截屏时间线 */}
       <CaptureTimelineCard range={range} baseDelay={0.42} />
       {/* R5 成就墙 */}
       <AchievementWall baseDelay={0.4} />

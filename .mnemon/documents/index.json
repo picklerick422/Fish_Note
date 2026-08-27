@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "documents": [
+    {
+      "id": "e89fbb4c-b7f2-4914-bde4-8881babe6686",
+      "title": "IELTS Part 1 口语练习交互重设计",
+      "description": "补丁7-14：弹窗侧栏停靠、编辑/回退/复制、草稿恢复、题库对话流重排、润色状态机",
+      "status": "active",
+      "filename": "ielts-part-1-e89fbb4c.md",
+      "relativePath": "documents/active/ielts-part-1-e89fbb4c.md",
+      "sourcePaths": [
+        "app/src/pages/fish-assistant/SpeakingChat.tsx",
+        "app/src/pages/fish-assistant/speaking.ts",
+        "app/src/pages/fish-assistant/SpeakingTab.tsx",
+        "app/src/ai/provider.ts",
+        "app/src/ai/openaiProvider.ts",
+        "app/src/ai/mockEngine.ts"
+      ],
+      "sessionIds": [
+        "f3c6792b-64da-47b9-bf26-5fa259c98c38",
+        "49c2ba6c-08df-4619-91c7-ff8c8bc6dbc7",
+        "7d4de39a-51a6-45d6-b9cb-2d2402fe0cbd",
+        "6ed63206-2981-4025-a678-e1f51759f397",
+        "588b0782-a41a-4ec5-9f81-43d31e21f606",
+        "48509faa-a557-4e71-b936-975a024b506f",
+        "66f1843d-a040-4103-828a-d05bd8e3f083",
+        "5b43ccf1-aa00-4793-b1d4-88185d0b1cbc",
+        "7127dd97-77e2-4ea2-b083-26261ed96486"
+      ],
+      "createdAt": "2026-08-22T02:15:02.360Z",
+      "updatedAt": "2026-08-24T03:15:18.295Z",
+      "lastAccessedAt": "2026-08-27T13:36:56.925Z",
+      "revision": 10,
+      "contentHash": "8b40a9f0d507dbf601b9f649ef42a5fc13375f344338a7e29360453cdf2a9086",
+      "sizeBytes": 6528,
+      "memoryBodyIds": []
+    },
+    {
+      "id": "98fd8d83-9580-4da8-8149-70e5aaccb3e2",
+      "title": "Harmony 截屏 URL scheme 桥架构（round4 修复记录）",
+      "description": "javaScriptProxy asyncMethodList 设备不稳定 bug 及 URL scheme 桥替代方案",
+      "status": "active",
+      "filename": "harmony-url-scheme-round4-98fd8d83.md",
+      "relativePath": "documents/active/harmony-url-scheme-round4-98fd8d83.md",
+      "sourcePaths": [
+        "app/src/lib/screenCapture.ts",
+        "harmony/entry/src/main/ets/pages/Index.ets",
+        "app/src/pages/settings/CaptureSection.tsx",
+        "app/src/lib/captureCollector.ts"
+      ],
+      "sessionIds": [
+        "77c967c1-5d98-4849-87ec-6ea8062a5175"
+      ],
+      "createdAt": "2026-08-27T13:22:03.034Z",
+      "updatedAt": "2026-08-27T13:22:03.034Z",
+      "lastAccessedAt": "2026-08-27T13:36:56.925Z",
+      "revision": 1,
+      "contentHash": "136ca2b6fb672b2cf7a49459fd6ec101bfe9978a8f41bbfec5dcc75e56053498",
+      "sizeBytes": 4002,
+      "memoryBodyIds": []
+    },
+    {
+      "id": "4df3c4a5-f428-44a3-b0ef-fc690eafe107",
+      "title": "IELTS 全局划选菜单与范文双语对照",
+      "description": "雅思模式划选→词汇闪卡/高亮 + EssayAnalysis 双语对照功能设计与实现记录",
+      "status": "active",
+      "filename": "ielts-4df3c4a5.md",
+      "relativePath": "documents/active/ielts-4df3c4a5.md",
+      "sourcePaths": [
+        "app/src/pages/fish-assistant/TextSelectionMenu.tsx",
+        "app/src/pages/fish-assistant/HighlightText.tsx",
+        "app/src/store/useIELTSStore.ts",
+        "app/src/pages/fish-assistant/EssayAnalysis.tsx",
+        "app/src/pages/fish-assistant/index.tsx"
+      ],
+      "sessionIds": [
+        "74aa29d0-96bd-4a9a-9491-d79dfde6e577"
+      ],
+      "createdAt": "2026-08-27T13:50:43.602Z",
+      "updatedAt": "2026-08-27T13:50:43.602Z",
+      "lastAccessedAt": "2026-08-27T13:50:43.602Z",
+      "revision": 1,
+      "contentHash": "5649823a0bca59206a261987071a0a0f45b0cebabe5ed6bc4b4775288341f664",
+      "sizeBytes": 3091,
+      "memoryBodyIds": []
+    }
+  ]
+}

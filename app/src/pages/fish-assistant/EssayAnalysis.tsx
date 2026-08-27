@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Sparkles } from 'lucide-react'
+import { Languages, Sparkles } from 'lucide-react'
 import type { AnalysisLevel, ModelEssayAnalysisItem, ModelEssayAnalysisRecord, WritingEssay } from '@/types'
+import { getAIProvider } from '@/ai'
 import { cn } from '@/lib/utils'
 import { CardHead, ChipGroup, CountPill, EASE, FeatureCard } from './ui'
 import EssayHistoryList from './EssayHistoryList'
@@ -87,6 +88,14 @@ function normalize(s: string): string {
   return s.trim().replace(/^["'“”‘’\s]+|["'“”‘’\s]+$/g, '').toLowerCase()
 }
 
+/** 将翻译文本按句子切分（中文句末标点：。！？； + 换行） */
+function splitTranslationToSentences(text: string): string[] {
+  return text
+    .split(/(?<=[。！？；\n])\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+}
+
 /** 定位一条解析所在句：优先用 AI 返回的 sentenceIndex（校验该句包含 excerpt），
  *  对不上/缺失时在全文句子里字符串匹配兜底；找不到返回 null（该条无原文标注） */
 function locateSentence(item: ModelEssayAnalysisItem, sentences: string[]): number | null {
@@ -123,6 +132,46 @@ export default function EssayAnalysis({
   const [activeIdx, setActiveIdx] = useState<number | null>(null)
   // 切换解析记录时复位联动高亮
   useEffect(() => setActiveIdx(null), [record?.id])
+
+  /* ── 双语对照（范文全文翻译）── */
+  const [bilingual, setBilingual] = useState(false)
+  const [essayTranslation, setEssayTranslation] = useState<string | null>(null)
+  const [transPending, setTransPending] = useState(false)
+  const [transError, setTransError] = useState(false)
+
+  // 切换解析记录时复位翻译状态
+  useEffect(() => {
+    setBilingual(false)
+    setEssayTranslation(null)
+    setTransPending(false)
+    setTransError(false)
+  }, [record?.id])
+
+  const recordRef = useRef(record)
+  useEffect(() => { recordRef.current = record }, [record])
+
+  /** 懒翻译：对范文全文调 AI 翻译，结果按记录 id 隔离 */
+  const translateEssay = useCallback(async () => {
+    const r = recordRef.current
+    if (!r?.modelEssay?.trim()) return
+    setTransPending(true)
+    setTransError(false)
+    try {
+      const [t] = await getAIProvider().translate([r.modelEssay])
+      if (t?.trim()) setEssayTranslation(t.trim())
+    } catch {
+      setTransError(true)
+    } finally {
+      setTransPending(false)
+    }
+  }, [])
+
+  // 双语开启且缺翻译 → 自动补齐
+  useEffect(() => {
+    if (bilingual && !essayTranslation && !transPending && !transError) {
+      void translateEssay()
+    }
+  }, [bilingual, essayTranslation, transPending, transError, translateEssay])
 
   // 防御排序：模型已按由简入深返回，客户端再兜底一次
   const items = useMemo(() => {
@@ -273,8 +322,94 @@ export default function EssayAnalysis({
       <FeatureCard span="col-span-12 xl:col-span-5" index={1} compact>
         <CardHead
           title="范文全文"
-          aside={<CountPill>{located ? located.sentences.length : 0} 句</CountPill>}
+          aside={
+            <div className="flex items-center gap-2">
+              <CountPill>{located ? located.sentences.length : 0} 句</CountPill>
+              <button
+                onClick={() => setBilingual((b) => !b)}
+                aria-pressed={bilingual}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                  bilingual
+                    ? 'border-ai-400 bg-ai-50 text-ai-600'
+                    : 'border-line-strong text-ink-500 hover:border-ai-400 hover:bg-subtle hover:text-ink-700',
+                )}
+              >
+                <Languages size={12} />
+                双语对照
+              </button>
+            </div>
+          }
         />
+        {bilingual ? (
+          /* 双语对照：左右双栏（英文句子 | 中文翻译），共用同一滚动容器 */
+          <div className="mt-3 grid max-h-[58dvh] grid-cols-2 gap-3 overflow-y-auto pr-1">
+            {/* 英文侧 */}
+            <div className="space-y-1">
+              <p className="mb-2 text-xs font-medium text-ink-400">英文</p>
+              {located?.sentences.map((s, si) => {
+                const itemIdx = located.itemAtSent.get(si)
+                const num = itemIdx !== undefined ? located.numOf[itemIdx] : undefined
+                const isActive = itemIdx !== undefined && activeIdx === itemIdx
+                return (
+                  <div
+                    key={si}
+                    ref={(el) => { sentRefs.current[si] = el }}
+                    className={cn(
+                      'flex items-start gap-2 rounded-md px-2 py-1.5 transition-colors',
+                      itemIdx !== undefined && 'bg-ai-50/50',
+                      isActive && 'bg-ai-100 ring-1 ring-ai-400',
+                    )}
+                  >
+                    {num !== undefined && (
+                      <button
+                        onClick={() => handleSentClick(si)}
+                        title={`跳转到解析 ${num + 1}`}
+                        className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ai-500 text-2xs font-bold text-white transition-colors hover:bg-ai-600"
+                      >
+                        {num + 1}
+                      </button>
+                    )}
+                    <p className={cn('text-sm leading-relaxed text-ink-700', located.paraStarts[si] && 'pt-2')}>
+                      {s}
+                    </p>
+                  </div>
+                )
+              })}
+            </div>
+            {/* 中文侧 */}
+            <div className="space-y-1 border-l border-line pl-3">
+              <p className="mb-2 text-xs font-medium text-ink-400">中文</p>
+              {transPending ? (
+                <p className="py-6 text-center text-sm text-ink-400 animate-pulse">翻译中…</p>
+              ) : transError ? (
+                <div className="py-6 text-center">
+                  <p className="text-sm text-ink-400">翻译失败</p>
+                  <button
+                    onClick={() => { setTransError(false); void translateEssay() }}
+                    className="mt-1 text-xs text-ai-500 hover:underline"
+                  >
+                    重试
+                  </button>
+                </div>
+              ) : essayTranslation ? (
+                splitTranslationToSentences(essayTranslation).map((s, i) => (
+                  <p
+                    key={i}
+                    className={cn(
+                      'text-sm leading-relaxed text-ink-700',
+                      i === 0 && 'pt-2',
+                    )}
+                  >
+                    {s}
+                  </p>
+                ))
+              ) : (
+                <p className="py-6 text-center text-sm text-ink-400">暂无翻译</p>
+              )}
+            </div>
+          </div>
+        ) : (
         <div className="mt-3 max-h-[58dvh] overflow-y-auto pr-1">
           <div className="space-y-1">
             {located?.sentences.map((s, si) => {
@@ -316,6 +451,7 @@ export default function EssayAnalysis({
             )}
           </div>
         </div>
+        )}
       </FeatureCard>
 
       <FeatureCard span="col-span-12 xl:col-span-7" index={2} compact>

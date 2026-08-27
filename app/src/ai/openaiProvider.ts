@@ -560,7 +560,7 @@ class OpenAIProvider implements AIProvider {
     return { answer, sources, thinkingSteps: steps }
   }
 
-  /* ---------------- 截屏视觉分析（对标小黑 Vision） ---------------- */
+  /* ---------------- 截屏视觉分析 ---------------- */
 
   async analyzeScreenshot(input: AnalyzeScreenshotInput, opts?: StreamOptions): Promise<AnalyzeScreenshotResult> {
     const { baseURL, apiKey, model } = cfg()
@@ -615,7 +615,7 @@ class OpenAIProvider implements AIProvider {
         : '{"title": "...", "summary": "...", "points": ["..."], "keywords": ["..."], "category": "..."}'
     const systemPrompt =
       `你是「FishNote」的知识整理助手。把用户提供的原始素材按「${lv.label}」级别提炼为一张知识卡片（适合沉淀与后续检索）。\n` +
-      '隐私脱敏（与小黑一致，优先级高于信息保留）：\n' +
+      '隐私脱敏（优先级高于信息保留）：\n' +
       '- 不输出联系人昵称/群名/账号、手机号、邮箱、身份证、银行卡、地址、验证码、密码、Token、API Key、Cookie、完整链接/订单号\n' +
       '- 不逐字复述聊天原文：若素材含微信/飞书/钉钉/Slack/邮件等沟通内容，只提炼「工作主题/任务方向/待办结论」，不写对方原话\n' +
       '- 私人闲聊（家庭/情感/生活琐事）只概括为「私人沟通已脱敏，不纳入知识」\n' +

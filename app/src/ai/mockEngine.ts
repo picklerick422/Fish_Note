@@ -706,7 +706,7 @@ class MockEngine implements AIProvider {
     const level = input.level ?? DEFAULT_KNOWLEDGE_LEVEL
     const lv = KNOWLEDGE_LEVELS.find((l) => l.value === level) ?? KNOWLEDGE_LEVELS[1]
     let raw = input.raw.trim()
-    // 轻量脱敏：手机号/邮箱/长链接占位（与小黑 prompt 对齐，mock 演示）
+    // 轻量脱敏：手机号/邮箱/长链接占位（mock 演示）
     raw = raw.replace(/1[3-9]\d{9}/g, '[手机号已脱敏]').replace(/[\w.-]+@[\w.-]+\.\w+/g, '[邮箱已脱敏]').replace(/https?:\/\/[^\s]{12,}/g, '[链接已脱敏]')
     // 标题：首个 # 标题，否则首行
     const titleLine = raw.split('\n').find((l) => l.trim().startsWith('#'))?.replace(/^#+\s*/, '').trim()
@@ -744,7 +744,7 @@ class MockEngine implements AIProvider {
     return draft
   }
 
-  /* ---------------- 截屏视觉分析（mock 模拟小黑 Vision） ---------------- */
+  /* ---------------- 截屏视觉分析（mock） ---------------- */
 
   async analyzeScreenshot(input: AnalyzeScreenshotInput, opts?: StreamOptions): Promise<AnalyzeScreenshotResult> {
     await sleep(600)

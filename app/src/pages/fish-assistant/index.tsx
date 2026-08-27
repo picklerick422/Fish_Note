@@ -32,6 +32,7 @@ import { useIELTSStore } from '@/store/useIELTSStore'
 import { useVocabStore } from '@/store/useVocabStore'
 import type { ChatMessage, KnowledgeLevel } from '@/types'
 import IELTSWelcome from './IELTSWelcome'
+import TextSelectionMenu from './TextSelectionMenu'
 import BookScene, { type BookPhase } from './BookScene'
 import FeatureShell from './FeatureShell'
 import WritingTab, { type WritingTabHandle } from './WritingTab'
@@ -615,6 +616,8 @@ export default function FishAssistant() {
             >
               {renderFeature()}
             </FeatureShell>
+            {/* 全局划选菜单：雅思模式下选中文字可保存到词汇闪卡或高亮 */}
+            <TextSelectionMenu enabled={ieltsEnabled} />
           </div>
         )}
       </AnimatePresence>

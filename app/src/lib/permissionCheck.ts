@@ -1,12 +1,12 @@
 /**
- * 启动自检 + 壁纸清理 — 移植小黑 permission_check.py + main.py _cleanup_wallpaper_records
+ * 启动自检 + 壁纸清理
  * Web 侧简化：无 Laplacian/锐利边缘，仅靠摘要关键词 + 占位图大小判断壁纸/无效截屏
  */
 
 import { useCaptureStore } from '@/store/useCaptureStore'
 import { captureScreen } from '@/lib/screenCapture'
 
-// 与小黑一致的壁纸垃圾关键词（权限未生效时截图只剩壁纸，Vision 会误判为壁纸描述）
+// 壁纸垃圾关键词（权限未生效时截图可能为壁纸，Vision 会误判为壁纸描述）
 export const WALLPAPER_KEYWORDS = ['壁纸', '系统桌面', '无正在进行的', '窗口被一张风景壁纸', '截图占位', '1x1', 'placeholder'] as const
 
 /** 清理历史壁纸垃圾记录，返回删除条数 */

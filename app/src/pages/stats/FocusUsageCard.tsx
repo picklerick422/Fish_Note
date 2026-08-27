@@ -18,7 +18,7 @@ function fmtSec(sec: number): string {
   return rm ? `${h}h ${rm}min` : `${h}h`
 }
 
-/** R4 扩展 · 专注时长排行（Web 版 app-usage，对标小黑 GET /api/app-usage） */
+/** 专注时长排行 */
 export default function FocusUsageCard({ range, baseDelay = 0.38 }: FocusUsageCardProps) {
   const sessions = useFocusStore((s) => s.sessions)
   const usage = useFocusStore((s) => s.usageByKey)
@@ -57,7 +57,7 @@ export default function FocusUsageCard({ range, baseDelay = 0.38 }: FocusUsageCa
       {data.length === 0 ? (
         <div className="mt-4 flex h-[200px] flex-col items-center justify-center gap-2 rounded-md border border-dashed border-line-strong px-4 text-center">
           <span className="text-body text-ink-400">多逛逛不同页面，这里会长出你的专注足迹</span>
-          <span className="text-sm text-ink-300">数据来自 60s 心跳切片，切换页面/标签可见性自动记录（复刻小黑 tick 语义）</span>
+          <span className="text-sm text-ink-300">数据来自 60s 心跳切片，切换页面/标签可见性自动记录</span>
         </div>
       ) : (
         <ul className="mt-4 flex flex-col gap-[13px]">
