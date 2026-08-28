@@ -1,14 +1,14 @@
 /**
- * 高亮文本组件：将文本中的高亮片段用 <mark> 标签包裹显示。
- * 用于雅思模式下全局划选高亮的视觉呈现。
+ * 高亮文本组件：自动从 IELTS store 读取高亮列表，
+ * 将文本中的匹配片段用 <mark> 标签包裹显示。
+ * 用法：<HighlightText text={sentence} />
  */
 import { useMemo } from 'react'
+import { useIELTSStore } from '@/store/useIELTSStore'
 
 interface HighlightTextProps {
   /** 原始文本 */
   text: string
-  /** 需要高亮的文本片段列表 */
-  highlights: string[]
   /** 额外的容器 className */
   className?: string
 }
@@ -18,7 +18,9 @@ function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-export default function HighlightText({ text, highlights, className }: HighlightTextProps) {
+export default function HighlightText({ text, className }: HighlightTextProps) {
+  const highlights = useIELTSStore((s) => s.highlights)
+
   const parts = useMemo(() => {
     if (!highlights.length || !text) return [{ text, hl: false }]
 
@@ -45,6 +47,11 @@ export default function HighlightText({ text, highlights, className }: Highlight
 
     return result.length > 0 ? result : [{ text, hl: false }]
   }, [text, highlights])
+
+  // 无高亮时直接返回原文（零开销）
+  if (parts.length === 1 && !parts[0].hl) {
+    return <>{text}</>
+  }
 
   return (
     <span className={className}>

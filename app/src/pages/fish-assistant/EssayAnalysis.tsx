@@ -6,6 +6,7 @@ import { getAIProvider } from '@/ai'
 import { cn } from '@/lib/utils'
 import { CardHead, ChipGroup, CountPill, EASE, FeatureCard } from './ui'
 import EssayHistoryList from './EssayHistoryList'
+import HighlightText from './HighlightText'
 
 /** 难度分级：标签 + 说明 + 卡片/标签配色（全部走令牌，深浅色自适应） */
 const LEVEL_LABELS: Record<AnalysisLevel, string> = { basic: '入门', advanced: '进阶', expert: '高阶' }
@@ -342,72 +343,66 @@ export default function EssayAnalysis({
           }
         />
         {bilingual ? (
-          /* 双语对照：左右双栏（英文句子 | 中文翻译），共用同一滚动容器 */
-          <div className="mt-3 grid max-h-[58dvh] grid-cols-2 gap-3 overflow-y-auto pr-1">
-            {/* 英文侧 */}
-            <div className="space-y-1">
-              <p className="mb-2 text-xs font-medium text-ink-400">英文</p>
-              {located?.sentences.map((s, si) => {
-                const itemIdx = located.itemAtSent.get(si)
-                const num = itemIdx !== undefined ? located.numOf[itemIdx] : undefined
-                const isActive = itemIdx !== undefined && activeIdx === itemIdx
-                return (
-                  <div
-                    key={si}
-                    ref={(el) => { sentRefs.current[si] = el }}
-                    className={cn(
-                      'flex items-start gap-2 rounded-md px-2 py-1.5 transition-colors',
-                      itemIdx !== undefined && 'bg-ai-50/50',
-                      isActive && 'bg-ai-100 ring-1 ring-ai-400',
-                    )}
-                  >
-                    {num !== undefined && (
-                      <button
-                        onClick={() => handleSentClick(si)}
-                        title={`跳转到解析 ${num + 1}`}
-                        className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ai-500 text-2xs font-bold text-white transition-colors hover:bg-ai-600"
+          /* 双语对照：每句英文下方紧跟中文译文 */
+          <div className="mt-3 max-h-[58dvh] overflow-y-auto pr-1">
+            {transPending ? (
+              <p className="py-6 text-center text-sm text-ink-400 animate-pulse">翻译中…</p>
+            ) : transError ? (
+              <div className="py-6 text-center">
+                <p className="text-sm text-ink-400">翻译失败</p>
+                <button
+                  onClick={() => { setTransError(false); void translateEssay() }}
+                  className="mt-1 text-xs text-ai-500 hover:underline"
+                >
+                  重试
+                </button>
+              </div>
+            ) : essayTranslation ? (() => {
+              const zhSents = splitTranslationToSentences(essayTranslation)
+              return (
+                <div className="space-y-1">
+                  {located?.sentences.map((s, si) => {
+                    const itemIdx = located.itemAtSent.get(si)
+                    const num = itemIdx !== undefined ? located.numOf[itemIdx] : undefined
+                    const isActive = itemIdx !== undefined && activeIdx === itemIdx
+                    const zh = zhSents[si]
+                    return (
+                      <div
+                        key={si}
+                        ref={(el) => { sentRefs.current[si] = el }}
+                        className={cn(
+                          'rounded-md px-2 py-1.5 transition-colors',
+                          itemIdx !== undefined && 'bg-ai-50/50',
+                          isActive && 'bg-ai-100 ring-1 ring-ai-400',
+                        )}
                       >
-                        {num + 1}
-                      </button>
-                    )}
-                    <p className={cn('text-sm leading-relaxed text-ink-700', located.paraStarts[si] && 'pt-2')}>
-                      {s}
-                    </p>
-                  </div>
-                )
-              })}
-            </div>
-            {/* 中文侧 */}
-            <div className="space-y-1 border-l border-line pl-3">
-              <p className="mb-2 text-xs font-medium text-ink-400">中文</p>
-              {transPending ? (
-                <p className="py-6 text-center text-sm text-ink-400 animate-pulse">翻译中…</p>
-              ) : transError ? (
-                <div className="py-6 text-center">
-                  <p className="text-sm text-ink-400">翻译失败</p>
-                  <button
-                    onClick={() => { setTransError(false); void translateEssay() }}
-                    className="mt-1 text-xs text-ai-500 hover:underline"
-                  >
-                    重试
-                  </button>
+                        <div className="flex items-start gap-2">
+                          {num !== undefined && (
+                            <button
+                              onClick={() => handleSentClick(si)}
+                              title={`跳转到解析 ${num + 1}`}
+                              className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ai-500 text-2xs font-bold text-white transition-colors hover:bg-ai-600"
+                            >
+                              {num + 1}
+                            </button>
+                          )}
+                          <p className={cn('text-sm leading-relaxed text-ink-700', located.paraStarts[si] && 'pt-2')}>
+                            <HighlightText text={s} />
+                          </p>
+                        </div>
+                        {zh && (
+                          <p className="mt-0.5 pl-7 text-sm leading-relaxed text-ink-400">
+                            {zh}
+                          </p>
+                        )}
+                      </div>
+                    )
+                  })}
                 </div>
-              ) : essayTranslation ? (
-                splitTranslationToSentences(essayTranslation).map((s, i) => (
-                  <p
-                    key={i}
-                    className={cn(
-                      'text-sm leading-relaxed text-ink-700',
-                      i === 0 && 'pt-2',
-                    )}
-                  >
-                    {s}
-                  </p>
-                ))
-              ) : (
-                <p className="py-6 text-center text-sm text-ink-400">暂无翻译</p>
-              )}
-            </div>
+              )
+            })() : (
+              <p className="py-6 text-center text-sm text-ink-400">暂无翻译</p>
+            )}
           </div>
         ) : (
         <div className="mt-3 max-h-[58dvh] overflow-y-auto pr-1">
@@ -441,7 +436,7 @@ export default function EssayAnalysis({
                       located.paraStarts[si] && 'pt-2',
                     )}
                   >
-                    {s}
+                    <HighlightText text={s} />
                   </p>
                 </div>
               )
@@ -551,7 +546,7 @@ function AnalysisItemCard({
         </span>
         <span className="text-2xs text-ink-400">{LEVEL_DESC[item.level]}</span>
       </div>
-      <p className="text-sm leading-relaxed text-ink-400 italic">"{item.excerpt}"</p>
+      <p className="text-sm leading-relaxed text-ink-400 italic">"<HighlightText text={item.excerpt} />"</p>
       <p className="mt-2 text-md font-medium leading-relaxed text-ink-900">
         <span className="mr-1.5 text-ink-400">亮点：</span>
         {item.highlight}

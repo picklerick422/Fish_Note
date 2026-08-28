@@ -77,6 +77,16 @@ let nativeCollectorInterval: number = 60
 /** 短时挂起延迟信息 */
 let backgroundSuspendInfo: backgroundTaskManager.DelaySuspendInfo | undefined = undefined
 let continuousRunning: boolean = false
+/** 原生侧保活心跳定时器（30s 一次，向 Web 报告原生采集链路存活；Web 据此发现后台被清） */
+let heartbeatTimer: number | undefined = undefined
+/** 保活看门狗定时器（60s 周期：任务失联重连 + 15min 周期续签常驻任务） */
+let keepaliveWatchdogTimer: number | undefined = undefined
+/** Web 是否请求过后台保活（看门狗据此自愈/续签） */
+let keepaliveRequested: boolean = false
+/** 最近一次常驻任务注册时间（周期续签用） */
+let keepaliveLastRefresh: number = 0
+/** 看门狗重入保护 */
+let watchdogTicking: boolean = false
 
 
 
@@ -641,6 +651,7 @@ class FishNoteShell {
           this.nativeCollecting = false
         }
       }, sec * 1000)
+      this.ensureHeartbeat()
       return true
     } catch (e) {
       const err = e as BusinessError
@@ -656,19 +667,43 @@ class FishNoteShell {
       hilog.info(DOMAIN, TAG, 'stopNativeCollector')
     }
     this.nativeCollecting = false
+    this.stopHeartbeat()
+  }
+
+  /** 保活心跳：30s 一次向 Web 推送「原生链路存活」，Web 侧据此检测后台被清/任务被收 */
+  private ensureHeartbeat(): void {
+    if (heartbeatTimer !== undefined) return
+    heartbeatTimer = setInterval(() => {
+      if (!webController) return
+      webController.runJavaScript(`window.__fishNativeHeartbeat && window.__fishNativeHeartbeat(Date.now())`, (err) => {
+        if (err) hilog.warn(DOMAIN, TAG, 'heartbeat push failed')
+      })
+    }, 30_000) as number
+    hilog.info(DOMAIN, TAG, 'ensureHeartbeat started')
+  }
+
+  private stopHeartbeat(): void {
+    if (heartbeatTimer !== undefined) {
+      clearInterval(heartbeatTimer)
+      heartbeatTimer = undefined
+    }
   }
 
   isNativeCollecting(): boolean {
     return nativeCollectorTimer !== undefined
   }
 
-  // ===== 后台保活（M档：常驻通知 + 短时兜底）=====
+  // ===== 后台保活（M档：常驻通知 + 看门狗自愈续签 + 短时兜底）=====
   async requestBackgroundRunning(): Promise<boolean> {
+    keepaliveRequested = true
     if (!shellContext) {
       hilog.warn(DOMAIN, TAG, 'requestBackgroundRunning: shellContext not ready')
       return false
     }
-    if (continuousRunning) return true
+    if (continuousRunning) {
+      this.ensureKeepaliveWatchdog()
+      return true
+    }
     try {
       const wantAgentInfo: wantAgent.WantAgentInfo = {
         wants: [{ bundleName: shellContext.applicationInfo.name, abilityName: 'EntryAbility' }],
@@ -679,26 +714,33 @@ class FishNoteShell {
       const wa: WantAgent = await wantAgent.getWantAgent(wantAgentInfo)
       await backgroundTaskManager.startBackgroundRunning(shellContext, backgroundTaskManager.BackgroundMode.DATA_TRANSFER, wa)
       continuousRunning = true
+      keepaliveLastRefresh = Date.now()
       hilog.info(DOMAIN, TAG, 'requestBackgroundRunning ok')
+      this.ensureKeepaliveWatchdog()
       return true
     } catch (e) {
       const err = e as BusinessError
       hilog.warn(DOMAIN, TAG, 'requestBackgroundRunning failed %{public}d %{public}s', err.code, err.message)
+      // 短时兜底照旧；看门狗每 60s 会再尝试注册常驻任务
       try {
-        backgroundSuspendInfo = backgroundTaskManager.requestSuspendDelay('fishnote-capture', () => {
-          hilog.info(DOMAIN, TAG, 'requestSuspendDelay will timeout')
-        })
-        hilog.info(DOMAIN, TAG, 'requestSuspendDelay ok id=%{public}d delay=%{public}d', backgroundSuspendInfo.requestId, backgroundSuspendInfo.actualDelayTime)
-        return backgroundSuspendInfo.actualDelayTime > 0
+        if (!backgroundSuspendInfo) {
+          backgroundSuspendInfo = backgroundTaskManager.requestSuspendDelay('fishnote-capture', () => {
+            hilog.info(DOMAIN, TAG, 'requestSuspendDelay will timeout')
+            backgroundSuspendInfo = undefined
+          })
+          hilog.info(DOMAIN, TAG, 'requestSuspendDelay ok id=%{public}d delay=%{public}d', backgroundSuspendInfo.requestId, backgroundSuspendInfo.actualDelayTime)
+        }
       } catch (e2) {
         const err2 = e2 as BusinessError
         hilog.warn(DOMAIN, TAG, 'requestSuspendDelay failed %{public}d %{public}s', err2.code, err2.message)
-        return false
       }
+      this.ensureKeepaliveWatchdog()
+      return false
     }
   }
 
   async stopBackgroundRunning(): Promise<void> {
+    keepaliveRequested = false
     try {
       if (continuousRunning && shellContext) {
         await backgroundTaskManager.stopBackgroundRunning(shellContext)
@@ -713,6 +755,48 @@ class FishNoteShell {
     if (backgroundSuspendInfo) {
       try { backgroundTaskManager.cancelSuspendDelay(backgroundSuspendInfo.requestId) } catch {}
       backgroundSuspendInfo = undefined
+    }
+    this.stopKeepaliveWatchdog()
+  }
+
+  /** 保活看门狗：60s 周期自愈/续签（后台任务被系统收回时重注册；每 15min 周期续签降低收回概率） */
+  private ensureKeepaliveWatchdog(): void {
+    if (keepaliveWatchdogTimer !== undefined) return
+    keepaliveWatchdogTimer = setInterval(() => {
+      this.keepaliveTick()
+    }, 60_000) as number
+    hilog.info(DOMAIN, TAG, 'ensureKeepaliveWatchdog started')
+  }
+
+  private stopKeepaliveWatchdog(): void {
+    if (keepaliveWatchdogTimer !== undefined) {
+      clearInterval(keepaliveWatchdogTimer)
+      keepaliveWatchdogTimer = undefined
+    }
+  }
+
+  private async keepaliveTick(): Promise<void> {
+    if (watchdogTicking) return
+    watchdogTicking = true
+    try {
+      if (!keepaliveRequested) return
+      if (!continuousRunning) {
+        // 后台任务失联（进程内标志丢失）→ 重新注册常驻任务
+        hilog.info(DOMAIN, TAG, 'keepaliveWatchdog: task lost, re-registering')
+        await this.requestBackgroundRunning()
+        return
+      }
+      // 周期续签：DATA_TRANSFER 常驻任务每 15 分钟重新注册一次
+      if (Date.now() - keepaliveLastRefresh > 15 * 60_000) {
+        hilog.info(DOMAIN, TAG, 'keepaliveWatchdog: periodic refresh')
+        await this.stopBackgroundRunning()
+        await this.requestBackgroundRunning()
+      }
+    } catch (e) {
+      const err = e as BusinessError
+      hilog.warn(DOMAIN, TAG, 'keepaliveTick failed %{public}d %{public}s', err.code ?? -1, err.message ?? String(e))
+    } finally {
+      watchdogTicking = false
     }
   }
 

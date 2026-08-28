@@ -16,6 +16,7 @@ import MarkdownRenderer from '@/components/shared/MarkdownRenderer'
 import { notify } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { PART_LABELS } from './speaking'
+import HighlightText from './HighlightText'
 
 /** AI 辅助类型 */
 type AssistKind = 'hint' | 'outline'
@@ -492,7 +493,7 @@ export default function SpeakingChat({
                         ? 'bg-ok text-white rounded-br-[4px]'
                         : 'bg-subtle text-ink-700 rounded-bl-[4px]',
                     )}>
-                      <p className="whitespace-pre-wrap">{msg.content}</p>
+                      <p className="whitespace-pre-wrap"><HighlightText text={msg.content} /></p>
                     </div>
                   )}
 

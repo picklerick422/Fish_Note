@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Camera, Clock, Trash2, Sparkles, Images, Eye } from 'lucide-react'
 import { notify } from '@/lib/toast'
 import { useCaptureStore } from '@/store/useCaptureStore'
-import { getCaptureInterval, isEnabled, manualCapture, setCaptureInterval, setEnabled, isThumbEnabled, setThumbEnabled, type CaptureInterval } from '@/lib/captureCollector'
+import { getCaptureInterval, isEnabled, manualCapture, setCaptureInterval, setEnabled, isThumbEnabled, setThumbEnabled, getKeepaliveStatus, onKeepaliveChange, restartKeepalive, type CaptureInterval, type KeepaliveStatus } from '@/lib/captureCollector'
 import { checkCapturePermission, requestCapturePermission, openPermissionSettings } from '@/lib/screenCapture'
 import { SettingCard, GhostButton, PrimaryButton, SecondaryButton } from './controls'
 import { Switch } from '@/components/ui/switch'
@@ -21,6 +21,7 @@ export default function CaptureSection() {
   const [previewOpen, setPreviewOpen] = useState(false)
   const [thumbEnabled, setThumbEnabledState] = useState<boolean>(() => isThumbEnabled())
   const thumbCount = useMemo(() => records.filter((r) => !!r.screenshotThumb).length, [records])
+  const [keepalive, setKeepalive] = useState<KeepaliveStatus>(() => getKeepaliveStatus())
 
   const refreshPerm = async () => {
     try {
@@ -30,6 +31,13 @@ export default function CaptureSection() {
   }
 
   useEffect(() => { void refreshPerm() }, [])
+
+  // 保活状态：事件驱动 + 5s 兜底轮询（事件只在状态变化时派发）
+  useEffect(() => {
+    const off = onKeepaliveChange((s) => setKeepalive(s))
+    const id = window.setInterval(() => setKeepalive(getKeepaliveStatus()), 5000)
+    return () => { off(); clearInterval(id) }
+  }, [])
 
   const stats = useMemo(() => {
     const today = new Date().toISOString().slice(0, 10)
@@ -123,6 +131,37 @@ export default function CaptureSection() {
             }}>请求授权</SecondaryButton>
           </div>
         )}
+
+        {/* 保活状态：原生心跳驱动，后台被清/常驻任务被收时红条提示并可一键恢复 */}
+        <div className={`rounded-md border px-3 py-2 text-sm ${keepalive === 'dead' ? 'border-red-200 bg-red-50' : 'border-line bg-subtle'}`}>
+          {enabled && keepalive === 'web' && (
+            <span className="text-ink-500">浏览器模式：页面保持打开即自动记录，关闭页面即暂停（无后台保活）。</span>
+          )}
+          {enabled && keepalive === 'ok' && (
+            <span className="flex items-center gap-2 text-emerald-700">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              后台保活运行中（常驻任务 + 定时心跳监控，心跳异常将自动恢复）
+            </span>
+          )}
+          {enabled && keepalive === 'degraded' && (
+            <span className="flex items-center gap-2 text-amber-700">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />
+              后台保活异常，正在自动恢复…
+            </span>
+          )}
+          {enabled && keepalive === 'dead' && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="min-w-0 flex-1 text-red-700">
+                后台保活已失效（常驻任务可能被系统收回），自动记录已停止。请点击右侧按钮重新开启，或在系统设置中允许鱼记后台运行。
+              </span>
+              <SecondaryButton onClick={() => {
+                restartKeepalive()
+                notify.info('正在重新开启保活…')
+              }}>重新开启保活</SecondaryButton>
+            </div>
+          )}
+          {!enabled && <span className="text-ink-400">自动记录已关闭，保活未运行。</span>}
+        </div>
 
         {/* 缩略图开关 + 预览 */}
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-subtle px-3 py-2">

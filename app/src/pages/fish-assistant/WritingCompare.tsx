@@ -5,6 +5,7 @@ import type { WritingEssay, WritingSuggestion } from '@/types'
 import { alignSuggestions } from '@/lib/essayAlign'
 import { cn } from '@/lib/utils'
 import { CardHead, ChipGroup, CountPill, EASE, FeatureCard } from './ui'
+import HighlightText from './HighlightText'
 
 /** 严重程度 → 建议卡片左侧色条 + 底色（全部走令牌，深浅色自动适配） */
 const SEVERITY_STYLES: Record<string, string> = {
@@ -168,7 +169,7 @@ export default function WritingCompare({ essay, index = 3 }: WritingCompareProps
                         topSev ? 'text-ink-700' : 'text-ink-600',
                       )}
                     >
-                      {b.text}
+                      <HighlightText text={b.text} />
                     </span>
                   </div>
                 )

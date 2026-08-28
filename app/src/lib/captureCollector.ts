@@ -25,6 +25,58 @@ let lastCaptureAt: string | null = null
 let isRunning = false
 let nativeHookInstalled = false
 
+// ===== 保活状态机（原生心跳驱动）=====
+/** 原生模式：采集由 ArkTS 定时器驱动（相对 Web 定时，后台也能跑） */
+let nativeMode = false
+/** 最近一次收到原生心跳的时间戳（__fishNativeHeartbeat），null = 尚未收到 */
+let lastNativeHeartbeatAt: number | null = null
+/** 连续心跳丢失轮数（>3 → 判定保活失效） */
+let degradedStreak = 0
+let keepaliveWatchdogId: number | null = null
+let lastEmittedKeepalive: KeepaliveStatus | null = null
+
+export type KeepaliveStatus = 'web' | 'ok' | 'degraded' | 'dead'
+
+/** 心跳丢失超过该时长判定保活异常（原生心跳 30s 一次，90s 未收到即怀疑被清） */
+const HEARTBEAT_STALE_MS = 90_000
+/** 自愈尝试轮数上限：超过则判定 dead */
+const SELF_HEAL_MAX_ROUNDS = 3
+
+export function getKeepaliveStatus(): KeepaliveStatus {
+  if (!nativeMode) return 'web'
+  if (lastNativeHeartbeatAt === null) return 'ok' // 尚未收到心跳，给宽限期
+  const age = Date.now() - lastNativeHeartbeatAt
+  if (age <= HEARTBEAT_STALE_MS) {
+    if (degradedStreak !== 0) degradedStreak = 0
+    return 'ok'
+  }
+  return degradedStreak > SELF_HEAL_MAX_ROUNDS ? 'dead' : 'degraded'
+}
+
+function emitKeepalive(status: KeepaliveStatus): void {
+  if (status === lastEmittedKeepalive) return
+  lastEmittedKeepalive = status
+  try {
+    window.dispatchEvent(new CustomEvent('fishnote:keepalive', { detail: status }))
+  } catch { /* ignore */ }
+}
+
+/** 订阅保活状态变化，返回取消函数 */
+export function onKeepaliveChange(cb: (s: KeepaliveStatus) => void): () => void {
+  const h = () => { cb(getKeepaliveStatus()) }
+  window.addEventListener('fishnote:keepalive', h)
+  return () => window.removeEventListener('fishnote:keepalive', h)
+}
+
+/** 手工自愈：重置状态并整体重启采集（重新注册后台任务 + 原生定时） */
+export function restartKeepalive(): void {
+  console.info('[capture] restartKeepalive manual')
+  degradedStreak = 0
+  lastNativeHeartbeatAt = null
+  stopCollector()
+  if (isEnabled()) startCollector()
+}
+
 export type CaptureInterval = 30 | 60 | 300
 
 const INTERVAL_STORAGE_KEY = 'sg-capture-interval'
@@ -179,6 +231,16 @@ async function runOnce(source: 'screenshot' | 'manual' = 'screenshot'): Promise<
 function installNativeHook(): void {
   if (nativeHookInstalled || typeof window === 'undefined') return
   nativeHookInstalled = true
+  // 原生保活心跳：ArkTS 每 30s push 一次，证明原生采集链路存活
+  ;(window as unknown as Record<string, unknown>).__fishNativeHeartbeat = (ts: number) => {
+    lastNativeHeartbeatAt = typeof ts === 'number' && ts > 0 ? ts : Date.now()
+    degradedStreak = 0
+    emitKeepalive(getKeepaliveStatus())
+  }
+  // 回到前台立即做一次健康检查（后台被清时第一时间发现并自愈/提示）
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void keepaliveTick(true)
+  })
   // 原生推送入口：ArkTS runJavaScript("window.__fishNativeCapturePush(JSON.parse(payload))")
   ;(window as unknown as Record<string, unknown>).__fishNativeCapturePush = (payload: unknown) => {
     try {
@@ -217,13 +279,18 @@ export function startCollector() {
   // 优先原生定时（M档）
   if (shell && typeof shell['startNativeCollector'] === 'function' && typeof shell['requestBackgroundRunning'] === 'function') {
     try {
-      // 请求常驻（失败自动降级短时）
+      // 请求常驻（失败自动降级短时；保活看门狗在原生侧持续自愈续签）
       void (shell['requestBackgroundRunning'] as () => Promise<boolean>)().then((ok) => {
         console.info('[capture] requestBackgroundRunning', ok)
       }).catch(() => {})
       void (shell['startNativeCollector'] as (n: number) => Promise<boolean>)(sec).then((ok) => {
         if (ok) {
+          nativeMode = true
+          lastNativeHeartbeatAt = null
+          degradedStreak = 0
           console.info('[capture] native collector started', sec)
+          ensureKeepaliveWatchdog()
+          emitKeepalive(getKeepaliveStatus())
           return
         }
         // 原生启动失败，回退 Web 定时
@@ -238,6 +305,11 @@ export function startCollector() {
 }
 
 function fallbackWeb(sec: number): void {
+  nativeMode = false
+  stopKeepaliveWatchdog()
+  lastNativeHeartbeatAt = null
+  degradedStreak = 0
+  emitKeepalive('web')
   if (intervalId !== null) return
   void runOnce('screenshot')
   intervalId = window.setInterval(() => { void runOnce('screenshot') }, sec * 1000) as unknown as number
@@ -256,7 +328,47 @@ export function stopCollector() {
     clearInterval(intervalId)
     intervalId = null
   }
+  nativeMode = false
+  stopKeepaliveWatchdog()
+  lastNativeHeartbeatAt = null
+  degradedStreak = 0
+  emitKeepalive('web')
   console.info('[capture] stopped')
+}
+
+/** 保活看门狗：15s 一轮，检查原生心跳；超时后先自愈（重启采集），连续失败标记 dead */
+function ensureKeepaliveWatchdog(): void {
+  if (keepaliveWatchdogId !== null) return
+  keepaliveWatchdogId = window.setInterval(() => { void keepaliveTick(false) }, 15_000) as unknown as number
+}
+
+function stopKeepaliveWatchdog(): void {
+  if (keepaliveWatchdogId !== null) {
+    clearInterval(keepaliveWatchdogId)
+    keepaliveWatchdogId = null
+  }
+}
+
+async function keepaliveTick(immediate: boolean): Promise<void> {
+  if (!isEnabled() || !nativeMode) return
+  if (lastNativeHeartbeatAt === null) {
+    // 原生刚启动，给 90s 宽限等首个心跳
+    emitKeepalive(getKeepaliveStatus())
+    return
+  }
+  const age = Date.now() - lastNativeHeartbeatAt
+  if (age > HEARTBEAT_STALE_MS) {
+    degradedStreak += 1
+    if (degradedStreak <= SELF_HEAL_MAX_ROUNDS) {
+      console.warn(`[capture] keepalive degraded (${degradedStreak}/${SELF_HEAL_MAX_ROUNDS}), self-healing`)
+      // 自愈：整体重启采集（重新注册后台任务 + 原生定时），心跳恢复后自动回 ok
+      void restartCollector()
+    } else {
+      console.error('[capture] keepalive dead: 后台保活已失效，自动记录可能已停止')
+    }
+  }
+  emitKeepalive(getKeepaliveStatus())
+  if (immediate) console.info('[capture] keepalive check on visible', getKeepaliveStatus())
 }
 
 export function restartCollector() {
