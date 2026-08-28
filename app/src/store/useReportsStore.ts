@@ -11,6 +11,8 @@ export interface NewReportInput {
   contentMarkdown: string
   dateRange: Report['dateRange']
   sources?: string[]
+  /** 自动记录日报：draft（草稿刷新中）/ final（已截稿） */
+  status?: Report['status']
 }
 
 interface ReportsState {

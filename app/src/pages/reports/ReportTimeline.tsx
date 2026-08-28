@@ -29,8 +29,8 @@ export default function ReportTimeline({ segments }: { segments: TimelineSegment
   const DAY_END = 1440
   const span = Math.max(DAY_END - DAY_START, 1)
 
-  // 小时刻度（6 小时间隔）
-  const ticks = Array.from({ length: 5 }, (_, i) => DAY_START + (i + 1) * 360)
+  // 小时刻度（每 6 小时：06:00 / 12:00 / 18:00 / 24:00→00:00）
+  const ticks = [360, 720, 1080, 1440]
 
   const row = (s: TimelineSegment) => {
     const color = CATEGORY_COLOR[s.category] ?? '#94a3b8'
@@ -59,8 +59,8 @@ export default function ReportTimeline({ segments }: { segments: TimelineSegment
   }
 
   return (
-    <div className="rounded-xl border border-line bg-surface p-4">
-      {/* 24h 横向色条 */}
+    <div className="rounded-xl border border-line bg-surface p-4" style={{ whiteSpace: 'normal', fontFamily: 'inherit' }}>
+      {/* 24h 横向色条：用内联绝对定位（规避 markdown 容器样式干扰） */}
       <div>
         <div className="relative h-7 w-full overflow-hidden rounded-md bg-subtle">
           {sorted.map((s, i) => {
@@ -73,8 +73,8 @@ export default function ReportTimeline({ segments }: { segments: TimelineSegment
             return (
               <div
                 key={i}
-                className="absolute top-0 h-full rounded-sm opacity-80"
-                style={{ left: `${left}%`, width: `${width}%`, background: CATEGORY_COLOR[s.category] ?? '#94a3b8' }}
+                className="rounded-sm opacity-80"
+                style={{ position: 'absolute', top: 0, height: '100%', left: `${left}%`, width: `${width}%`, background: CATEGORY_COLOR[s.category] ?? '#94a3b8' }}
                 title={`${s.start}–${s.end} ${s.category}${s.title ? ' ' + s.title : ''}`}
               />
             )
@@ -82,7 +82,11 @@ export default function ReportTimeline({ segments }: { segments: TimelineSegment
         </div>
         <div className="relative mt-1 h-4 text-[10px] text-ink-400">
           {ticks.map((t) => (
-            <span key={t} className="absolute -translate-x-1/2" style={{ left: `${((t - DAY_START) / span) * 100}%` }}>
+            <span
+              key={t}
+              className="whitespace-nowrap"
+              style={{ position: 'absolute', left: `${((t - DAY_START) / span) * 100}%`, transform: 'translateX(-50%)' }}
+            >
               {fmtMinute(t)}
             </span>
           ))}

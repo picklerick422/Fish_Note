@@ -151,6 +151,25 @@ async function toThumb(dataUrl: string): Promise<string | undefined> {
   }
 }
 
+/**
+ * 压缩 Vision 输出为单行短摘要（去引导语/列表尾巴，限长），
+ * 避免原始多行长文污染日报时间线（"无混乱无效信息"）。
+ */
+export function compactVisionSummary(s: string, maxLen = 90): string {
+  let t = s
+    .replace(/根据当前屏幕内容[，,、]?\s*/g, '')
+    .replace(/^\s*当前正在\s*/, '')
+    .replace(/具体操作包括[：:].*$/s, '')
+    .replace(/[#*`>\-]\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (t.length > maxLen) {
+    const cut = t.slice(0, maxLen)
+    t = cut.replace(/[。；;，,、][^。；;，,、]*$/, '') + '…'
+  }
+  return t || s.slice(0, maxLen)
+}
+
 async function processAndStore(
   dataUrl: string,
   capSource: string,
@@ -170,7 +189,7 @@ async function processAndStore(
     const ai = getAIProvider()
     // 串行队列：Vision 与日报 AI 总结共用一把锁，避免并发轰炸供应商触发限流
     const res = await enqueueAI(() => ai.analyzeScreenshot({ dataUrl, app, windowTitle: title }))
-    summary = res.summary
+    summary = compactVisionSummary(res.summary)
     provider = res.provider
     model = res.model
   } catch (e) {
@@ -381,17 +400,71 @@ export async function manualCapture(): Promise<void> {
   await runOnce('manual')
 }
 
-/** 每日 18:00 自动报告钩子（Web 侧用 setTimeout 兜底） */
-let dailyTimer: number | null = null
-export function scheduleDailyReport(generate: () => void) {
-  if (dailyTimer) clearTimeout(dailyTimer)
-  const now = new Date()
-  const next = new Date(now)
-  next.setHours(18, 0, 0, 0)
-  if (next.getTime() <= now.getTime()) next.setDate(next.getDate() + 1)
-  const ms = next.getTime() - now.getTime()
-  dailyTimer = window.setTimeout(() => {
-    try { generate() } catch { /* ignore */ }
-    scheduleDailyReport(generate)
-  }, ms) as unknown as number
+// ===== 日报调度：草稿每 10 分钟刷新 + 截稿时间定稿 =====
+const DEADLINE_KEY = 'sg-capture-deadline'
+const DRAFT_REFRESH_MS = 10 * 60_000
+
+/** 截稿时间（小时 20~23，默认 22） */
+export function getDeadlineHour(): number {
+  try {
+    const v = Number(localStorage.getItem(DEADLINE_KEY))
+    if ([20, 21, 22, 23].includes(v)) return v
+  } catch { /* ignore */ }
+  return 22
+}
+export function setDeadlineHour(h: number) {
+  try { localStorage.setItem(DEADLINE_KEY, String(h)) } catch { /* ignore */ }
+}
+
+let dailyTickTimer: number | null = null
+let lastDraftRefreshAt = 0
+let finalizeDone = false
+let tickDay = ''
+
+/**
+ * 日报调度：每分钟 tick 一次（常驻，跨天自动重置）——
+ * - 未到截稿时间：每 10 分钟触发一次 onRefresh()（草稿增量刷新）
+ * - 到达截稿时间：触发一次 onFinalize()（生成固定最终版，当日不再刷新）
+ * 启动时立即刷新一版草稿（有记录则创建今日草稿）。
+ * 返回停止函数（应用内调用方一般不主动停止）。
+ */
+export function scheduleDailyReport(onRefresh: () => void, onFinalize: () => void): () => void {
+  if (dailyTickTimer !== null) {
+    clearInterval(dailyTickTimer)
+    dailyTickTimer = null
+  }
+  finalizeDone = false
+  lastDraftRefreshAt = 0
+  tickDay = ''
+  const tick = () => {
+    try {
+      const now = new Date()
+      const day = now.toDateString()
+      // 跨天：重置当日截稿状态与刷新节奏
+      if (day !== tickDay) {
+        tickDay = day
+        finalizeDone = false
+        lastDraftRefreshAt = 0
+      }
+      const deadline = getDeadlineHour()
+      // 已过截稿时间：当日定稿一次（幂等），不再刷新草稿
+      if (now.getHours() >= deadline) {
+        if (!finalizeDone) {
+          finalizeDone = true
+          onFinalize()
+        }
+        return
+      }
+      // 未截稿：每 10 分钟刷新一次草稿
+      if (now.getTime() - lastDraftRefreshAt >= DRAFT_REFRESH_MS) {
+        lastDraftRefreshAt = now.getTime()
+        onRefresh()
+      }
+    } catch { /* ignore */ }
+  }
+  // 启动立即刷一版草稿（应用 22:00 后启动则直接走定稿分支）
+  lastDraftRefreshAt = Date.now()
+  try { tick() } catch { /* ignore */ }
+  dailyTickTimer = window.setInterval(tick, 60_000) as unknown as number
+  return () => { if (dailyTickTimer !== null) { clearInterval(dailyTickTimer); dailyTickTimer = null } }
 }

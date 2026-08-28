@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Camera, Clock, Trash2, Sparkles, Images, Eye } from 'lucide-react'
 import { notify } from '@/lib/toast'
 import { useCaptureStore } from '@/store/useCaptureStore'
-import { getCaptureInterval, isEnabled, manualCapture, setCaptureInterval, setEnabled, isThumbEnabled, setThumbEnabled, getKeepaliveStatus, onKeepaliveChange, restartKeepalive, type CaptureInterval, type KeepaliveStatus } from '@/lib/captureCollector'
+import { getCaptureInterval, isEnabled, manualCapture, setCaptureInterval, setEnabled, isThumbEnabled, setThumbEnabled, getKeepaliveStatus, onKeepaliveChange, restartKeepalive, getDeadlineHour, setDeadlineHour, type CaptureInterval, type KeepaliveStatus } from '@/lib/captureCollector'
 import { checkCapturePermission, requestCapturePermission, openPermissionSettings } from '@/lib/screenCapture'
 import { SettingCard, GhostButton, PrimaryButton, SecondaryButton } from './controls'
 import { Switch } from '@/components/ui/switch'
@@ -22,6 +22,7 @@ export default function CaptureSection() {
   const [thumbEnabled, setThumbEnabledState] = useState<boolean>(() => isThumbEnabled())
   const thumbCount = useMemo(() => records.filter((r) => !!r.screenshotThumb).length, [records])
   const [keepalive, setKeepalive] = useState<KeepaliveStatus>(() => getKeepaliveStatus())
+  const [deadline, setDeadlineState] = useState<number>(() => getDeadlineHour())
 
   const refreshPerm = async () => {
     try {
@@ -68,6 +69,13 @@ export default function CaptureSection() {
     notify.success(`记录间隔已设为 ${sec < 60 ? `${sec}s` : `${sec / 60}min`}`)
   }
 
+  const onDeadline = (v: string) => {
+    const h = Number(v)
+    setDeadlineHour(h)
+    setDeadlineState(h)
+    notify.success(`日报截稿时间已设为 ${String(h).padStart(2, '0')}:00，到点生成最终版日报`)
+  }
+
   const onManual = async () => {
     if (capturing) return
     setCapturing(true)
@@ -83,7 +91,7 @@ export default function CaptureSection() {
   }
 
   return (
-    <SettingCard title={<span className="flex items-center gap-2"><Camera size={18} />自动记录</span>} caption="定时截屏 → AI 视觉摘要 → 自动分类 → 18:00 自动报告。">
+    <SettingCard title={<span className="flex items-center gap-2"><Camera size={18} />自动记录</span>} caption="定时截屏 → AI 视觉摘要 → 自动分类 → 日报草稿每 10 分钟刷新，到截稿时间生成最终版。">
       <div className="flex flex-col gap-4">
         {/* 开关 + 间隔 */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-subtle px-3 py-3">
@@ -104,6 +112,20 @@ export default function CaptureSection() {
                 <SelectItem value="30">30 秒</SelectItem>
                 <SelectItem value="60">60 秒</SelectItem>
                 <SelectItem value="300">5 分钟</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-ink-400">截稿</span>
+            <Select value={String(deadline)} onValueChange={onDeadline}>
+              <SelectTrigger className="h-8 w-[96px] border-line-strong bg-surface text-sm">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="20">20:00</SelectItem>
+                <SelectItem value="21">21:00</SelectItem>
+                <SelectItem value="22">22:00</SelectItem>
+                <SelectItem value="23">23:00</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -161,6 +183,11 @@ export default function CaptureSection() {
             </div>
           )}
           {!enabled && <span className="text-ink-400">自动记录已关闭，保活未运行。</span>}
+        </div>
+
+        {/* 日报机制说明 */}
+        <div className="text-sm leading-[20px] text-ink-500">
+          日报机制：全天每 10 分钟把最新记录补充进「草稿」日报（报告中心可见）；到截稿时间 {String(deadline).padStart(2, '0')}:00 自动生成一版固定不变、结构清晰的「最终版」日报（AI 二次总结，无 AI 时本地聚合）。若在截稿前退出应用，会立即以当前数据定稿。
         </div>
 
         {/* 缩略图开关 + 预览 */}

@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { Languages, Sparkles } from 'lucide-react'
 import type { AnalysisLevel, ModelEssayAnalysisItem, ModelEssayAnalysisRecord, WritingEssay } from '@/types'
 import { getAIProvider } from '@/ai'
+import { useIELTSStore } from '@/store/useIELTSStore'
 import { cn } from '@/lib/utils'
 import { CardHead, ChipGroup, CountPill, EASE, FeatureCard } from './ui'
 import EssayHistoryList from './EssayHistoryList'
@@ -134,38 +135,47 @@ export default function EssayAnalysis({
   // 切换解析记录时复位联动高亮
   useEffect(() => setActiveIdx(null), [record?.id])
 
-  /* ── 双语对照（范文全文翻译）── */
+  /* ── 双语对照（范文全文翻译，持久化到 record.translation）── */
   const [bilingual, setBilingual] = useState(false)
   const [essayTranslation, setEssayTranslation] = useState<string | null>(null)
   const [transPending, setTransPending] = useState(false)
   const [transError, setTransError] = useState(false)
+  const updateAnalysisRecord = useIELTSStore((s) => s.updateAnalysisRecord)
 
-  // 切换解析记录时复位翻译状态
+  // 切换解析记录时：加载已持久化的翻译；复位联动高亮（保留 bilingual 开关状态）
   useEffect(() => {
-    setBilingual(false)
-    setEssayTranslation(null)
+    setActiveIdx(null)
     setTransPending(false)
     setTransError(false)
-  }, [record?.id])
+    // 从 record 恢复已有的翻译（之前翻译过则秒开）
+    setEssayTranslation(record?.translation ?? null)
+  }, [record?.id, record?.translation])
 
-  const recordRef = useRef(record)
-  useEffect(() => { recordRef.current = record }, [record])
-
-  /** 懒翻译：对范文全文调 AI 翻译，结果按记录 id 隔离 */
+  /** 懒翻译：对范文全文调 AI 翻译，成功后持久化到 record */
   const translateEssay = useCallback(async () => {
-    const r = recordRef.current
+    const r = record
     if (!r?.modelEssay?.trim()) return
+    // 如果 record 已有翻译，直接用
+    if (r.translation) {
+      setEssayTranslation(r.translation)
+      return
+    }
     setTransPending(true)
     setTransError(false)
     try {
       const [t] = await getAIProvider().translate([r.modelEssay])
-      if (t?.trim()) setEssayTranslation(t.trim())
+      if (t?.trim()) {
+        const translated = t.trim()
+        setEssayTranslation(translated)
+        // 持久化到 record（刷新/退出后仍保留）
+        updateAnalysisRecord(r.id, { translation: translated })
+      }
     } catch {
       setTransError(true)
     } finally {
       setTransPending(false)
     }
-  }, [])
+  }, [record, updateAnalysisRecord])
 
   // 双语开启且缺翻译 → 自动补齐
   useEffect(() => {

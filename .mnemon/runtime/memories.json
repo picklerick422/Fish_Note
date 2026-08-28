@@ -37,9 +37,9 @@
       "importance": "normal"
     },
     {
-      "content": "小黑对标 Phase1+Phase2 已全量交付（commits 31dde2e/e064000/770247e/51d9b00）。Phase1：分类器(classifier.ts 230行)/日聚合(dailySummary)/三段式报表模板(generateReportMarkdown)/埋点(metrics sg-metrics)/专注追踪(focusTracker+useFocusStore 60s心跳)/工作分类热力(CategoryDonut 12类切换)/脱敏Prompt。Phase2：AI Vision(analyzeScreenshot + 小黑Prompt移植)/截屏采集(screenCapture+captureCollector 30/60/300s定时)/设置CaptureSection/时间线CaptureTimelineCard/报表注入截屏timeline/Harmony桥screenshot.capture+screenshot组件截图双路径+CUSTOM_SCREEN_CAPTURE权限。grill-me拷问定案：可选插件/拆2PR/增量兼容不清库/7天200条留存/图发自选Provider/分类准确率+报表采纳率度量。",
+      "content": "小黑对标 Phase1+Phase2+Phase3 已全量交付（commits 31dde2e/e064000/770247e/51d9b00）。Phase3：自动化两段式日报——草稿每 10 分钟本地聚合全量重建（概要/分类表/时间线），到截稿时间（默认 22:00，设置页 20~23 可调，sg-capture-deadline）定稿最终版（AI 只增补总览+重点事项，segments 始终本地聚合避免 AI 编造无效内容，AI 失败回退本地概述）。beforeunload 不提前定稿（仅刷新草稿，2026-08-28 修复\"上午退出即被误定稿\"bug）。Report 新增 status='draft'|'final'；scheduleDailyReport 常驻 1min tick + 跨天自动重置 tickDay。ReportTimeline 从 react-markdown <pre> 中提取避免样式污染（splitBlocks 识别 ```timeline 块 + 内联定位兜底 + whiteSpace normal，刻度 4 项 06/12/18/00）。Vision 摘要压缩三层：compactVisionSummary 入库去引导词限长 90 字 + prompt 限\"1-2 句 60 字\" + buildLocalSegments 段摘要取 2 条代表性。全功能重命名「自动截屏」→「自动记录」，精简 CaptureSection（去掉诊断轮询/时间线预览）。",
       "created_at": "2026-08-27T06:54:42.494Z",
-      "updated_at": "2026-08-27T06:54:42.494Z",
+      "updated_at": "2026-08-28T02:44:24.004Z",
       "target": "memory",
       "importance": "critical"
     },
@@ -72,16 +72,16 @@
       "importance": "critical"
     },
     {
-      "content": "Harmony 截屏 round4（2026-08-28 三处 bugfix）：①captureScreen() 的 raw 变量改为 unknown + typeof 守卫（javaScriptProxy asyncMethodList 在部分设备返回非字符串导致 r.startsWith is not a function）；②openPermissionSettings 逻辑修正：requestPermissionOnSetting 返回 denied 也视为「弹窗已展示」→return true（不再 fallthrough 到硬编码 startAbility），错误码 12100011/12100012 亦视为成功；fallback 增加隐式 Want（ohos.want.action.viewData + settings://permissions）替代纯硬编码 bundleName；③pushNativeCapture 移除多余 JSON.stringify(metaStr) 中间变量（metaStr 已是 JSON 字符串，二次 stringify 可能导致双引号转义问题）。设备确认：requestPermissionOnSetting 需先调 requestPermissionsFromUser 后才可用。",
+      "content": "Harmony 截屏 round4（2026-08-28）+ round5（保活+UI修复）：round4：raw unknown+typeof 守卫；openPermissionSettings denied→true+隐式 Want fallback；pushNativeCapture 去 double stringify。round5：①Index.ets heartbeatTimer 30s push __fishNativeHeartbeat + keepaliveWatchdog 60s tick（失联重注册+15min 续签+requestSuspendDelay 泄漏修复）；②Web KeepaliveStatus（web/ok/degraded/dead）+ aiQueue.ts 串行队列（Vision+日报共用锁）；③deriveRoute() 从 hash 解析路由修复 file:// path 泄露；④设置页保活状态条（dead 红条+重新开启按钮）。requestPermissionOnSetting 需先调 requestPermissionsFromUser 后才可用。",
       "created_at": "2026-08-27T13:05:14.295Z",
-      "updated_at": "2026-08-27T13:05:14.295Z",
+      "updated_at": "2026-08-28T02:31:44.043Z",
       "target": "memory",
       "importance": "normal"
     },
     {
-      "content": "IELTS 划选菜单架构（2026-08-28）：TextSelectionMenu 挂载在 fish-assistant/index.tsx 的 IELTS 功能子页容器（absolute inset-0 z-10）内，document 级 mouseup 监听选区（1-200 字符）；划选菜单两个 action：保存词汇（useVocabStore.addVocabItems，tag=IELTS，mastery=0，nextReview=now）+ 高亮（useIELTSStore.highlights 会话级不持久化，partialize 排除）。HighlightText 组件：正则按长度降序匹配 highlights[]，<mark> 标签 amber 色底。EssayAnalysis 双语对照：CardHead 新增 Languages 按钮，开启后范文面板 grid-cols-2（英文句子带编号 | 中文翻译），懒翻译走 AIProvider.translate([modelEssay])，按记录 id 隔离。",
+      "content": "IELTS 划选菜单架构（2026-08-28 定稿，commits 940322e/165e7df/e94da57）：TextSelectionMenu 挂载 fish-assistant/index.tsx 雅思子页容器（absolute inset-0 z-10），document mouseup 监听 1-200 字符选区。保存词汇=两段式：先落盘基础词条（exampleSentence=上下文段落前300字符）→ isAIReady 时异步 ai.chat 生成 IPA/释义/例句/例句翻译（parseVocabFromAI 三重复用：```json→裸JSON→正则）→ updateVocabItem 回填；AI 未配置/失败 toast 提示手动补。高亮=useIELTSStore.highlights 会话级不持久化（partialize 排除）；HighlightText 为自包含组件（内部读 store，不再传 prop），已接入 EssayAnalysis（范文句+摘录）/WritingCompare（原文句）/SpeakingChat（气泡）；ChatTab 因 MarkdownRenderer 未接入。EssayAnalysis 双语对照=句下内联（用户否决 grid-cols-2 双栏）：每句英文（含编号联动）下方 pl-7 缩进紧跟中文译文，懒翻译 translate([modelEssay]) 按记录 id 隔离，splitTranslationToSentences 按。！？；切分逐句对位。",
       "created_at": "2026-08-27T13:50:58.708Z",
-      "updated_at": "2026-08-27T13:50:58.708Z",
+      "updated_at": "2026-08-28T02:22:41.485Z",
       "target": "memory",
       "importance": "normal"
     }

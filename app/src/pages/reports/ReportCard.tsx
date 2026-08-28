@@ -60,6 +60,12 @@ function ReportCard({
   const words = wordCount(report.contentMarkdown)
   const summary = extractSummary(report.contentMarkdown)
 
+  const statusBadge = report.status === 'draft' ? (
+    <span className="ml-2 inline-flex shrink-0 items-center rounded-full bg-amber-100 px-1.5 py-px text-[10px] font-medium leading-4 text-amber-700">草稿 · 自动刷新中</span>
+  ) : report.status === 'final' ? (
+    <span className="ml-2 inline-flex shrink-0 items-center rounded-full bg-emerald-100 px-1.5 py-px text-[10px] font-medium leading-4 text-emerald-700">已截稿</span>
+  ) : null
+
   const menu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -155,8 +161,11 @@ function ReportCard({
             {flash}
             <Tag type={meta.tag} />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-lg font-semibold leading-5 text-ink-900 transition-colors duration-150 group-hover:text-brand-700">
-                {report.title}
+              <div className="flex items-center gap-1">
+                <span className="truncate text-lg font-semibold leading-5 text-ink-900 transition-colors duration-150 group-hover:text-brand-700">
+                  {report.title}
+                </span>
+                {statusBadge}
               </div>
               <div className="mt-0.5 text-sm tracking-[0.02em] text-ink-400">{formatRange(report.dateRange)}</div>
             </div>
@@ -211,7 +220,10 @@ function ReportCard({
           <h3 className="mt-2.5 truncate text-[17px] font-semibold leading-6 text-ink-900 transition-colors duration-150 group-hover:text-brand-700">
             {report.title}
           </h3>
-          <p className="mt-0.5 text-sm leading-[18px] tracking-[0.02em] text-ink-400">{formatRange(report.dateRange)}</p>
+          <div className="mt-0.5 flex items-center gap-1.5 text-sm leading-[18px] tracking-[0.02em] text-ink-400">
+            <span>{formatRange(report.dateRange)}</span>
+            {statusBadge}
+          </div>
           {/* 行 3：AI 摘要（两行省略） */}
           <p className="mt-2 line-clamp-2 flex-1 text-body leading-5 text-ink-500">{summary || '（暂无摘要）'}</p>
           {/* 行 4：底部元信息 */}

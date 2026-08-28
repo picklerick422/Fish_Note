@@ -30,6 +30,8 @@ interface IELTSState {
   analysisRecords: ModelEssayAnalysisRecord[]
   addAnalysisRecord: (record: ModelEssayAnalysisRecord) => void
   deleteAnalysisRecord: (id: string) => void
+  /** 局部更新一条范文解析记录（如双语对照翻译落盘） */
+  updateAnalysisRecord: (id: string, patch: Partial<Omit<ModelEssayAnalysisRecord, 'id' | 'createdAt'>>) => void
 
   /** 写作出题历史（最新在前，随机出题避重 + 可回顾复用） */
   writingTopics: WritingTopicRecord[]
@@ -123,6 +125,8 @@ export const useIELTSStore = create<IELTSState>()(
         set((s) => ({ analysisRecords: [record, ...s.analysisRecords] })),
       deleteAnalysisRecord: (id) =>
         set((s) => ({ analysisRecords: s.analysisRecords.filter((r) => r.id !== id) })),
+      updateAnalysisRecord: (id, patch) =>
+        set((s) => ({ analysisRecords: s.analysisRecords.map((r) => (r.id === id ? { ...r, ...patch } : r)) })),
 
       writingTopics: [],
       addWritingTopic: (topic) =>

@@ -1,10 +1,14 @@
 /**
- * 每日自动报告 — 18:00 定时 + 退出前兜底
+ * 每日自动报告 — 两段式：草稿增量 + 最终版截稿
  *
- * 幂等：当日已生成过同标题日报则不再覆盖（一天最多一篇，避免"每更新一条记录就更新一次日志"）。
- * 内容（参考小黑日报助手）：概要（条数/专注时长/活跃时段）+ 分类分布 + 重点事项 + 活动时间线。
+ * 草稿（draft）：全天每 10 分钟用本地模板全量重建一次，把最新记录补充进日报
+ *   （概要/分类分布/活动时间线），标题带「草稿」标记，内容精炼、不逐条罗列。
+ * 最终版（final）：到截稿时间（默认 22:00，设置页可自定义）生成一版固定不变、
+ *   结构清晰的完整日报：AI 对当日全部记录做二次总结（overview/重点事项/聚合时间线），
+ *   无 AI 时退化为本地精炼模板。最终版生成后不再被草稿刷新覆盖。
+ * 提前截稿：应用退出时若当日只有草稿，则用本地模板立即定稿（等不起异步 AI）。
+ *
  * 时间线以 ```timeline JSON 代码块输出，报告渲染端（ReportMarkdownBody）绘制为可视化时间轴。
- * 有 AI 时对全部记录做二次总结（结合上下文聚合任务段落）；无 AI 时退化为本地精炼模板（同样只出聚合段，不逐条罗列）。
  */
 import { format } from 'date-fns'
 import { useCaptureStore, type CaptureRecord } from '@/store/useCaptureStore'
@@ -14,7 +18,9 @@ import { useFocusStore } from '@/store/useFocusStore'
 import { reportTitle, type DateRange } from '@/pages/reports/reportUtils'
 import { getAIProvider, isAIReady } from '@/ai'
 import { enqueueAI } from '@/lib/aiQueue'
+import { getDeadlineHour } from '@/lib/captureCollector'
 import type { WorkCategory } from '@/lib/classifier'
+import type { Report } from '@/types'
 
 /** 本地聚合时相邻记录合并为一段的最大间隔（15 分钟） */
 const MERGE_GAP_MS = 15 * 60_000
@@ -98,13 +104,19 @@ function buildLocalSegments(caps: CaptureRecord[]): TimelineSegment[] {
   }
   if (cur) segs.push(cur)
   return segs.map((s) => {
-    const top = [...new Set(s.sums)].sort((a, b) => b.length - a.length)[0] ?? ''
+    // 段内容：去重后按出现顺序取 2 条最有代表性的摘要（各截 40 字），不堆叠全部记录
+    const uniq = [...new Set(s.sums)]
+    const reps = [...uniq]
+      .sort((a, b) => b.length - a.length)
+      .slice(0, 2)
+      .sort((a, b) => uniq.indexOf(a) - uniq.indexOf(b))
+    const top = reps[0] ?? ''
     return {
       start: fmtTime(s.start),
       end: fmtTime(s.end),
       category: modeCategory(s.cats),
       title: top.slice(0, 24),
-      summary: ([...new Set(s.sums)].join('；')).slice(0, 80),
+      summary: reps.map((x) => x.slice(0, 40)).join('；').slice(0, 100),
       count: s.sums.length,
     }
   })
@@ -120,7 +132,7 @@ function localHighlights(segs: TimelineSegment[]): string[] {
 
 const AI_CATEGORIES = ['开发', '会议', '沟通', '文档', '测试', '设计', '数据分析', '学习', '管理', '产品', '生活', '其他'].join('、')
 
-const DAILY_REPORT_SYSTEM = `你是日报整理助手。用户一天内通过定时屏幕截图自动识别产生了若干工作记录（按时间排序、已脱敏），下面还会给出当天便签标题（可能有）。请结合上下文把相邻记录归纳成连贯的工作段落，输出精炼日报。
+const DAILY_REPORT_SYSTEM = `你是日报整理助手。用户一天内通过定时屏幕截图自动识别产生了若干工作记录（按时间排序、已脱敏），下面还会给出当天便签标题（可能有）。请结合上下文把相邻记录归纳成连贯的工作段落，输出一份结构清晰、无冗余信息的最终版日报。
 
 要求：
 1. 不要逐条复述记录，同一任务的连续记录要合并归纳成一段。
@@ -205,83 +217,125 @@ function timelineBlock(segs: TimelineSegment[]): string {
   return `\`\`\`timeline\n${JSON.stringify(segs)}\n\`\`\``
 }
 
-/**
- * 生成并保存今日日报，返回报告 id 或 null（无数据）。
- * 幂等：当日已有同标题日报且非 force 时直接返回已有 id（不覆盖，一天最多一篇）。
- * useAI=false 时走纯本地模板（同步路径，供 beforeunload 兜底——退出时等不起异步 AI）。
- */
-export async function generateAndSaveDailyReport(force = false, useAI = true): Promise<string | null> {
+/** 今日自动日报（draft 或 final，仅其一） */
+export function findTodayDaily(): Report | undefined {
   const range = todayRange()
-  const notes = useNotesStore.getState().notes
+  return useReportsStore.getState().reports.find((r) => r.type === 'daily' && r.dateRange.start === range.start && (r.status === 'draft' || r.status === 'final'))
+}
+
+/** 公共概要块：记录条数 / 专注时长 / 活跃时段 */
+function statsLines(caps: CaptureRecord[], focusSec: number): string[] {
+  const lines: string[] = []
+  lines.push(`- **记录条数**：${caps.length}`)
+  if (focusSec > 0) lines.push(`- **专注时长**：${formatDuration(focusSec)}`)
+  lines.push(`- **活跃时段**：${fmtTime(caps[0].startedAt)} — ${fmtTime(caps[caps.length - 1].endedAt)}`)
+  return lines
+}
+
+/** 分类分布表 */
+function breakdownTable(breakdown: Array<[WorkCategory, number]>): string[] {
+  const lines: string[] = ['## 分类分布', '', '| 分类 | 条数 |', '|------|------|']
+  for (const [c, n] of breakdown) lines.push(`| ${c} | ${n} |`)
+  return lines
+}
+
+/**
+ * 草稿增量刷新：用最新记录全量重建草稿版日报（本地模板，无 AI 成本）。
+ * 若当日已有 final 则不再更新；返回报告 id 或 null（无数据）。
+ */
+export async function refreshDailyReport(): Promise<string | null> {
+  const range = todayRange()
   const caps = useCaptureStore.getState().query(range.start, range.end)
-  // 无任何素材则不生成
   if (caps.length === 0) return null
-  const title = reportTitle('daily', range)
+  const existing = findTodayDaily()
+  if (existing?.status === 'final') return existing.id
 
-  // 幂等：当日已有一篇（无论自动/手动生成过）→ 不重复生成、不覆盖
-  const existing = useReportsStore.getState().reports.find((r) => r.title === title && r.type === 'daily' && r.dateRange.start === range.start)
-  if (existing && !force) return existing.id
+  const deadline = getDeadlineHour()
+  const now = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+  const breakdown = categoryBreakdown(caps)
+  const focusSec = focusSecondsToday()
+  const segments = buildLocalSegments(caps)
 
-  // 便签（仅标题参与 AI 上下文；本地模板只计入条数）
+  const lines: string[] = [`# ${reportTitle('daily', range)}（草稿）`, '', '## 概要', '']
+  lines.push(...statsLines(caps, focusSec))
+  lines.push('', ...breakdownTable(breakdown))
+  const tb = timelineBlock(segments)
+  if (tb) lines.push('', '## 活动时间线', '', tb)
+  lines.push('', '---', `*草稿 · 每 10 分钟自动刷新（更新于 ${now}），${String(deadline).padStart(2, '0')}:00 生成最终版*`)
+  const md = lines.join('\n')
+  const title = `${reportTitle('daily', range)}（草稿）`
+
+  if (existing) {
+    useReportsStore.getState().updateReport(existing.id, { title, contentMarkdown: md, status: 'draft' })
+    return existing.id
+  }
+  const report = useReportsStore.getState().addReport({ type: 'daily', title, contentMarkdown: md, dateRange: range, sources: [], status: 'draft' })
+  return report.id
+}
+
+/**
+ * 截稿定稿：在草稿内容基础上优化一版固定不变的最終日报——
+ * 结构保持与草稿一致（概要/分类分布/活动时间线），AI 只负责生成「总览」与「重点事项」两个增补节，
+ * 时间线与分类统计始终用本地聚合（不引入 AI 编造/改写内容，不新增无效内容）。
+ * AI 失败或未配置时退化为本地模板（总览用本地概述、重点事项用时段 Top）。
+ * 已有 final 则直接返回（幂等）。useAI=false 供退出前兜底（本地模板，不调用 AI）。
+ */
+export async function finalizeDailyReport(useAI = true): Promise<string | null> {
+  const range = todayRange()
+  const caps = useCaptureStore.getState().query(range.start, range.end)
+  if (caps.length === 0) return null
+  const existing = findTodayDaily()
+  if (existing?.status === 'final') return existing.id
+
+  const deadline = getDeadlineHour()
+  const notes = useNotesStore.getState().notes
   const noteTitles = notes
     .filter((n) => !n.deletedAt && n.createdAt.slice(0, 10) === range.start)
     .map((n) => n.title)
     .filter(Boolean)
     .slice(0, 20)
-
   const breakdown = categoryBreakdown(caps)
   const focusSec = focusSecondsToday()
 
-  // 时间线：优先 AI 结构化输出，失败用本地聚合（两者都是聚合段，绝不逐条罗列）
-  let overview = ''
-  let highlights: string[] = []
-  let segments: TimelineSegment[] = []
+  // 时间线：始终用本地聚合（可复现、与草稿一致、不新增无效内容）
+  const segments = buildLocalSegments(caps)
+  const top = breakdown.slice(0, 3).map(([c, n]) => `${c}${n}条`).join('、')
+
+  // AI 只增补总览与重点事项；失败/未配置用本地概述与时段 Top
+  let overview = `今日共记录 ${caps.length} 条工作活动（Top：${top}），活跃时段 ${fmtTime(caps[0].startedAt)} — ${fmtTime(caps[caps.length - 1].endedAt)}${noteTitles.length ? `，当日便签 ${noteTitles.length} 条` : ''}。`
+  let highlights: string[] = localHighlights(segments)
+  let aiOk = false
   if (useAI && isAIReady()) {
     const ai = await aiSummarize(caps, noteTitles)
-    if (ai && ai.segments.length > 0) {
-      overview = ai.overview
+    if (ai && ai.highlights.length > 0) {
       highlights = ai.highlights
-      segments = ai.segments
+      if (ai.overview) overview = ai.overview
+      aiOk = true
     }
   }
-  const aiOk = segments.length > 0
-  if (!aiOk) {
-    segments = buildLocalSegments(caps)
-    const top = breakdown.slice(0, 3).map(([c, n]) => `${c}${n}条`).join('、')
-    overview = `今日共记录 ${caps.length} 条工作活动（Top：${top}），活跃时段 ${fmtTime(caps[0].startedAt)} — ${fmtTime(caps[caps.length - 1].endedAt)}${noteTitles.length ? `，当日便签 ${noteTitles.length} 条` : ''}。`
-    highlights = localHighlights(segments)
-  }
 
-  // 组装 Markdown
-  const lines: string[] = [`# ${title}`, '', '## 概要', '']
-  lines.push(`- **记录条数**：${caps.length}`)
-  if (focusSec > 0) lines.push(`- **专注时长**：${formatDuration(focusSec)}`)
-  lines.push(`- **活跃时段**：${fmtTime(caps[0].startedAt)} — ${fmtTime(caps[caps.length - 1].endedAt)}`)
-  lines.push('', '## 分类分布', '', '| 分类 | 条数 |', '|------|------|')
-  for (const [c, n] of breakdown) lines.push(`| ${c} | ${n} |`)
+  const stale = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+  const lines: string[] = [`# ${reportTitle('daily', range)}（最终版）`, '', '## 今日概要', '']
+  lines.push(...statsLines(caps, focusSec))
+  lines.push('')
+  lines.push(overview)
+  lines.push('', ...breakdownTable(breakdown))
   lines.push('', '## 重点事项', '')
-  if (highlights.length === 0) {
-    lines.push('- 暂无突出事项')
-  } else {
-    for (const h of highlights) lines.push(`- ${h}`)
-  }
-  if (overview) {
-    // 概要描述放「重点事项」之前更有层次感：插入为概要段
-    lines.splice(2, 0, overview, '')
-  }
+  for (const h of highlights) lines.push(`- ${h}`)
   const tb = timelineBlock(segments)
-  if (tb) {
-    lines.push('', '## 活动时间线', '', tb)
-  }
-  lines.push('', '---', `*由鱼记自动生成${aiOk ? '（AI 总结）' : ''} · ${new Date().toLocaleString('zh-CN')}*`)
+  if (tb) lines.push('', '## 活动时间线', '', tb)
+  lines.push('', '---', `*由鱼记自动生成${aiOk ? '（AI 总结）' : ''} · 截稿 ${String(deadline).padStart(2, '0')}:00 · ${stale}*`)
   const md = lines.join('\n')
+  const title = `${reportTitle('daily', range)}（最终版）`
 
   if (existing) {
-    useReportsStore.getState().updateReport(existing.id, { title, contentMarkdown: md, dateRange: range, sources: [] })
+    useReportsStore.getState().updateReport(existing.id, { title, contentMarkdown: md, status: 'final' })
+    // 定稿后清理旧记录（保留 3 天）
+    try { useCaptureStore.getState().clearOld(3, 2000) } catch { /* ignore */ }
     return existing.id
   }
-  const report = useReportsStore.getState().addReport({ type: 'daily', title, contentMarkdown: md, dateRange: range, sources: [] })
-  // 报告落盘后清理旧截屏（保留 3 天）
+  const report = useReportsStore.getState().addReport({ type: 'daily', title, contentMarkdown: md, dateRange: range, sources: [], status: 'final' })
+  // 定稿后清理旧记录（保留 3 天）
   try { useCaptureStore.getState().clearOld(3, 2000) } catch { /* ignore */ }
   return report.id
 }

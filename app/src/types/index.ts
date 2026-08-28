@@ -134,6 +134,8 @@ export interface Report {
   createdAt: string
   /** 来源便签 id 列表（引用溯源） */
   sources: string[]
+  /** 自动记录日报状态：draft=每 10 分钟刷新的草稿；final=截稿后固定的最终版（历史数据无此字段） */
+  status?: 'draft' | 'final'
 }
 
 /** AI 深度思考的单个步骤（回忆书 ThinkingAccordion） */
@@ -353,6 +355,8 @@ export interface ModelEssayAnalysisRecord {
   modelEssay: string
   /** 解析条目（生成前为空数组，生成完成后落盘） */
   items: ModelEssayAnalysisItem[]
+  /** 范文中文翻译（双语对照：首次开启时懒生成并持久化，之后秒开） */
+  translation?: string
   createdAt: string
 }
 
