@@ -62,7 +62,7 @@
     {
       "id": "4df3c4a5-f428-44a3-b0ef-fc690eafe107",
       "title": "IELTS 全局划选菜单与范文双语对照",
-      "description": "雅思模式划选→词汇闪卡（AI 释义回填）/高亮渲染 + EssayAnalysis 句下内联双语对照，最终实现记录",
+      "description": "雅思模式划选→词汇闪卡（AI 释义回填）/高亮渲染 + EssayAnalysis 句下内联双语对照（含翻译持久化修复），最终实现记录",
       "status": "active",
       "filename": "ielts-4df3c4a5.md",
       "relativePath": "documents/active/ielts-4df3c4a5.md",
@@ -70,6 +70,7 @@
         "app/src/pages/fish-assistant/TextSelectionMenu.tsx",
         "app/src/pages/fish-assistant/HighlightText.tsx",
         "app/src/store/useIELTSStore.ts",
+        "app/src/types/index.ts",
         "app/src/pages/fish-assistant/EssayAnalysis.tsx",
         "app/src/pages/fish-assistant/WritingCompare.tsx",
         "app/src/pages/fish-assistant/SpeakingChat.tsx",
@@ -77,14 +78,15 @@
       ],
       "sessionIds": [
         "74aa29d0-96bd-4a9a-9491-d79dfde6e577",
-        "b7c4755e-ab73-49bc-a92d-d16ae33e8e9d"
+        "b7c4755e-ab73-49bc-a92d-d16ae33e8e9d",
+        "d6972243-ef8a-4980-b4f0-c799ace1dbc5"
       ],
       "createdAt": "2026-08-27T13:50:43.602Z",
-      "updatedAt": "2026-08-28T02:22:41.394Z",
-      "lastAccessedAt": "2026-08-28T02:29:56.894Z",
-      "revision": 2,
-      "contentHash": "3626aebc5d2e6334f70f63435c66fc759cafa130d627cd06c89fc06e332e0450",
-      "sizeBytes": 4871,
+      "updatedAt": "2026-08-28T03:05:30.963Z",
+      "lastAccessedAt": "2026-08-28T03:05:30.963Z",
+      "revision": 3,
+      "contentHash": "904ce0f5820569e7f0d9c7c1365f52be10d73f335a03bbce1e8659075a40d118",
+      "sizeBytes": 6013,
       "memoryBodyIds": []
     },
     {

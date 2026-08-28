@@ -408,6 +408,46 @@ function buildScreenshotUserPrompt(app?: string, windowTitle?: string): string {
   return "请分析这张屏幕截图，用中文描述当前正在进行的工作活动。"
 }
 
+/**
+ * 多策略 JSON 数组解析：AI 经常在 JSON 外包裹 ```json 代码块、
+ * 附加解释文字、或返回格式不完全合规的响应。
+ * 依次尝试：直接解析 → 去代码块 → 正则提取 [...] → 逐行提取。
+ */
+function parseJsonArray(text: string, expectedLen: number): string[] | null {
+  // 策略 1：直接解析（AI 完全合规时）
+  try {
+    const arr = JSON.parse(text.trim())
+    if (Array.isArray(arr) && arr.length === expectedLen) return arr
+  } catch { /* continue */ }
+
+  // 策略 2：去掉 ```json ... ``` 代码块后解析
+  const stripped = text.replace(/```json\s*|```/g, '').trim()
+  try {
+    const arr = JSON.parse(stripped)
+    if (Array.isArray(arr) && arr.length === expectedLen) return arr
+  } catch { /* continue */ }
+
+  // 策略 3：用正则提取第一个 [...] JSON 数组（处理 "以下是翻译：[...]" 这类前缀）
+  const arrayMatch = stripped.match(/\[[\s\S]*\]/)
+  if (arrayMatch) {
+    try {
+      const arr = JSON.parse(arrayMatch[0])
+      if (Array.isArray(arr) && arr.length === expectedLen) return arr
+    } catch { /* continue */ }
+  }
+
+  // 策略 4：尝试从每行提取独立的 JSON 字符串（处理每行一个翻译的情况）
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean)
+  const fromLines = lines
+    .map((l) => {
+      try { return JSON.parse(l) } catch { return null }
+    })
+    .filter((v): v is string => typeof v === 'string')
+  if (fromLines.length === expectedLen) return fromLines
+
+  return null
+}
+
 class OpenAIProvider implements AIProvider {
   readonly name = 'openai' as const
 
@@ -1291,18 +1331,14 @@ Part 1 回答要简短自然（2-3 句话），像和朋友聊天。
   async translate(texts: string[], opts?: StreamOptions): Promise<string[]> {
     if (texts.length === 0) return []
     const systemPrompt = `你是中英翻译专家。把用户提供的每段英文翻译成地道、通顺的中文，保留原段落结构（段落内换行保留）。
-返回纯 JSON 数组（不要代码块包裹），与输入段落一一对应，例如：["第一段译文", "第二段译文"]`
+只返回一个纯 JSON 数组，不要代码块、不要解释文字，例如：["第一段译文", "第二段译文"]`
     const reply = await callChat([
       { role: 'system', content: systemPrompt },
       { role: 'user', content: JSON.stringify(texts) },
     ], opts)
-    try {
-      const json = reply.replace(/```json\s*|```/g, '').trim()
-      const arr = JSON.parse(json)
-      if (Array.isArray(arr) && arr.length === texts.length) {
-        return arr.map((t) => String(t ?? ''))
-      }
-    } catch { /* fallback */ }
+    // 多策略解析：AI 经常在 JSON 外包裹代码块或附加说明文字
+    const parsed = parseJsonArray(reply, texts.length)
+    if (parsed) return parsed.map((t) => String(t ?? ''))
     throw new Error('翻译结果解析失败')
   }
 

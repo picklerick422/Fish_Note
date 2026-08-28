@@ -79,9 +79,9 @@
       "importance": "normal"
     },
     {
-      "content": "IELTS 划选菜单架构（2026-08-28 定稿，commits 940322e/165e7df/e94da57）：TextSelectionMenu 挂载 fish-assistant/index.tsx 雅思子页容器（absolute inset-0 z-10），document mouseup 监听 1-200 字符选区。保存词汇=两段式：先落盘基础词条（exampleSentence=上下文段落前300字符）→ isAIReady 时异步 ai.chat 生成 IPA/释义/例句/例句翻译（parseVocabFromAI 三重复用：```json→裸JSON→正则）→ updateVocabItem 回填；AI 未配置/失败 toast 提示手动补。高亮=useIELTSStore.highlights 会话级不持久化（partialize 排除）；HighlightText 为自包含组件（内部读 store，不再传 prop），已接入 EssayAnalysis（范文句+摘录）/WritingCompare（原文句）/SpeakingChat（气泡）；ChatTab 因 MarkdownRenderer 未接入。EssayAnalysis 双语对照=句下内联（用户否决 grid-cols-2 双栏）：每句英文（含编号联动）下方 pl-7 缩进紧跟中文译文，懒翻译 translate([modelEssay]) 按记录 id 隔离，splitTranslationToSentences 按。！？；切分逐句对位。",
+      "content": "IELTS 划选菜单架构（2026-08-28 定稿，commits 940322e/165e7df/e94da57/0600e86）：TextSelectionMenu 挂载 fish-assistant/index.tsx 雅思子页（absolute inset-0 z-10），document mouseup 监听 1-200 字符选区；保存词汇两段式=先落盘基础词条→isAIReady 时 ai.chat 生成 IPA/释义/例句/译文（parseVocabFromAI 三重容错）→updateVocabItem 回填。高亮=useIELTSStore.highlights 会话级不持久化（partialize 排除）；HighlightText 自包含（内部读 store），接入 EssayAnalysis/WritingCompare/SpeakingChat（ChatTab 因 MarkdownRenderer 未接入）。EssayAnalysis 双语=句下内联（用户否决双栏）：每句英文下 pl-7 中文译文。翻译持久化（用户要求退出重进仍在）：ModelEssayAnalysisRecord.translation?: string + updateAnalysisRecord 落盘、切换记录恢复秒开、bilingual 不随记录重置；失败旧根因=recordRef+空依赖 useCallback 读旧/空 essay，已改依赖 record prop。",
       "created_at": "2026-08-27T13:50:58.708Z",
-      "updated_at": "2026-08-28T02:22:41.485Z",
+      "updated_at": "2026-08-28T03:06:07.083Z",
       "target": "memory",
       "importance": "normal"
     }

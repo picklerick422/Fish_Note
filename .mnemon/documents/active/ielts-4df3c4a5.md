@@ -1,15 +1,16 @@
 ---
 id: "4df3c4a5-f428-44a3-b0ef-fc690eafe107"
 title: "IELTS 全局划选菜单与范文双语对照"
-description: "雅思模式划选→词汇闪卡（AI 释义回填）/高亮渲染 + EssayAnalysis 句下内联双语对照，最终实现记录"
+description: "雅思模式划选→词汇闪卡（AI 释义回填）/高亮渲染 + EssayAnalysis 句下内联双语对照（含翻译持久化修复），最终实现记录"
 status: "active"
 created_at: "2026-08-27T13:50:43.602Z"
-updated_at: "2026-08-28T02:22:41.394Z"
-content_hash: "3626aebc5d2e6334f70f63435c66fc759cafa130d627cd06c89fc06e332e0450"
+updated_at: "2026-08-28T03:05:30.963Z"
+content_hash: "904ce0f5820569e7f0d9c7c1365f52be10d73f335a03bbce1e8659075a40d118"
 source_paths:
   - "app/src/pages/fish-assistant/TextSelectionMenu.tsx"
   - "app/src/pages/fish-assistant/HighlightText.tsx"
   - "app/src/store/useIELTSStore.ts"
+  - "app/src/types/index.ts"
   - "app/src/pages/fish-assistant/EssayAnalysis.tsx"
   - "app/src/pages/fish-assistant/WritingCompare.tsx"
   - "app/src/pages/fish-assistant/SpeakingChat.tsx"
@@ -17,13 +18,14 @@ source_paths:
 session_ids:
   - "74aa29d0-96bd-4a9a-9491-d79dfde6e577"
   - "b7c4755e-ab73-49bc-a92d-d16ae33e8e9d"
+  - "d6972243-ef8a-4980-b4f0-c799ace1dbc5"
 memory_body_ids:
   []
 ---
 
 # IELTS 全局划选菜单与范文双语对照
 
-状态：已实施并上屏（tsc + vite build 通过，111 文件同步鸿蒙壳；commits 940322e / 165e7df / e94da57）
+状态：已实施并上屏（tsc + vite build 通过，111 文件同步鸿蒙壳；commits 940322e / 165e7df / e94da57 / 0600e86）
 
 ## 功能 1：全局划选菜单（TextSelectionMenu）
 
@@ -53,16 +55,22 @@ memory_body_ids:
 
 - 范文全文 CardHead 右侧「双语对照」按钮（Languages 图标），风格与 WritingResult 润色双语一致
 - **最终布局为句下内联**（用户否决了早期 grid-cols-2 双栏）：每句英文（含编号联动）下方 `pl-7` 缩进紧跟对应中文译文
-- 懒翻译：首次开启调 `AIProvider.translate([modelEssay])`，按记录 id 隔离；翻译中占位 / 失败可重试；切换解析记录自动复位
 - `splitTranslationToSentences(text)` — 按中文句末标点（。！？；）切分取逐句译文（zhSents[si] 对应英文句 si，缺句则跳过）
+
+### 翻译持久化（用户明确要求「退出之后重新回来要还在」，commit 0600e86）
+- `ModelEssayAnalysisRecord` 新增 `translation?: string` 字段（types/index.ts）；`useIELTSStore` 新增 `updateAnalysisRecord(id, patch)` 用于局部落盘
+- `translateEssay` 成功（`AIProvider.translate([modelEssay])`）后调 `updateAnalysisRecord(r.id, { translation })` 持久化；切换解析记录时从 `record.translation` 恢复（之前翻译过则秒开，不再重复调 AI）
+- **翻译失败根因修复**：旧实现用 `recordRef` + 空依赖 `useCallback([], [])` 读 record，切换记录时序下可能读到旧/空 essay；且切换记录时强制重置 bilingual=false。改为 `translateEssay` 直接依赖 `record` prop，切换记录只复位 pending/error 态，bilingual 开关不随记录切换重置
+- 翻译中占位（animate-pulse）/ 失败可重试（置 transError=false 后重新触发）
 
 ## 文件清单
 | 文件 | 变更 |
 |------|------|
 | `app/src/pages/fish-assistant/TextSelectionMenu.tsx` | 新建（划选菜单 + AI 释义回填） |
 | `app/src/pages/fish-assistant/HighlightText.tsx` | 新建（自包含高亮渲染） |
-| `app/src/store/useIELTSStore.ts` | 新增 highlights 状态 + partialize 排除 |
-| `app/src/pages/fish-assistant/EssayAnalysis.tsx` | 双语对照（句下内联）+ HighlightText 包裹 |
+| `app/src/store/useIELTSStore.ts` | 新增 highlights 状态 + partialize 排除；新增 updateAnalysisRecord |
+| `app/src/types/index.ts` | ModelEssayAnalysisRecord 新增 translation?: string |
+| `app/src/pages/fish-assistant/EssayAnalysis.tsx` | 双语对照（句下内联）+ 翻译持久化 + HighlightText 包裹 |
 | `app/src/pages/fish-assistant/WritingCompare.tsx` | HighlightText 包裹原文句 |
 | `app/src/pages/fish-assistant/SpeakingChat.tsx` | HighlightText 包裹消息气泡 |
 | `app/src/pages/fish-assistant/index.tsx` | 挂载 TextSelectionMenu |
@@ -70,3 +78,4 @@ memory_body_ids:
 ## 已知事项
 - ESLint 在 SpeakingChat（runAssist 前向引用）与 EssayAnalysis（refs 规则）有**预先存在**的告警，与本次改动无关（stash 验证过）
 - 划选保存的多词短语（如 "in conclusion"）作为整体词条保存，释义由 AI 决定；单词效果最佳
+- 高亮为会话级状态（不持久化），刷新即清空——符合设计（划选高亮是短期学习标记）

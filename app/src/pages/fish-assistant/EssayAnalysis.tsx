@@ -139,14 +139,14 @@ export default function EssayAnalysis({
   const [bilingual, setBilingual] = useState(false)
   const [essayTranslation, setEssayTranslation] = useState<string | null>(null)
   const [transPending, setTransPending] = useState(false)
-  const [transError, setTransError] = useState(false)
+  const [transError, setTransError] = useState<string | null>(null)
   const updateAnalysisRecord = useIELTSStore((s) => s.updateAnalysisRecord)
 
   // 切换解析记录时：加载已持久化的翻译；复位联动高亮（保留 bilingual 开关状态）
   useEffect(() => {
     setActiveIdx(null)
     setTransPending(false)
-    setTransError(false)
+    setTransError(null)
     // 从 record 恢复已有的翻译（之前翻译过则秒开）
     setEssayTranslation(record?.translation ?? null)
   }, [record?.id, record?.translation])
@@ -161,17 +161,25 @@ export default function EssayAnalysis({
       return
     }
     setTransPending(true)
-    setTransError(false)
+    setTransError(null)
     try {
-      const [t] = await getAIProvider().translate([r.modelEssay])
+      const provider = getAIProvider()
+      const result = await provider.translate([r.modelEssay])
+      const t = result?.[0]
       if (t?.trim()) {
         const translated = t.trim()
         setEssayTranslation(translated)
         // 持久化到 record（刷新/退出后仍保留）
         updateAnalysisRecord(r.id, { translation: translated })
+      } else {
+        // translate 返回空或 undefined
+        console.error('[EssayAnalysis] translate returned empty:', result)
+        setTransError('AI 返回了空翻译')
       }
-    } catch {
-      setTransError(true)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      console.error('[EssayAnalysis] translate failed:', err)
+      setTransError(msg)
     } finally {
       setTransPending(false)
     }
@@ -359,9 +367,9 @@ export default function EssayAnalysis({
               <p className="py-6 text-center text-sm text-ink-400 animate-pulse">翻译中…</p>
             ) : transError ? (
               <div className="py-6 text-center">
-                <p className="text-sm text-ink-400">翻译失败</p>
+                <p className="text-sm text-ink-400">翻译失败：{transError}</p>
                 <button
-                  onClick={() => { setTransError(false); void translateEssay() }}
+                  onClick={() => { setTransError(null); void translateEssay() }}
                   className="mt-1 text-xs text-ai-500 hover:underline"
                 >
                   重试
