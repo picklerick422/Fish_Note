@@ -75,9 +75,13 @@ export default function App() {
     // 壁纸垃圾清理 + 启动自检
     try { const removed = cleanupWallpaperRecords(); if (removed) console.info('[fishnote] 清理壁纸记录', removed) } catch { /* ignore */ }
     void runStartupCheck().then((r) => console.info('[fishnote] 自检', r.verdict)).catch(() => {})
-    // Phase3：18:00 自动报告 + 退出前落盘
-    try { scheduleDailyReport(() => { const id = generateAndSaveDailyReport(); if (id) console.info('[fishnote] 自动日报已生成', id) }) } catch { /* ignore */ }
-    const onBeforeUnload = () => { try { generateAndSaveDailyReport() } catch { /* ignore */ } }
+    // Phase3：18:00 自动报告 + 退出前兜底（每日幂等，一天最多一篇）
+    try {
+      scheduleDailyReport(() => {
+        void generateAndSaveDailyReport().then((id) => { if (id) console.info('[fishnote] 自动日报已生成', id) }).catch(() => {})
+      })
+    } catch { /* ignore */ }
+    const onBeforeUnload = () => { void generateAndSaveDailyReport(false, false).catch(() => {}) }
     window.addEventListener('beforeunload', onBeforeUnload)
     // 清理由框架卸载时自动移除？此处返回移除以防 HMR 重复注册
     // 注意：useEffect 清理函数在 HMR 时会执行

@@ -4,6 +4,8 @@ import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import { motion } from 'framer-motion'
 import { tocId } from './reportUtils'
+import ReportTimeline from './ReportTimeline'
+import type { TimelineSegment } from '@/lib/dailyCaptureReport'
 
 /**
  * 阅读视图专用 Markdown 渲染内核（reports.md B 中栏，供 ReportMarkdown 懒加载）：
@@ -44,7 +46,7 @@ function splitBlocks(markdown: string): MdBlock[] {
   return blocks
 }
 
-/** 每块的自定义渲染器：标题带 id + scroll-margin（避开吸顶栏） */
+/** 每块的自定义渲染器：标题带 id + scroll-margin（避开吸顶栏）；```timeline 代码块绘制为可视化时间线 */
 function makeComponents(lineOffset: number): Components {
   return {
     h2: ({ node, children, ...props }) => (
@@ -57,6 +59,16 @@ function makeComponents(lineOffset: number): Components {
         {children}
       </h3>
     ),
+    code: ({ className, children, ...props }) => {
+      const isTimeline = typeof className === 'string' && className.includes('language-timeline')
+      if (isTimeline) {
+        try {
+          const segs = JSON.parse(String(children).trim()) as TimelineSegment[]
+          if (Array.isArray(segs)) return <ReportTimeline segments={segs} />
+        } catch { /* 解析失败降级为普通代码块 */ }
+      }
+      return <code className={className} {...props}>{children}</code>
+    },
   }
 }
 

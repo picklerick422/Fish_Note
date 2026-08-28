@@ -8,6 +8,17 @@ import { captureScreen } from '@/lib/screenCapture'
 import { useCaptureStore } from '@/store/useCaptureStore'
 import { getAIProvider } from '@/ai'
 import { getCurrentFocus } from '@/lib/focusTracker'
+import { enqueueAI } from '@/lib/aiQueue'
+
+/** 从 location.hash 解析当前路由（file:// 下 location.pathname 是完整文件路径，不可用） */
+function deriveRoute(): string {
+  try {
+    const hash = window.location.hash.replace(/^#\/?/, '')
+    return hash.split('/')[0] || 'home'
+  } catch {
+    return 'home'
+  }
+}
 
 let intervalId: number | null = null
 let lastCaptureAt: string | null = null
@@ -97,14 +108,16 @@ async function processAndStore(
   const startedAt = lastCaptureAt ?? new Date().toISOString()
   const endedAt = new Date().toISOString()
   const focus = getCurrentFocus()
-  const app = (focus.key ?? location.pathname.slice(1)) || 'home'
-  const title = document.title || focus.label || ''
+  // 注意：鸿蒙壳 file:// 下 location.pathname 是完整文件路径，绝不 fallback 到它
+  const app = focus.key ?? deriveRoute()
+  const title = focus.label || document.title || '鱼记'
   let summary = ''
   let provider = 'mock'
   let model = 'mock-vision'
   try {
     const ai = getAIProvider()
-    const res = await ai.analyzeScreenshot({ dataUrl, app, windowTitle: title })
+    // 串行队列：Vision 与日报 AI 总结共用一把锁，避免并发轰炸供应商触发限流
+    const res = await enqueueAI(() => ai.analyzeScreenshot({ dataUrl, app, windowTitle: title }))
     summary = res.summary
     provider = res.provider
     model = res.model

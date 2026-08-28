@@ -1,71 +1,286 @@
 /**
- * 每日自动报告 — 18:00 定时 + 退出前落盘
- * Web 侧：18:00 定时 + beforeunload 时各生成一次，落盘到 sg-reports，并清理旧截屏记录
+ * 每日自动报告 — 18:00 定时 + 退出前兜底
+ *
+ * 幂等：当日已生成过同标题日报则不再覆盖（一天最多一篇，避免"每更新一条记录就更新一次日志"）。
+ * 内容（参考小黑日报助手）：概要（条数/专注时长/活跃时段）+ 分类分布 + 重点事项 + 活动时间线。
+ * 时间线以 ```timeline JSON 代码块输出，报告渲染端（ReportMarkdownBody）绘制为可视化时间轴。
+ * 有 AI 时对全部记录做二次总结（结合上下文聚合任务段落）；无 AI 时退化为本地精炼模板（同样只出聚合段，不逐条罗列）。
  */
 import { format } from 'date-fns'
-import { useCaptureStore } from '@/store/useCaptureStore'
+import { useCaptureStore, type CaptureRecord } from '@/store/useCaptureStore'
 import { useNotesStore } from '@/store/useNotesStore'
 import { useReportsStore } from '@/store/useReportsStore'
-import { generateReportMarkdown, reportTitle, type DateRange } from '@/pages/reports/reportUtils'
-import { collectSources } from '@/pages/reports/reportUtils'
+import { useFocusStore } from '@/store/useFocusStore'
+import { reportTitle, type DateRange } from '@/pages/reports/reportUtils'
+import { getAIProvider, isAIReady } from '@/ai'
+import { enqueueAI } from '@/lib/aiQueue'
+import type { WorkCategory } from '@/lib/classifier'
+
+/** 本地聚合时相邻记录合并为一段的最大间隔（15 分钟） */
+const MERGE_GAP_MS = 15 * 60_000
+/** AI 总结超时（超出放弃，回退本地模板） */
+const AI_TIMEOUT_MS = 25_000
+
+export interface TimelineSegment {
+  /** 24 小时制 HH:MM */
+  start: string
+  /** 24 小时制 HH:MM */
+  end: string
+  category: WorkCategory
+  /** 短标题（8-20 字） */
+  title: string
+  /** 该时间段工作内容概括（30-80 字） */
+  summary: string
+  /** 聚合的记录条数 */
+  count?: number
+}
 
 function todayRange(): DateRange {
   const d = format(new Date(), 'yyyy-MM-dd')
   return { start: d, end: d }
 }
 
-function captureStatsBlock(): string {
+function fmtTime(iso: string): string {
+  try { return new Date(iso).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }) } catch { return '' }
+}
+
+function formatDuration(totalSec: number): string {
+  if (totalSec < 60) return `${Math.round(totalSec)}s`
+  const min = Math.round(totalSec / 60)
+  if (min < 60) return `${min}min`
+  const h = min / 60
+  return `${h >= 10 ? Math.round(h) : h.toFixed(1)}h`
+}
+
+/** 今日专注时长（focusTracker 会话累计） */
+function focusSecondsToday(): number {
   const range = todayRange()
-  const caps = useCaptureStore.getState().query(range.start, range.end)
-  if (caps.length === 0) return ''
-  const lines: string[] = ['## 自动记录时间线', '']
+  return useFocusStore.getState().sessions
+    .filter((s) => s.startedAt.slice(0, 10) === range.start)
+    .reduce((acc, s) => acc + s.durationSec, 0)
+}
+
+/** 分类条数分布（降序） */
+function categoryBreakdown(caps: CaptureRecord[]): Array<[WorkCategory, number]> {
+  const map = new Map<WorkCategory, number>()
+  for (const r of caps) map.set(r.category, (map.get(r.category) ?? 0) + 1)
+  return [...map.entries()].sort((a, b) => b[1] - a[1])
+}
+
+function modeCategory(cats: WorkCategory[]): WorkCategory {
+  const map = new Map<WorkCategory, number>()
+  for (const c of cats) map.set(c, (map.get(c) ?? 0) + 1)
+  let best: WorkCategory = cats[0] ?? '其他'
+  let bestN = 0
+  for (const [c, n] of map) { if (n > bestN) { best = c; bestN = n } }
+  return best
+}
+
+/** 本地聚合：相邻记录间隔 ≤15min 合并为一段，段内取众数分类 + 最长摘要做标题 */
+function buildLocalSegments(caps: CaptureRecord[]): TimelineSegment[] {
+  type Cur = { start: string; end: string; cats: WorkCategory[]; sums: string[] }
+  let cur: Cur | null = null
+  const segs: Cur[] = []
   for (const r of caps) {
-    const t = new Date(r.startedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-    lines.push(`### ${t} [${r.category}]`)
-    lines.push('')
-    lines.push(r.summary)
-    lines.push('')
+    if (!cur) {
+      cur = { start: r.startedAt, end: r.endedAt, cats: [r.category], sums: [r.summary] }
+      continue
+    }
+    const gap = new Date(r.startedAt).getTime() - new Date(cur.end).getTime()
+    if (gap > MERGE_GAP_MS) {
+      segs.push(cur)
+      cur = { start: r.startedAt, end: r.endedAt, cats: [r.category], sums: [r.summary] }
+    } else {
+      cur.end = r.endedAt
+      cur.cats.push(r.category)
+      cur.sums.push(r.summary)
+    }
+  }
+  if (cur) segs.push(cur)
+  return segs.map((s) => {
+    const top = [...new Set(s.sums)].sort((a, b) => b.length - a.length)[0] ?? ''
+    return {
+      start: fmtTime(s.start),
+      end: fmtTime(s.end),
+      category: modeCategory(s.cats),
+      title: top.slice(0, 24),
+      summary: ([...new Set(s.sums)].join('；')).slice(0, 80),
+      count: s.sums.length,
+    }
+  })
+}
+
+/** 本地模板（无 AI / AI 失败）：基于聚合段生成要点 */
+function localHighlights(segs: TimelineSegment[]): string[] {
+  return [...segs]
+    .sort((a, b) => (b.count ?? 0) - (a.count ?? 0))
+    .slice(0, 4)
+    .map((s) => `${s.start} ${s.category}：${s.summary.slice(0, 32)}`)
+}
+
+const AI_CATEGORIES = ['开发', '会议', '沟通', '文档', '测试', '设计', '数据分析', '学习', '管理', '产品', '生活', '其他'].join('、')
+
+const DAILY_REPORT_SYSTEM = `你是日报整理助手。用户一天内通过定时屏幕截图自动识别产生了若干工作记录（按时间排序、已脱敏），下面还会给出当天便签标题（可能有）。请结合上下文把相邻记录归纳成连贯的工作段落，输出精炼日报。
+
+要求：
+1. 不要逐条复述记录，同一任务的连续记录要合并归纳成一段。
+2. 不要编造记录中未出现的信息；保持脱敏，不引入身份/账号/密钥等敏感内容。
+3. 只输出一个 JSON 对象（不要 markdown 代码块围栏、不要额外解释），字段：
+{
+  "overview": "今日工作总览，2-3 句话概括主要任务方向与整体进展",
+  "highlights": ["重点事项1", "重点事项2", "重点事项3"],
+  "segments": [{"start":"09:12","end":"10:40","category":"开发","title":"调试截图分析功能","summary":"该时间段内做的事情，30-60字概括","count":5}]
+}
+4. highlights 3-5 条，每条不超过 40 字，按重要性排序。
+5. segments 覆盖当天全部工作时段，最多 12 段；相邻记录间隔超过 15 分钟应分段。
+6. start/end 为 24 小时制 HH:MM。
+7. category 只能从以下取值，取该时段主要类别：${AI_CATEGORIES}。`
+
+function buildRecordLines(caps: CaptureRecord[]): string {
+  const lines = caps.map((r) => `${fmtTime(r.startedAt)} [${r.category}] ${r.summary}`)
+  if (lines.length > 100) {
+    return lines.slice(0, 90).join('\n') + `\n…（共 ${caps.length} 条，其余从略）`
   }
   return lines.join('\n')
 }
 
-/** 生成并保存今日日报（本地模板，无 AI 时也可用），返回报告 id 或 null（无数据） */
-export function generateAndSaveDailyReport(): string | null {
+/** 宽容解析 AI 返回的 JSON（容忍围栏/前后杂文本） */
+function parseAIJson(text: string): { overview: string; highlights: string[]; segments: TimelineSegment[] } | null {
+  try {
+    const t = text.trim()
+    const fenced = t.match(/```(?:json)?\s*([\s\S]*?)```/)
+    const raw = (fenced ? fenced[1] : t).trim()
+    const start = raw.indexOf('{')
+    const end = raw.lastIndexOf('}')
+    if (start < 0 || end <= start) return null
+    const obj = JSON.parse(raw.slice(start, end + 1)) as Record<string, unknown>
+    const overview = typeof obj.overview === 'string' ? obj.overview.slice(0, 500) : ''
+    const highlights = Array.isArray(obj.highlights)
+      ? (obj.highlights as unknown[]).filter((h): h is string => typeof h === 'string').map((h) => h.slice(0, 60)).slice(0, 6)
+      : []
+    const segs = Array.isArray(obj.segments) ? obj.segments as Array<Record<string, unknown>> : []
+    const segments: TimelineSegment[] = segs
+      .filter((s) => typeof s.start === 'string' && typeof s.end === 'string')
+      .slice(0, 12)
+      .map((s) => ({
+        start: String(s.start).slice(0, 5),
+        end: String(s.end).slice(0, 5),
+        category: (AI_CATEGORIES.includes(String(s.category)) ? String(s.category) : '其他') as WorkCategory,
+        title: typeof s.title === 'string' ? s.title.slice(0, 30) : '',
+        summary: typeof s.summary === 'string' ? s.summary.slice(0, 120) : '',
+        count: typeof s.count === 'number' ? s.count : undefined,
+      }))
+    if (segments.length === 0 && !overview) return null
+    return { overview, highlights, segments }
+  } catch { return null }
+}
+
+/** AI 二次总结（串行队列 + 超时保护），失败返回 null */
+async function aiSummarize(caps: CaptureRecord[], noteTitles: string[]): Promise<{ overview: string; highlights: string[]; segments: TimelineSegment[] } | null> {
+  const stats = [
+    `记录条数：${caps.length}`,
+    `活跃时段：${fmtTime(caps[0].startedAt)} — ${fmtTime(caps[caps.length - 1].endedAt)}`,
+  ].join(' · ')
+  const notesPart = noteTitles.length ? `\n\n【当天便签标题】\n${noteTitles.slice(0, 20).join('\n')}` : ''
+  const userText = `${stats}\n\n【工作记录】\n${buildRecordLines(caps)}${notesPart}`
+  try {
+    const ai = getAIProvider()
+    const promise = enqueueAI(() => ai.chat([
+      { role: 'system', content: DAILY_REPORT_SYSTEM },
+      { role: 'user', content: userText },
+    ]))
+    const text = await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('AI 总结超时')), AI_TIMEOUT_MS)),
+    ])
+    return parseAIJson(text)
+  } catch {
+    return null
+  }
+}
+
+/** 时间线代码块：报告渲染端识别 language-timeline 并绘制 */
+function timelineBlock(segs: TimelineSegment[]): string {
+  if (segs.length === 0) return ''
+  return `\`\`\`timeline\n${JSON.stringify(segs)}\n\`\`\``
+}
+
+/**
+ * 生成并保存今日日报，返回报告 id 或 null（无数据）。
+ * 幂等：当日已有同标题日报且非 force 时直接返回已有 id（不覆盖，一天最多一篇）。
+ * useAI=false 时走纯本地模板（同步路径，供 beforeunload 兜底——退出时等不起异步 AI）。
+ */
+export async function generateAndSaveDailyReport(force = false, useAI = true): Promise<string | null> {
   const range = todayRange()
   const notes = useNotesStore.getState().notes
-  const sources = collectSources('daily', range, notes)
   const caps = useCaptureStore.getState().query(range.start, range.end)
   // 无任何素材则不生成
-  if (sources.length === 0 && caps.length === 0) return null
+  if (caps.length === 0) return null
   const title = reportTitle('daily', range)
-  let md = ''
-  if (sources.length > 0) {
-    md = generateReportMarkdown(sources as unknown as never, range, title)
-  } else {
-    // 无便签但有截屏时，基于截屏生成极简报告
-    const lines: string[] = [`# ${title}`, '', '## 概要', '', `- **记录条数**：${caps.length}`, `- **活跃时段**：${caps.length ? `${new Date(caps[0].startedAt).toLocaleTimeString('zh-CN')} — ${new Date(caps[caps.length - 1].endedAt).toLocaleTimeString('zh-CN')}` : '—'}`, '']
-    // 分类分布
-    const catMap = new Map<string, number>()
-    for (const c of caps) catMap.set(c.category, (catMap.get(c.category) ?? 0) + 1)
-    if (catMap.size) {
-      lines.push('## 分类分布', '', '| 分类 | 条数 |', '|------|------|')
-      for (const [k, v] of [...catMap.entries()].sort((a, b) => b[1] - a[1])) lines.push(`| ${k} | ${v} |`)
-      lines.push('')
-    }
-    md = lines.join('\n')
-  }
-  const extra = captureStatsBlock()
-  if (extra) {
-    // 若已含“活动时间线”，则把截屏线追加到末尾；否则直接拼
-    md += `\n\n${extra}\n\n---\n*由鱼记自动生成 · ${new Date().toLocaleString('zh-CN')}*`
-  }
-  // 去重：若今日已有一篇同标题日报，则覆盖更新而非新增
+
+  // 幂等：当日已有一篇（无论自动/手动生成过）→ 不重复生成、不覆盖
   const existing = useReportsStore.getState().reports.find((r) => r.title === title && r.type === 'daily' && r.dateRange.start === range.start)
+  if (existing && !force) return existing.id
+
+  // 便签（仅标题参与 AI 上下文；本地模板只计入条数）
+  const noteTitles = notes
+    .filter((n) => !n.deletedAt && n.createdAt.slice(0, 10) === range.start)
+    .map((n) => n.title)
+    .filter(Boolean)
+    .slice(0, 20)
+
+  const breakdown = categoryBreakdown(caps)
+  const focusSec = focusSecondsToday()
+
+  // 时间线：优先 AI 结构化输出，失败用本地聚合（两者都是聚合段，绝不逐条罗列）
+  let overview = ''
+  let highlights: string[] = []
+  let segments: TimelineSegment[] = []
+  if (useAI && isAIReady()) {
+    const ai = await aiSummarize(caps, noteTitles)
+    if (ai && ai.segments.length > 0) {
+      overview = ai.overview
+      highlights = ai.highlights
+      segments = ai.segments
+    }
+  }
+  const aiOk = segments.length > 0
+  if (!aiOk) {
+    segments = buildLocalSegments(caps)
+    const top = breakdown.slice(0, 3).map(([c, n]) => `${c}${n}条`).join('、')
+    overview = `今日共记录 ${caps.length} 条工作活动（Top：${top}），活跃时段 ${fmtTime(caps[0].startedAt)} — ${fmtTime(caps[caps.length - 1].endedAt)}${noteTitles.length ? `，当日便签 ${noteTitles.length} 条` : ''}。`
+    highlights = localHighlights(segments)
+  }
+
+  // 组装 Markdown
+  const lines: string[] = [`# ${title}`, '', '## 概要', '']
+  lines.push(`- **记录条数**：${caps.length}`)
+  if (focusSec > 0) lines.push(`- **专注时长**：${formatDuration(focusSec)}`)
+  lines.push(`- **活跃时段**：${fmtTime(caps[0].startedAt)} — ${fmtTime(caps[caps.length - 1].endedAt)}`)
+  lines.push('', '## 分类分布', '', '| 分类 | 条数 |', '|------|------|')
+  for (const [c, n] of breakdown) lines.push(`| ${c} | ${n} |`)
+  lines.push('', '## 重点事项', '')
+  if (highlights.length === 0) {
+    lines.push('- 暂无突出事项')
+  } else {
+    for (const h of highlights) lines.push(`- ${h}`)
+  }
+  if (overview) {
+    // 概要描述放「重点事项」之前更有层次感：插入为概要段
+    lines.splice(2, 0, overview, '')
+  }
+  const tb = timelineBlock(segments)
+  if (tb) {
+    lines.push('', '## 活动时间线', '', tb)
+  }
+  lines.push('', '---', `*由鱼记自动生成${aiOk ? '（AI 总结）' : ''} · ${new Date().toLocaleString('zh-CN')}*`)
+  const md = lines.join('\n')
+
   if (existing) {
-    useReportsStore.getState().updateReport(existing.id, { title, contentMarkdown: md, dateRange: range, sources: sources.map((n) => n.id) })
+    useReportsStore.getState().updateReport(existing.id, { title, contentMarkdown: md, dateRange: range, sources: [] })
     return existing.id
   }
-  const report = useReportsStore.getState().addReport({ type: 'daily', title, contentMarkdown: md, dateRange: range, sources: sources.map((n) => n.id) })
+  const report = useReportsStore.getState().addReport({ type: 'daily', title, contentMarkdown: md, dateRange: range, sources: [] })
   // 报告落盘后清理旧截屏（保留 3 天）
   try { useCaptureStore.getState().clearOld(3, 2000) } catch { /* ignore */ }
   return report.id

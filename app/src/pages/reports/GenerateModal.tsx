@@ -28,14 +28,14 @@ type Stage = 'config' | 'generating' | 'done'
 /** 报告类型 → 微信读书阅读统计周期 */
 const READING_MODE: Record<ReportType, 'weekly' | 'monthly'> = { daily: 'weekly', weekly: 'weekly', monthly: 'monthly' }
 
-/** 阅读统计 → 注入报告的 Markdown 块 */
+/** 自动记录 → 注入报告的 Markdown 块（紧凑：仅统计 + 时间段，不逐条罗列） */
 function captureStatsMarkdown(records: ReturnType<typeof useCaptureStore.getState>['records']): string {
   if (records.length === 0) return ''
   const catMap = new Map<string, number>()
   for (const r of records) catMap.set(r.category, (catMap.get(r.category) ?? 0) + 1)
   const top = [...catMap.entries()].sort((a,b)=> b[1]-a[1]).slice(0, 4).map(([k,n])=> `${k}${n}条`).join('、')
-  const lines = [`## 自动记录（${records.length} 条）`, top ? `- 分类：${top}` : '', ...records.slice(-8).map(r => `- ${new Date(r.startedAt).toLocaleTimeString('zh-CN', {hour:'2-digit',minute:'2-digit'})} [${r.category}] ${r.summary}`)].filter(Boolean)
-  return lines.join('\n')
+  const t = (iso: string) => new Date(iso).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  return `## 自动记录（${records.length} 条 · ${t(records[0].startedAt)}—${t(records[records.length - 1].startedAt)}）\n- 分类：${top}`
 }
 
 function readingStatsMarkdown(stats: WereadReadStats): string {
