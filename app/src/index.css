@@ -81,6 +81,16 @@
     /* ok hover 光晕：内圈贴边绿环 + 外圈绿色柔光（替换通用按钮阴影） */
     --ok-glow: 0 0 0 4px rgba(18, 183, 106, .14), 0 6px 18px rgba(18, 183, 106, .30);
 
+    /* 计划时段标签（ins 风低饱和淡色）：底为淡色块、字为深一档同色系。
+       深色在 .dark 里另给一套；正文对比度均 ≥4.5:1（WCAG AA），见
+       docs/aegis/specs/2026-10-26-quick-capture-plan-confirm-redesign.md */
+    --period-morning-bg: #EDF4EF;
+    --period-morning-fg: #4A6B57;
+    --period-afternoon-bg: #FBF2E8;
+    --period-afternoon-fg: #8A6234;
+    --period-evening-bg: #F1EFF8;
+    --period-evening-fg: #63538C;
+
     /* shadows */
     --shadow-card: 0 1px 2px rgba(16, 24, 40, .05);
     --shadow-hover: 0 8px 24px -8px rgba(16, 24, 40, .12);
@@ -116,10 +126,14 @@
     --bg-base: #101418;
     --bg-subtle: #161B21;
     --surface: #1B212A;
-    /* 深色边框：与 surface 保持适中明度差——太暗分栏不清，太亮分界线突兀。
-       从 #262E37 提到 #2B3540：卡片/搜索框/分栏边界在深色下更可辨，但仍是低饱和灰，不过度。 */
-    --border: #2B3540;
-    --border-strong: #3E4C5C;
+    /* 深色边框：判断标准不是「与浅色模式取同一个灰」，而是「与承载面的明度差 ΔL*」——
+       同样的 ΔL* 在暗底上更刺眼。浅色 #E4E7EC 对白底 ΔL*≈8.4；
+       旧值 #2B3540 对 surface(#1B212A) ΔL*≈9.2，观感与浅色等强，故深色下过亮。
+       现收到 #242C35：对 surface ΔL*≈5.1（对比度 1.30→1.15），对 bg-base ΔL*≈11.5（1.49→1.31）；
+       --border-strong 同步下移一档（#3E4C5C→#394452，对 surface ΔL*≈15.9），
+       两档之间仍留 ΔL*≈10.8 的层级差，输入框/键帽等强边框不会被削弱成普通分栏线。 */
+    --border: #242C35;
+    --border-strong: #394452;
     --ink-900: #E4E7EC;
     --ink-700: #C0C7D1;
     --ink-500: #A5AFC0;
@@ -161,6 +175,14 @@
     --ok-soft: #14301F;
     /* ok hover 光晕：深色下透明度略高才看得清，柔光偏绿更衬暗底 */
     --ok-glow: 0 0 0 4px rgba(74, 222, 128, .18), 0 6px 18px rgba(74, 222, 128, .38);
+
+    /* 计划时段标签（深色）：底比 surface 亮一档保证可辨（≈1.15~1.22），字提亮到同色系 */
+    --period-morning-bg: #25332C;
+    --period-morning-fg: #9AC9AC;
+    --period-afternoon-bg: #352A1B;
+    --period-afternoon-fg: #E0BB8C;
+    --period-evening-bg: #2E2A45;
+    --period-evening-fg: #C0B2E6;
 
     /* dark shadows: 黑色投影(与底色拉开距离) + 白色低透明度柔影(深色下唯一可见的抬升感)。
        反馈：范围偏大 → 收窄 blur（18/30/48 → 12/20/30px），柔光贴边；透明度微调保持可见。 */

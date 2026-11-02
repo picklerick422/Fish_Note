@@ -55,7 +55,7 @@ bash scripts/sync-webapp.sh   # 构建 app/ 并复制产物到 harmony/entry/...
 
 ### 鸿蒙 ArkWeb 壳（harmony/）
 
-鸿蒙原生壳是一个最小化的 HarmonyOS ArkTS 应用（SDK 6.1.0 / API 23），通过 ArkWeb 的 `<Web>` 组件加载预打包的 Web 前端。目标设备：2in1（台式机/平板二合一）和 tablet。
+鸿蒙原生壳是一个最小化的 HarmonyOS ArkTS 应用（SDK 26.0.0 / API 26；`compatibleSdkVersion` = `targetSdkVersion` = 26.0.0），通过 ArkWeb 的 `<Web>` 组件加载预打包的 Web 前端。目标设备：2in1（台式机/平板二合一）和 tablet。
 
 **关键技术决策：**
 - **加载方式**：使用 `setPathAllowingUniversalAccess()` + `file://` 协议加载 `resfile/webapp/index.html`。原因是 `resource://rawfile` 协议 CORS origin 为 null，会拦截子资源 JS/CSS 导致白屏，故改用 `resfile`（编译后位于沙盒目录 `/data/storage/el1/bundle/entry/resources/resfile/`）配合 `file://`。

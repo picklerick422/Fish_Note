@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowUpDown, BookOpenText, Loader2, RefreshCw, Search } from 'lucide-react'
+import { ArrowUpDown, BookOpenText, Info, Loader2, RefreshCw, Search, X } from 'lucide-react'
 import { usePageHeader } from '@/components/Layout'
 import { Button } from '@/components/ui/button'
 import EmptyState from '@/components/shared/EmptyState'
 import SegmentedControl from '@/components/shared/SegmentedControl'
 import { useBooksStore } from '@/store/useBooksStore'
 import { useSettingsStore } from '@/store/useSettingsStore'
+import { useWereadSkillStore } from '@/store/useWereadSkillStore'
 import { notify } from '@/lib/toast'
+import { requestSkillUpgrade, retryPendingRequest } from '@/lib/wereadSkillUpdater'
+import { BUNDLED_SKILL_VERSION } from '@/lib/wereadSkill'
 import type { WereadBook } from '@/types'
 import BookCard from './BookCard'
 
@@ -46,6 +49,11 @@ export default function ReadingPage() {
   const syncTotal = useBooksStore((s) => s.syncTotal)
   const syncCurrentTitle = useBooksStore((s) => s.syncCurrentTitle)
   const syncAll = useBooksStore((s) => s.syncAll)
+  // Skill 升级提示：网关回 upgrade_info 时（含自动升级失败）在书架页给出手动更新入口
+  const upgradeInfo = useWereadSkillStore((s) => s.upgradeInfo)
+  const upgrading = useWereadSkillStore((s) => s.upgrading)
+  const setUpgradeInfo = useWereadSkillStore((s) => s.setUpgradeInfo)
+  const currentSkill = useWereadSkillStore((s) => s.current)
 
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortKey>('recent')
@@ -70,6 +78,66 @@ export default function ReadingPage() {
 
   const open = (id: string) => navigate(`/reading/${id}`)
 
+  /** 手动更新 Skill 并重试同步（更新成功后优先重放待重试的 syncAll） */
+  const runUpgrade = async () => {
+    const result = await requestSkillUpgrade({ trigger: 'manual' }).catch((err: unknown) => {
+      notify.error(err instanceof Error ? err.message : '更新失败')
+      return null
+    })
+    if (!result) return
+    if (!result.ok) {
+      if (result.upToDate) {
+        // 本地已是最新、网关仍要求升级：不是故障，不能用红色错误误导用户
+        notify.info(result.message)
+      } else {
+        notify.error(`更新失败：${result.message}`)
+      }
+      return
+    }
+    notify.success(`已更新到 v${result.toVersion}，正在重试同步…`)
+    const replayed = await retryPendingRequest()
+    if (!replayed) {
+      void syncAll().catch((err) => notify.error(err instanceof Error ? err.message : '同步失败'))
+    }
+  }
+
+  // 升级提示横幅（契约 §10：书架页识别升级错误，提供「立即更新」入口）
+  // 条件只用 upgradeInfo：升级错误路径（自动升级失败/upToDate 降级）都会写入它，
+  // 安装成功后 applyInstalled 会清空；关闭按钮只需清 upgradeInfo 即可真正隐藏。
+  const skillVersion = currentSkill?.version ?? BUNDLED_SKILL_VERSION
+  const upgradeMessage = upgradeInfo?.message
+  const upgradeBanner = upgradeMessage ? (
+    <div className="flex items-center gap-3 rounded-md border border-amber bg-amber-soft px-3.5 py-2.5">
+      <Info size={15} className="shrink-0 text-amber" />
+      <div className="min-w-0 flex-1">
+        <div className="text-body font-medium text-ink-900">
+          微信读书 Skill 需要升级 · 当前 v{skillVersion}
+        </div>
+        <div className="mt-0.5 truncate text-sm leading-[18px] text-ink-500" title={upgradeMessage}>
+          {upgradeMessage} · 更新完成后自动重试同步
+        </div>
+      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        className="h-7 shrink-0 rounded-sm"
+        disabled={upgrading}
+        onClick={() => void runUpgrade()}
+      >
+        {upgrading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
+        {upgrading ? '更新中…' : '立即更新'}
+      </Button>
+      <button
+        type="button"
+        aria-label="关闭升级提示"
+        onClick={() => setUpgradeInfo(null)}
+        className="shrink-0 rounded-sm p-1 text-ink-400 transition-colors hover:bg-subtle hover:text-ink-700"
+      >
+        <X size={15} />
+      </button>
+    </div>
+  ) : null
+
   // 页头动作：同步按钮（同步中显示进度）
   usePageHeader(
     {
@@ -79,20 +147,23 @@ export default function ReadingPage() {
         <Button
           variant="outline"
           size="sm"
-          disabled={syncing}
+          // 自动更新预检（最多 20s）期间也要有反馈：禁用同步并显示「Skill 更新中…」
+          disabled={syncing || upgrading}
           onClick={() => void syncAll().catch((err) => notify.error(err instanceof Error ? err.message : '同步失败'))}
           className="h-7 rounded-sm"
         >
-          {syncing ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
+          {syncing || upgrading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
           {syncing
             ? syncTotal > 0
               ? `同步中 ${syncDone}/${syncTotal}`
               : '同步中…'
-            : '同步'}
+            : upgrading
+              ? 'Skill 更新中…'
+              : '同步'}
         </Button>
       ) : undefined,
     },
-    [configured, syncing, syncDone, syncTotal, syncAll],
+    [configured, syncing, upgrading, syncDone, syncTotal, syncAll],
   )
 
   // ── 未配置 Key ──
@@ -116,7 +187,9 @@ export default function ReadingPage() {
   // ── 书架空（未同步或同步中） ──
   if (books.length === 0) {
     return (
-      <div className="book-shelf flex min-h-[60vh] items-center justify-center rounded-xl border border-line bg-surface">
+      <div className="flex flex-col gap-3">
+        {upgradeBanner}
+        <div className="book-shelf flex min-h-[60vh] items-center justify-center rounded-xl border border-line bg-surface">
         <EmptyState
           title={syncing ? '正在同步书架…' : '书架还是空的'}
           description={syncing ? syncCurrentTitle || '拉取书架与书籍内容中' : '点击同步，从微信读书拉取书架上的电子书与有声书。'}
@@ -131,6 +204,7 @@ export default function ReadingPage() {
             )
           }
         />
+        </div>
       </div>
     )
   }
@@ -138,6 +212,7 @@ export default function ReadingPage() {
   // ── 书架网格 ──
   return (
     <div className="flex flex-col gap-4">
+      {upgradeBanner}
       {/* 工具栏：搜索 + 排序 + 计数 */}
       <div className="flex items-center gap-3">
         <label className="relative flex-1 max-w-[320px]">

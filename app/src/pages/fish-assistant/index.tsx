@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { GraduationCap, Trash2 } from 'lucide-react'
-import { usePageHeader } from '@/components/Layout'
+import { GraduationCap, Search, Trash2 } from 'lucide-react'
+import { useLayoutMode, usePageHeader } from '@/components/Layout'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
 import {
@@ -40,6 +40,7 @@ import PlanTab from './PlanTab'
 import VocabTab, { type VocabTabHandle } from './VocabTab'
 import SpeakingTab, { type SpeakingTabHandle } from './SpeakingTab'
 import ChatTab from './ChatTab'
+import MemoryAskPanel from './MemoryAskPanel'
 
 const FEATURE_LABELS: Record<string, string> = {
   writing: '写作批改',
@@ -155,6 +156,8 @@ export default function FishAssistant() {
   const [confirmOpen, setConfirmOpen] = useState(false)
   // 收藏 AI 答案为知识卡片：待确认的消息
   const [savingMsg, setSavingMsg] = useState<ChatMessage | null>(null)
+  // 记忆检索子页（M6）：覆盖在常驻聊天层之上，关闭即丢弃本次问答历史
+  const [memoryAskOpen, setMemoryAskOpen] = useState(false)
 
   const knowledgeCategories = useMemo(() => {
     const set = new Set<string>()
@@ -256,39 +259,60 @@ export default function FishAssistant() {
     }
   }, [])
 
-  /* ── 顶栏 ── */
+  /* ── 页头 ──
+     首页（聊天视图）沿用**全局顶栏**（原来的样式，用户明确要恢复）：顶栏横跨整个窗口，
+     标题在左、操作在右。雅思功能子页 / 记忆检索子页有自己的返回栏，那里不挂全局顶栏，
+     否则会出现「雅思 · 写作」+「写作」两层标题。 */
+  const headerlessPage = (ieltsEnabled && ieltsView === 'feature') || memoryAskOpen
+  const headingSubtitle = !ieltsEnabled
+    ? memoryAskOpen
+      ? '按时间、分类、项目检索已确认的记忆'
+      : '问它任何关于你记录过的事'
+    : ieltsView === 'hub'
+      ? '雅思学习助手'
+      : writingMode === 'analysis' && activeFeature === 'writing'
+        ? '雅思 · 范文解析'
+        : `雅思 · ${FEATURE_LABELS[activeFeature ?? ''] ?? ''}`
+
   usePageHeader(
-    {
-      title: '小鱼助手',
-      subtitle: !ieltsEnabled
-        ? '问它任何关于你记录过的事'
-        : ieltsView === 'hub'
-          ? '雅思学习助手'
-          : writingMode === 'analysis' && activeFeature === 'writing'
-            ? '雅思 · 范文解析'
-            : `雅思 · ${FEATURE_LABELS[activeFeature ?? ''] ?? ''}`,
-      actions: (
-        <div className="flex items-center gap-3">
-          {messages.length > 0 && (
-            <Button variant="outline" size="sm" className="h-7 rounded-sm text-sm" onClick={() => setConfirmOpen(true)}>
-              <Trash2 size={13} className="mr-1" />
-              清空
-            </Button>
-          )}
-          <span className="flex items-center gap-1.5 text-sm tracking-[0.02em] text-ai-500">
-            <GraduationCap size={15} />
-            雅思模式
-          </span>
-          <Switch
-            checked={ieltsEnabled}
-            onCheckedChange={handleIELTSToggle}
-            aria-label="雅思模式"
-            className="h-[18px] w-8 data-[state=checked]:bg-ai-500 [&>span]:h-3.5 [&>span]:w-3.5 [&>span]:data-[state=checked]:translate-x-[14px]"
-          />
-        </div>
-      ),
-    },
-    [ieltsEnabled, ieltsView, activeFeature, writingMode, messages.length],
+    headerlessPage
+      ? null
+      : {
+          title: '小鱼助手',
+          subtitle: headingSubtitle,
+          actions: (
+            <div className="flex items-center gap-3">
+              {!ieltsEnabled && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 rounded-sm text-sm"
+                  onClick={() => setMemoryAskOpen(true)}
+                >
+                  <Search size={13} className="mr-1" />
+                  记忆检索
+                </Button>
+              )}
+              {messages.length > 0 && (
+                <Button variant="outline" size="sm" className="h-7 rounded-sm text-sm" onClick={() => setConfirmOpen(true)}>
+                  <Trash2 size={13} className="mr-1" />
+                  清空
+                </Button>
+              )}
+              <span className="flex items-center gap-1.5 text-sm tracking-[0.02em] text-ai-500">
+                <GraduationCap size={15} />
+                雅思模式
+              </span>
+              <Switch
+                checked={ieltsEnabled}
+                onCheckedChange={handleIELTSToggle}
+                aria-label="雅思模式"
+                className="h-[18px] w-8 data-[state=checked]:bg-ai-500 [&>span]:h-3.5 [&>span]:w-3.5 [&>span]:data-[state=checked]:translate-x-[14px]"
+              />
+            </div>
+          ),
+        },
+    [ieltsEnabled, ieltsView, activeFeature, writingMode, messages.length, headerlessPage],
   )
 
   /* ── 派生数据 ── */
@@ -395,6 +419,16 @@ export default function FishAssistant() {
   }, [pendingId])
 
   useEffect(() => () => { cancelTypeIn(); abortRef.current?.abort() }, [cancelTypeIn])
+
+  // 记忆检索子页：Esc 关闭（与返回键行为一致）
+  useEffect(() => {
+    if (!memoryAskOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMemoryAskOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [memoryAskOpen])
 
   const typeAndSend = useCallback(
     (question: string) => {
@@ -513,24 +547,16 @@ export default function FishAssistant() {
 
   const isFeature = ieltsEnabled && ieltsView === 'feature'
 
+  // 首页聊天视图：`fill` —— 保留全局顶栏（恢复原来的样子），内容区贴满顶栏以下；
+  // 雅思功能子页 / 记忆检索子页：`headerless` —— 不渲染全局顶栏，返回栏自带标题。
+  // 不能用两个独立 hook 分别声明（都会往同一个 mode 写，互相覆盖），必须走 useLayoutMode。
+  useLayoutMode(headerlessPage ? 'headerless' : 'fill')
+
   return (
-    <motion.div
-      initial={{ y: 12, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-      className={`relative mx-auto flex w-full flex-col ${isFeature ? 'max-w-none' : 'h-[calc(100dvh-136px)] min-h-[420px] max-w-[780px]'}`}
-      style={
-        // 功能子页面与知识库同构：反向抵消 main 的 gutter，精确铺满整屏。
-        // 原先 h-[calc(100dvh-136px)] 硬编码比实际可用高度矮 40-70px，子页面底部露出大块空白
-        isFeature
-          ? {
-              height: 'calc(100dvh - var(--system-btn-height, 44px) - var(--gutter-y))',
-              width: 'calc(100% + var(--gutter-x) * 2)',
-              marginInline: 'calc(var(--gutter-x) * -1)',
-              marginBottom: 'calc(var(--gutter-y) * -1)',
-            }
-          : undefined
-      }
+    <div
+      className={`relative mx-auto flex h-[var(--content-h)] w-full flex-col ${
+        isFeature || memoryAskOpen ? 'max-w-none' : 'max-w-[780px] pb-[var(--gutter-y)]'
+      }`}
     >
       {/* 常驻内容层：空态场景 / 消息列表 + 输入条。功能子页打开时淡出后隐藏（保持挂载，
           保证回忆书浮动相位在模式切换与子页往返间不重置）。
@@ -622,6 +648,21 @@ export default function FishAssistant() {
         )}
       </AnimatePresence>
 
+      {/* ═══ 记忆检索子页：绝对定位覆盖常驻聊天层；问答历史不持久化，关闭即清 ═══ */}
+      <AnimatePresence>
+        {memoryAskOpen && (
+          <div key="memory-ask" className="absolute inset-0 z-20 flex flex-col bg-base">
+            <FeatureShell
+              title="记忆检索"
+              subtitle="只检索已确认的记忆"
+              onBack={() => setMemoryAskOpen(false)}
+            >
+              <MemoryAskPanel />
+            </FeatureShell>
+          </div>
+        )}
+      </AnimatePresence>
+
       {/* 收藏 AI 答案为知识卡片 */}
       <ConfirmCardDialog
         open={savingMsg !== null}
@@ -648,6 +689,6 @@ export default function FishAssistant() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </motion.div>
+    </div>
   )
 }

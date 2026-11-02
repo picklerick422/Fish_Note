@@ -14,10 +14,12 @@ import {
   subWeeks,
 } from 'date-fns'
 import { downloadBlob } from '@/lib/download'
-import { classify } from '@/lib/classifier'
+import { CATEGORY_RULES, classify } from '@/lib/classifier'
 import { summarizeDaily, fmtMinutes } from '@/lib/dailySummary'
+import { WEEKDAYS_CN } from '@/lib/date'
 import type { WorkCategory } from '@/lib/classifier'
-import type { Note, NoteKind, ReportType } from '@/types'
+import type { TimelineSegment } from '@/lib/dailyCaptureReport'
+import type { Note, NoteKind, Report, ReportType } from '@/types'
 import type { TagType } from '@/components/shared/Tag'
 
 export interface DateRange {
@@ -197,6 +199,137 @@ export function extractToc(markdown: string): TocItem[] {
 
 /** 千分位数字 */
 export const fmtNum = (n: number) => n.toLocaleString('en-US')
+
+/* ---------------- 自动记录日报（收录） ---------------- */
+
+/**
+ * 自动记录通道的报告：status 有值即由自动日报管线创建（手动报告从不写 status，历史数据也没有）。
+ * 收录的判定一律用「status 是否存在」，不引 origin 字段 —— 见 types/index.ts Report.status。
+ */
+export function isAutoReport(report: Report): boolean {
+  return report.status === 'draft' || report.status === 'final'
+}
+
+/** 收录按「当天」排序（新 → 旧） */
+export function sortAutoDays(reports: Report[]): Report[] {
+  return [...reports].sort((a, b) => b.dateRange.start.localeCompare(a.dateRange.start))
+}
+
+export const autoDayKey = (report: Report) => report.dateRange.start
+
+/** 本地时区的今天（yyyy-MM-dd，与 dateRange 的 date-fns 口径一致；不要用 ISO 的 UTC 口径） */
+export function todayKey(): string {
+  return format(new Date(), 'yyyy-MM-dd')
+}
+
+/** 卡面/正文标题：10月26日 · 周一 */
+export function autoDayLabel(day: string): string {
+  const d = new Date(`${day}T00:00:00`)
+  return `${format(d, 'M月d日')} · ${WEEKDAYS_CN[d.getDay()]}`
+}
+
+/** 日期索引行：10月26日 */
+export function autoDayShort(day: string): string {
+  return format(new Date(`${day}T00:00:00`), 'M月d日')
+}
+
+export interface AutoMonthGroup {
+  key: string
+  label: string
+  days: Report[]
+}
+
+/** 收录按月分组（月份 / 月内日期均为新 → 旧） */
+export function groupAutoByMonth(reports: Report[]): AutoMonthGroup[] {
+  const map = new Map<string, Report[]>()
+  for (const r of sortAutoDays(reports)) {
+    const key = r.dateRange.start.slice(0, 7)
+    const list = map.get(key)
+    if (list) list.push(r)
+    else map.set(key, [r])
+  }
+  return [...map.entries()]
+    .map(([key, days]) => ({ key, label: format(new Date(`${key}-01T00:00:00`), 'yyyy 年 M 月'), days }))
+    .sort((a, b) => b.key.localeCompare(a.key))
+}
+
+/** 报告内的 ```timeline 代码块（自动日报的活动时间线，见 lib/dailyCaptureReport） */
+export function parseTimelineBlock(markdown: string): TimelineSegment[] {
+  const m = markdown.match(/```timeline\s*\n([\s\S]*?)```/)
+  if (!m) return []
+  try {
+    const list: unknown = JSON.parse(m[1].trim())
+    if (!Array.isArray(list)) return []
+    return list.filter((s): s is TimelineSegment => {
+      if (!s || typeof s !== 'object') return false
+      const o = s as Record<string, unknown>
+      return typeof o.start === 'string' && typeof o.end === 'string'
+    })
+  } catch {
+    return []
+  }
+}
+
+/** 取 `## heading` 小节内的行（到下一个 `## ` 标题为止） */
+function sectionLines(markdown: string, heading: string): string[] {
+  const lines = markdown.split('\n')
+  const start = lines.findIndex((l) => l.trim() === `## ${heading}`)
+  if (start < 0) return []
+  const out: string[] = []
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^##\s/.test(lines[i])) break
+    out.push(lines[i])
+  }
+  return out
+}
+
+export interface AutoDailyMeta {
+  /** 卡面两行概要：最终版取「今日概要」的总览段；草稿（没有总览）退化为时间线前两段 */
+  summary: string
+  /** 记录条数（概要区的「记录条数」） */
+  records: number | null
+  /** 活动时间线（```timeline 代码块） */
+  segments: TimelineSegment[]
+  /** 分类分布（按条数降序） */
+  categories: Array<{ category: WorkCategory; count: number }>
+}
+
+const VALID_CATEGORY = new Set(CATEGORY_RULES.map((r) => r.category))
+
+/** 解析自动日报正文（草稿/最终版同一套结构）：卡面概要、条数、时间线、分类分布 */
+export function parseAutoDaily(markdown: string): AutoDailyMeta {
+  const recordsMatch = markdown.match(/^[-*]\s*\*\*记录条数\*\*[：:]\s*(\d+)/m)
+  const records = recordsMatch ? Number(recordsMatch[1]) : null
+
+  const segments = parseTimelineBlock(markdown)
+
+  const categories: Array<{ category: WorkCategory; count: number }> = []
+  for (const line of sectionLines(markdown, '分类分布')) {
+    const m = line.trim().match(/^\|\s*([^|]+?)\s*\|\s*(\d+)\s*\|$/)
+    if (!m) continue
+    const category = m[1] as WorkCategory
+    if (!VALID_CATEGORY.has(category)) continue
+    categories.push({ category, count: Number(m[2]) })
+  }
+  categories.sort((a, b) => b.count - a.count)
+
+  // 总览段：跳过标题/列表/表格/代码围栏后的第一段正文（最终版才有）
+  let summary = ''
+  for (const line of [...sectionLines(markdown, '今日概要'), ...sectionLines(markdown, '概要')]) {
+    const t = line.trim()
+    if (!t || t.startsWith('#') || t.startsWith('|') || t.startsWith('- ') || t.startsWith('*') || t.startsWith('```')) continue
+    summary = t
+    break
+  }
+  // 草稿没有总览段：用当日时间线前两段兜底（「08:53 调试截图分析；10:12 整理日报」）
+  if (!summary && segments.length > 0) {
+    summary = segments
+      .slice(0, 2)
+      .map((s) => `${s.start} ${(s.title || s.summary || '').slice(0, 18)}`.trim())
+      .join('；')
+  }
+  return { summary, records, segments, categories }
+}
 
 /* ---------------- 导出 ---------------- */
 

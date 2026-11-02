@@ -1,4 +1,5 @@
 import { motion } from 'framer-motion'
+import { INNER_DURATION, INNER_OFFSET, innerDelay, MOTION_EASE } from '@/lib/motion'
 import { BookOpen, ListTodo, Mic, PenLine } from 'lucide-react'
 import type { BookPhase } from './BookScene'
 
@@ -28,18 +29,18 @@ export default function IELTSWelcome({ phase, onSelectFeature, vocabDueCount = 0
           <motion.span
             key={i}
             aria-hidden
-            initial={{ y: 10, opacity: 0 }}
+            initial={{ y: INNER_OFFSET, opacity: 0 }}
             animate={phase === 'ready' ? { y: 0, opacity: 1 } : {}}
-            transition={{ delay: 0.1 + i * 0.06, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ delay: innerDelay(i), duration: INNER_DURATION, ease: MOTION_EASE }}
           >
             {ch}
           </motion.span>
         ))}
       </h1>
       <motion.p
-        initial={{ y: 8, opacity: 0 }}
+        initial={{ y: INNER_OFFSET, opacity: 0 }}
         animate={phase === 'ready' ? { y: 0, opacity: 1 } : {}}
-        transition={{ delay: 0.5, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ delay: innerDelay(2), duration: INNER_DURATION, ease: MOTION_EASE }}
         className="mt-2 text-md leading-[22px] text-ink-500"
       >
         选择一项功能开始备考，或直接在下方向小鱼提问
@@ -51,9 +52,9 @@ export default function IELTSWelcome({ phase, onSelectFeature, vocabDueCount = 0
           <motion.button
             key={f.key}
             type="button"
-            initial={{ y: 12, opacity: 0 }}
+            initial={{ y: INNER_OFFSET, opacity: 0 }}
             animate={phase === 'ready' ? { y: 0, opacity: 1 } : {}}
-            transition={{ delay: 0.56 + i * 0.08, type: 'spring', stiffness: 320, damping: 24 }}
+            transition={{ delay: innerDelay(i + 2), duration: INNER_DURATION, ease: MOTION_EASE }}
             whileHover={{ y: -2 }}
             whileTap={{ scale: 0.97 }}
             onClick={() => onSelectFeature(f.key)}

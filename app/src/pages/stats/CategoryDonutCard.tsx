@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { motion } from 'framer-motion'
+import { INNER_DURATION, INNER_OFFSET, MOTION_EASE } from '@/lib/motion'
 import { Cell, Pie, PieChart, ResponsiveContainer, Sector, Tooltip } from 'recharts'
 import { useNoteCounts, scopeIncludesNote, useStatsStore } from '@/store/useStatsStore'
 import { useNotesStore } from '@/store/useNotesStore'
@@ -25,7 +26,7 @@ interface CategoryDonutCardProps {
 }
 
 /** R3 右 · 分类分布环形图（日报/周报/月报/随手记，stats.md R3） */
-export default function CategoryDonutCard({ baseDelay = 0.26 }: CategoryDonutCardProps) {
+export default function CategoryDonutCard({ baseDelay = 0 }: CategoryDonutCardProps) {
   const counts = useNoteCounts()
   const [mode, setMode] = useState<'kind' | 'work'>('kind')
   const [activeIdx, setActiveIdx] = useState<number | null>(null)
@@ -59,9 +60,9 @@ export default function CategoryDonutCard({ baseDelay = 0.26 }: CategoryDonutCar
 
   return (
     <motion.section
-      initial={{ y: 14, opacity: 0 }}
+      initial={{ y: INNER_OFFSET, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
-      transition={{ delay: baseDelay, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+      transition={{ delay: baseDelay, duration: INNER_DURATION, ease: MOTION_EASE }}
       className="col-span-12 rounded-xl border border-line bg-surface p-6 shadow-card xl:col-span-4"
     >
       <div className="flex items-center justify-between gap-2">

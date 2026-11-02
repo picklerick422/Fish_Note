@@ -4,13 +4,26 @@
       {
         "name": "default",
         "material": {
-          "storePassword": "000000202C6C60103C4EB82B547207249D0026A15EE3E5E5BB8BB812EBDD913434851C7A4412F8379DC2172736443490",
-          "certpath": "/storage/Users/currentUser/Documents/ohos/config/default_harmony7eG075xSlyeDHkVVydRrzVoBggz4_iNN--I7bNhgbZM.cer",
-          "keyAlias": "debugKey",
-          "keyPassword": "000000202C6C60103C4EB82B547207249D0026A15EE3E5E5BB8BB812EBDD913434851C7A4412F8379DC2172736443490",
-          "profile": "/storage/Users/currentUser/Documents/ohos/config/default_harmony7eG075xSlyeDHkVVydRrzVoBggz4_iNN--I7bNhgbZM.p7b",
+          "storePassword": "0000001A61747225B1A230BC881FFDE6C1D04AE1181075221DD306BB1B12BA12632423FD652642BFFC5B",
+          "certpath": "/storage/Users/currentUser/harmony/fish/fish_note_debug.cer",
+          "keyAlias": "fish-note",
+          "keyPassword": "0000001A61747225B1A230BC881FFDE6C1D04AE1181075221DD306BB1B12BA12632423FD652642BFFC5B",
+          "profile": "/storage/Users/currentUser/harmony/fish/fish_note_debugDebug.p7b",
           "signAlg": "SHA256withECDSA",
-          "storeFile": "/storage/Users/currentUser/Documents/ohos/config/default_harmony7eG075xSlyeDHkVVydRrzVoBggz4_iNN--I7bNhgbZM.p12"
+          "storeFile": "/storage/Users/currentUser/harmony/fish/fish_note.p12"
+        },
+        "type": "HarmonyOS"
+      },
+      {
+        "name": "default1",
+        "material": {
+          "storePassword": "00000020E741170BDAD37DC22B748B6764021CBA44A94E0D9BBBEF854596C36EF19277E933773179D6ECA931DDCE29BE",
+          "certpath": "/storage/Users/currentUser/Documents/ohos/config/default1_harmony7eG075xSlyeDHkVVydRrzVoBggz4_iNN--I7bNhgbZM.cer",
+          "keyAlias": "debugKey",
+          "keyPassword": "00000020E741170BDAD37DC22B748B6764021CBA44A94E0D9BBBEF854596C36EF19277E933773179D6ECA931DDCE29BE",
+          "profile": "/storage/Users/currentUser/Documents/ohos/config/default1_harmony7eG075xSlyeDHkVVydRrzVoBggz4_iNN--I7bNhgbZM.p7b",
+          "signAlg": "SHA256withECDSA",
+          "storeFile": "/storage/Users/currentUser/Documents/ohos/config/default1_harmony7eG075xSlyeDHkVVydRrzVoBggz4_iNN--I7bNhgbZM.p12"
         },
         "type": "HarmonyOS"
       }
@@ -19,8 +32,12 @@
       {
         "name": "default",
         "signingConfig": "default",
-        "targetSdkVersion": "6.1.0(23)",
-        "compatibleSdkVersion": "6.1.0(23)",
+        // SDK 升到当前 DevEco 可选的最高版本 26.0.0（compileSdkVersion 由工具链固定为 26.0.0(26.0.0)，
+        // 不在本文件另写）。target(行为目标) 与 compatible(最低兼容系统) 都取 26.0.0，
+        // 以满足 compatibleSdkVersion <= targetSdkVersion <= compileSdkVersion。
+        // ⚠ compatible 抬到 26.0.0 后，系统版本低于它的旧设备将无法安装本应用。
+        "targetSdkVersion": "26.0.0",
+        "compatibleSdkVersion": "26.0.0",
         "runtimeOS": "HarmonyOS",
         "buildOption": {
           "strictMode": {

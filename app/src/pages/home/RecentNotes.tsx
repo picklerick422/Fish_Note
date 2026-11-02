@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import { motion } from 'framer-motion'
+import { innerEnter } from '@/lib/motion'
 import { ArrowRight, ExternalLink, MoreHorizontal, Pin, PinOff, Trash2 } from 'lucide-react'
 import EmptyState from '@/components/shared/EmptyState'
 import AutoLink from '@/components/shared/AutoLink'
@@ -45,9 +46,7 @@ function RecentRow({ note, index, onOpen, onTogglePin, onDelete }: RecentRowProp
         <motion.div
           {...preview}
           layout="position"
-          initial={{ x: -10, opacity: 0 }}
-          animate={{ x: 0, opacity: 1 }}
-          transition={{ delay: 0.4 + index * 0.07, duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+          {...innerEnter(index + 1)}
           onClick={() => onOpen(note.id)}
           className="group relative flex h-14 cursor-pointer items-center gap-3 rounded-md px-2 transition-colors duration-150 hover:bg-subtle"
         >
@@ -156,9 +155,7 @@ export default function RecentNotes() {
 
   return (
     <motion.section
-      initial={{ y: 14, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={{ delay: 0.4, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+      {...innerEnter(3)}
       className="col-span-12 flex flex-col rounded-xl border border-line bg-surface p-6 shadow-card xl:col-span-5"
     >
       <div className="flex shrink-0 items-center justify-between">

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion'
+import { innerEnter } from '@/lib/motion'
 import { Timer, Play, Pause, Square, Check, ChevronsLeft } from 'lucide-react'
 import { usePomodoroStore, getElapsedSeconds } from '@/store/usePomodoroStore'
 import type { PomodoroSession } from '@/types'
@@ -337,9 +338,7 @@ export default function PomodoroCard() {
 
   return (
     <motion.section
-      initial={{ y: 14, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={{ delay: 0.48, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+      {...innerEnter(2)}
       className="col-span-12 h-32 sm:col-span-6 xl:col-span-3"
     >
       {/* 透视容器：翻转的是整张卡片（边框/背景/阴影都在 motion.div 上，随翻转一起转） */}

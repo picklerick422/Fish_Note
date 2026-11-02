@@ -15,7 +15,7 @@ import {
 import { useNavigate } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
 import { format } from 'date-fns'
-import { Check, ChevronDown, Link2, Loader2, Plus, X } from 'lucide-react'
+import { Check, ChevronDown, Link2, Loader2, Plus, Sparkles, X } from 'lucide-react'
 import { getAIProvider, isAbortError } from '@/ai'
 import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import { useNotePreview } from '@/hooks/useNotePreview'
@@ -28,7 +28,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Switch } from '@/components/ui/switch'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { relTime, wordCount } from '@/lib/date'
+import { setEditingNoteId } from '@/lib/syncBridge'
 import { getRelatedTargets } from '@/lib/related'
 import { notify } from '@/lib/toast'
 import { cn } from '@/lib/utils'
@@ -149,6 +152,12 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
   const aiAbort = useRef<AbortController | null>(null)
   const syncGuard = useRef(0)
   const noteId = note?.id
+
+  /* 增量同步编辑守卫：正在编辑的便签，远端 patch 的标题/正文推迟到失焦/切换后再应用 */
+  useEffect(() => {
+    setEditingNoteId(noteId ?? null)
+    return () => setEditingNoteId(null)
+  }, [noteId])
 
   /* latest 快照：切便签/卸载时兜底落盘。
    *
@@ -733,8 +742,6 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
       {/* 3.2 工具栏 */}
       <Toolbar
         onOp={handleOp}
-        aiEnabled={aiEnabled}
-        onAiEnabledChange={toggleAiEnabled}
         aiReady={aiReady}
         aiBusy={Boolean(task?.streaming)}
         onAIAction={(a) => void runAI(a)}
@@ -839,21 +846,46 @@ export default function EditorPane({ note, onRequestNew, focusMode, onToggleFocu
           {contentStats.words} 字 · {contentStats.lines} 行 · Markdown
         </span>
         <div className="flex items-center gap-3">
-          {aiReady ? (
-            aiEnabled ? (
-              <span className="text-ai-500">✦ 补全已开启</span>
+          <TooltipProvider delayDuration={300}>
+            {aiReady ? (
+              /* AI 补全开关：原在工具栏，因带文字在窄窗口下会被挤出横向滚动区，
+               * 且字号大于旁侧的视图分段控件；移到这里后状态与操作合二为一。 */
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <label
+                    className={cn(
+                      // shrink-0 + nowrap：窄窗口下状态栏同样不允许压缩，否则会折行
+                      'flex h-6 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-sm px-1.5 transition-colors',
+                      aiEnabled
+                        ? 'text-ai-500 hover:bg-ai-50'
+                        : 'text-ink-400 hover:bg-subtle hover:text-ink-600',
+                    )}
+                  >
+                    <Sparkles size={12} />
+                    <span>AI 补全</span>
+                    <Switch
+                      checked={aiEnabled}
+                      onCheckedChange={toggleAiEnabled}
+                      className="scale-[0.8] data-[state=checked]:bg-ai-500"
+                    />
+                  </label>
+                </TooltipTrigger>
+                <TooltipContent side="top" className="text-sm">
+                  {aiEnabled
+                    ? '已开启：输入停顿时 AI 接着补全，Tab 接受'
+                    : '已关闭：开启后输入停顿时 AI 接着补全，Tab 接受'}
+                </TooltipContent>
+              </Tooltip>
             ) : (
-              <span>补全已关闭</span>
-            )
-          ) : (
-            <button
-              type="button"
-              onClick={() => navigate('/settings#ai')}
-              className="transition-colors hover:text-ai-500"
-            >
-              AI 未配置 →
-            </button>
-          )}
+              <button
+                type="button"
+                onClick={() => navigate('/settings#ai')}
+                className="transition-colors hover:text-ai-500"
+              >
+                AI 未配置 →
+              </button>
+            )}
+          </TooltipProvider>
           <span className="font-mono">
             Ln {cursor.ln}, Col {cursor.col}
           </span>

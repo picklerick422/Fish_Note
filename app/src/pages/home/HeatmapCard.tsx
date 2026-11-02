@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { motion } from 'framer-motion'
+import { innerEnter } from '@/lib/motion'
 import { Flame } from 'lucide-react'
 import Heatmap, { HEAT_LEVELS } from '@/components/shared/Heatmap'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -34,9 +35,7 @@ export default function HeatmapCard() {
 
   return (
     <motion.section
-      initial={{ y: 14, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={{ delay: 0.56, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+      {...innerEnter(3)}
       className="col-span-12 flex flex-col rounded-xl border border-line bg-surface p-6 shadow-card xl:col-span-8"
     >
       <div className="flex shrink-0 items-center justify-between">
@@ -78,9 +77,7 @@ export default function HeatmapCard() {
       </div>
 
       <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.9, duration: 0.3 }}
+        {...innerEnter(3)}
         className="mt-auto flex flex-wrap gap-x-6 gap-y-1 pt-4 text-sm tracking-[0.02em] text-ink-400"
       >
         <span>

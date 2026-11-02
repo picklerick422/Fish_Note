@@ -18,6 +18,7 @@ import { useFocusStore } from '@/store/useFocusStore'
 import { reportTitle, type DateRange } from '@/pages/reports/reportUtils'
 import { getAIProvider, isAIReady } from '@/ai'
 import { enqueueAI } from '@/lib/aiQueue'
+import { formatModelOutput, logAICall, logAIFailure } from '@/lib/aiLog'
 import { getDeadlineHour } from '@/lib/captureCollector'
 import type { WorkCategory } from '@/lib/classifier'
 import type { Report } from '@/types'
@@ -39,6 +40,8 @@ export interface TimelineSegment {
   summary: string
   /** 聚合的记录条数 */
   count?: number
+  /** 这段实际投入的分钟数（记忆层的「工作段」才有；旧数据缺省） */
+  minutes?: number
 }
 
 function todayRange(): DateRange {
@@ -82,6 +85,42 @@ function modeCategory(cats: WorkCategory[]): WorkCategory {
   return best
 }
 
+/**
+ * 在分句边界处截断文本：优先取第一句（。；！？），其次按逗号/顿号累积，
+ * 都取不到时才硬截并补省略号 —— 避免把标题切成「…暂无具体」这种半句话。
+ */
+export function clipAtClause(text: string, maxLen: number): string {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (!t || t.length <= maxLen) return t
+  const head = t.slice(0, maxLen + 1)
+  // 1) 句末标点：截到标点后（至少保留一半长度，避免只剩很短一截）
+  const sentence = head.match(/^[\s\S]*?[。；;！!？?]/)
+  if (sentence && sentence[0].length >= Math.max(6, Math.floor(maxLen / 2))) return sentence[0].trim()
+  // 2) 逗号/顿号/冒号：按分句累积到不超过 maxLen
+  const parts = head.split(/(?<=[，,、：:])/)
+  let acc = ''
+  for (const p of parts) {
+    if (acc && (acc + p).length > maxLen) break
+    acc += p
+  }
+  acc = acc.replace(/[，,、：:\s]+$/, '').trim()
+  if (acc.length >= Math.max(4, Math.floor(maxLen / 4))) return acc
+  // 3) 兜底：硬截 + 省略号
+  return t.slice(0, maxLen).replace(/[，,、：:；;。\s]+$/, '') + '…'
+}
+
+/** 时间线短标题：按分句取，保证语义完整（不会再出现半句话） */
+export function segmentTitle(text: string, maxLen = 22): string {
+  return clipAtClause(text, maxLen)
+}
+
+/** 时间线概要：先去掉已被标题覆盖的开头（避免标题与概要先重复一遍），再按分句截断 */
+export function segmentSummary(text: string, title: string, maxLen = 96): string {
+  let rest = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (title && rest.startsWith(title)) rest = rest.slice(title.length).replace(/^[。；;，,、：:\s]+/, '')
+  return clipAtClause(rest, maxLen)
+}
+
 /** 本地聚合：相邻记录间隔 ≤15min 合并为一段，段内取众数分类 + 最长摘要做标题 */
 function buildLocalSegments(caps: CaptureRecord[]): TimelineSegment[] {
   type Cur = { start: string; end: string; cats: WorkCategory[]; sums: string[] }
@@ -111,12 +150,16 @@ function buildLocalSegments(caps: CaptureRecord[]): TimelineSegment[] {
       .slice(0, 2)
       .sort((a, b) => uniq.indexOf(a) - uniq.indexOf(b))
     const top = reps[0] ?? ''
+    // 标题按分句取（旧实现是 top.slice(0,24) 的硬截，会把标题切成「…暂无具体」这种半句话）；
+    // 概要去掉标题已覆盖的开头，避免标题与概要先重复一遍。
+    const title = segmentTitle(top)
+    const summary = segmentSummary(reps.join('；'), title)
     return {
       start: fmtTime(s.start),
       end: fmtTime(s.end),
       category: modeCategory(s.cats),
-      title: top.slice(0, 24),
-      summary: reps.map((x) => x.slice(0, 40)).join('；').slice(0, 100),
+      title,
+      summary,
       count: s.sums.length,
     }
   })
@@ -178,8 +221,8 @@ function parseAIJson(text: string): { overview: string; highlights: string[]; se
         start: String(s.start).slice(0, 5),
         end: String(s.end).slice(0, 5),
         category: (AI_CATEGORIES.includes(String(s.category)) ? String(s.category) : '其他') as WorkCategory,
-        title: typeof s.title === 'string' ? s.title.slice(0, 30) : '',
-        summary: typeof s.summary === 'string' ? s.summary.slice(0, 120) : '',
+        title: typeof s.title === 'string' ? segmentTitle(s.title, 30) : '',
+        summary: typeof s.summary === 'string' ? clipAtClause(s.summary, 120) : '',
         count: typeof s.count === 'number' ? s.count : undefined,
       }))
     if (segments.length === 0 && !overview) return null
@@ -195,6 +238,10 @@ async function aiSummarize(caps: CaptureRecord[], noteTitles: string[]): Promise
   ].join(' · ')
   const notesPart = noteTitles.length ? `\n\n【当天便签标题】\n${noteTitles.slice(0, 20).join('\n')}` : ''
   const userText = `${stats}\n\n【工作记录】\n${buildRecordLines(caps)}${notesPart}`
+  // 「AI 交互记录」：自动日报的总览增补是一次后台大模型交互，成功/失败/超时都留痕
+  const logInput = `自动记录日报 · AI 总览增补（${caps.length} 条记录 / ${noteTitles.length} 条便签）\n${stats}`
+  const logMeta = { source: 'auto-capture-report', kind: 'day-report-ai' }
+  const startedAt = Date.now()
   try {
     const ai = getAIProvider()
     const promise = enqueueAI(() => ai.chat([
@@ -205,8 +252,17 @@ async function aiSummarize(caps: CaptureRecord[], noteTitles: string[]): Promise
       promise,
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error('AI 总结超时')), AI_TIMEOUT_MS)),
     ])
-    return parseAIJson(text)
-  } catch {
+    const parsed = parseAIJson(text)
+    logAICall({
+      category: 'daily_report',
+      input: logInput,
+      output: formatModelOutput(text),
+      metadata: parsed ? logMeta : { ...logMeta, note: '输出无法解析为 JSON，已回退本地模板' },
+      durationMs: Date.now() - startedAt,
+    })
+    return parsed
+  } catch (err) {
+    logAIFailure('daily_report', logInput, err, logMeta, Date.now() - startedAt)
     return null
   }
 }
@@ -240,10 +296,40 @@ function breakdownTable(breakdown: Array<[WorkCategory, number]>): string[] {
 }
 
 /**
+ * 补定稿：过去日期遗留的草稿就地定稿。
+ * 调度只处理「今天」（scheduleDailyReport 的定稿只对 today 生效），当天应用没运行到截稿时间就会留下
+ * 永远不再刷新的 draft —— 卡面却写着「草稿 · 自动刷新中」，是假话。这里只改状态/标题/页脚，
+ * 不重新聚合、不调 AI：当日内容在最后一次刷新时已经聚合完，且记录会被 clearOld 清掉，重建反而会丢细节。
+ * 幂等，返回补定稿的篇数。
+ */
+export function reconcileAutoReports(): number {
+  const today = format(new Date(), 'yyyy-MM-dd')
+  const drafts = useReportsStore
+    .getState()
+    .reports.filter((r) => r.status === 'draft' && r.dateRange.start < today)
+  if (drafts.length === 0) return 0
+  const update = useReportsStore.getState().updateReport
+  for (const r of drafts) {
+    const title = r.title.replace('（草稿）', '（最终版）')
+    const contentMarkdown = r.contentMarkdown
+      .split('\n')
+      .map((line) =>
+        /^\*草稿 · 每 10 分钟自动刷新/.test(line.trim())
+          ? '*由鱼记自动生成 · 补定稿（当日未触发截稿，内容为当日最后一次刷新）*'
+          : line,
+      )
+      .join('\n')
+    update(r.id, { title, contentMarkdown, status: 'final' })
+  }
+  return drafts.length
+}
+
+/**
  * 草稿增量刷新：用最新记录全量重建草稿版日报（本地模板，无 AI 成本）。
  * 若当日已有 final 则不再更新；返回报告 id 或 null（无数据）。
  */
 export async function refreshDailyReport(): Promise<string | null> {
+  reconcileAutoReports()
   const range = todayRange()
   const caps = useCaptureStore.getState().query(range.start, range.end)
   if (caps.length === 0) return null
@@ -281,6 +367,7 @@ export async function refreshDailyReport(): Promise<string | null> {
  * 已有 final 则直接返回（幂等）。useAI=false 供退出前兜底（本地模板，不调用 AI）。
  */
 export async function finalizeDailyReport(useAI = true): Promise<string | null> {
+  reconcileAutoReports()
   const range = todayRange()
   const caps = useCaptureStore.getState().query(range.start, range.end)
   if (caps.length === 0) return null

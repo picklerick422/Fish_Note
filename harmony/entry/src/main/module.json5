@@ -15,11 +15,16 @@
         "name": "ohos.permission.INTERNET"
       },
       {
+        // 整块屏幕的单帧截屏（screenshot.capture）。注意：该接口文档定义就是「全屏截图」，
+        // **没有**「本窗口被遮盖 / 必须在前台」的前置条件 —— 只要进程活着、屏幕亮着就能拍到
+        // 当时前台的任何应用。这正是「后台自动记录」能成立的基础。
         "name": "ohos.permission.CUSTOM_SCREEN_CAPTURE",
         "reason": "$string:custom_screen_capture_reason",
         "usedScene": {
           "abilities": ["EntryAbility"],
-          "when": "inuse"
+          // always：确实会在退后台后继续截屏。`usedScene` 官方定位是「用于应用上架校验」，
+          // 不是运行期的前后台闸门，所以这里写 always 只是让声明与真实用法一致。
+          "when": "always"
         }
       },
       {
@@ -27,7 +32,36 @@
         "reason": "$string:keep_background_running_reason",
         "usedScene": {
           "abilities": ["EntryAbility"],
-          "when": "inuse"
+          "when": "always"
+        }
+      },
+      // ===== 受限权限（ACL）：ohos.permission.SYSTEM_FLOAT_WINDOW（全局悬浮窗）=====
+      // 用途：置顶小胶囊（前台锚）——让进程在退后台后仍保持「前台」状态，ArkWeb 的 JS 才不被冻结。
+      //
+      // ⚠ 这条声明**必须在签名 Profile 里已经带上该 ACL** 才允许存在，否则安装直接失败：
+      //   bm install failed → code: 9568289
+      //   error: install failed due to grant request permissions failed
+      // 官方《申请受限权限》：「如果应用未申请相应的权限证书，却试图在配置文件中声明此类权限，
+      // 将会导致应用安装失败。」（注意：DevEco 自动签名文档说「调试签名时不强制校验 ACL」
+      // 只指签名阶段不拦，**不代表设备安装时放行**。）
+      //
+      // 若重新 Run 时报 9568289，说明 Profile 里还没有这条 ACL，先按下面任一条拿到带 ACL 的 Profile：
+      //   A. File > Project Structure > Project > Signing Configs
+      //      勾选「Associate with registered application」→ Enable ACL Permissions → 添加本权限
+      //   B. 在 AGC 申请带该 ACL 的调试 Profile（.p7b），配置到 Signing Configs
+      //
+      // 运行期若报 201 / TYPE_FLOAT CheckCallingPermission failed，说明「声明了但没授权」：
+      // 多为 Profile 未真正带上 ACL，或安装了尚未包含本声明的旧构建。
+      //
+      // ⚠ 该权限官方开放场景是「多人视频通话、屏幕共享」，本用途不符 ⇒ **发布签名/上架会被驳回**，
+      // 所以这块只应存在于调试构建；发布版请连同 FloatCapsule 一起剔除。
+      {
+        "name": "ohos.permission.SYSTEM_FLOAT_WINDOW",
+        "reason": "$string:system_float_window_reason",
+        "usedScene": {
+          "abilities": ["EntryAbility"],
+          // 胶囊的作用就是在退后台后仍然显示，所以是 always
+          "when": "always"
         }
       }
     ],
@@ -44,7 +78,13 @@
         "startWindowIcon": "$media:startIcon",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
-        "backgroundModes": ["dataTransfer"],
+        // taskKeeping：计算任务。2in1/PC 无需 ACL 即可申请，且**没有**「进度未更新即取消」规则，
+        //   是持续截屏 + 视觉分析这类长跑计算业务在 2in1 上的正确长时任务类型。
+        // dataTransfer：非 2in1 设备的降级类型（官方约束「首次进度更新超过 10 分钟即取消」，
+        //   代码里每 8 分钟续签一次规避）。
+        // ⚠ 不再声明 audioRecording：它是「录屏退后台」的场景类型，而录屏采集已被移除
+        //   （系统在录屏期间会压低显示帧率，体验代价不可接受）。背景音乐播放等场景未使用。
+        "backgroundModes": ["taskKeeping", "dataTransfer"],
         "skills": [
           {
             "entities": [
@@ -53,6 +93,28 @@
             "actions": [
               "ohos.want.action.home"
             ]
+          }
+        ]
+      }
+    ],
+    // ===== 备份恢复扩展能力：接入系统「备份恢复框架」=====
+    // 华为云空间的「云备份」、数据克隆、换机迁移统一由该框架调度，而框架**只搬运应用主动
+    // 声明接入的数据**（backup_config.json 的 allowToBackupRestore 默认为 false）。
+    // 三处注册缺一不可：① 本数组 ② resources/base/profile/backup_config.json
+    // ③ ets/backup/BackupExtension.ets。少任何一处，用户的云备份里都不会有鱼记的数据。
+    // 说明：备份内容由壳侧 Index.ets 写入 filesDir/fishnote-cloud/，本扩展不碰文件系统。
+    "extensionAbilities": [
+      {
+        "name": "FishNoteBackupExtension",
+        "srcEntry": "./ets/backup/BackupExtension.ets",
+        // 注册类型必须为 backup
+        "type": "backup",
+        "exported": false,
+        "metadata": [
+          {
+            // metadata 的 name 必须为 ohos.extension.backup（框架据此识别本扩展）
+            "name": "ohos.extension.backup",
+            "resource": "$profile:backup_config"
           }
         ]
       }

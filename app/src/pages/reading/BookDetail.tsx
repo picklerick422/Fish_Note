@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { ArrowLeft, BookOpenText, ExternalLink, Flame, Loader2, RefreshCw } from 'lucide-react'
-import { usePageHeader } from '@/components/Layout'
+import { useHeaderlessLayout } from '@/components/Layout'
 import { Button } from '@/components/ui/button'
 import SegmentedControl from '@/components/shared/SegmentedControl'
 import EmptyState from '@/components/shared/EmptyState'
@@ -52,7 +52,6 @@ export default function BookDetailPage() {
   const [publicState, setPublicState] = useState<PublicState>({ status: 'idle', reviews: [], total: 0, hasMore: false, maxIdx: 0, synckey: 0 })
   const [popularState, setPopularState] = useState<PopularState>({ status: 'idle', items: [] })
 
-  usePageHeader({ title: '读书', subtitle: book ? '书详情' : '未找到' })
 
   // 单书内容同步（手动触发）
   const runSync = async () => {
@@ -124,6 +123,10 @@ export default function BookDetailPage() {
     return [...list].sort((a, b) => b.createTime - a.createTime)
   }, [book, selectedChapter])
 
+  // 满高页 + 去全局顶栏：Layout 归零 gutter 与 --system-btn-height。
+  // 必须在早退分支之前调用，保持 hook 顺序稳定。
+  useHeaderlessLayout()
+
   if (!book) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
@@ -135,17 +138,12 @@ export default function BookDetailPage() {
   const isEmpty = book.chapters.length === 0 && book.highlights.length === 0 && book.reviews.length === 0
 
   return (
-    <div
-      className="flex flex-col bg-surface"
-      style={{
-        marginInline: 'calc(var(--gutter-x) * -1)',
-        marginBottom: 'calc(var(--gutter-y) * -1)',
-        width: 'calc(100% + var(--gutter-x) * 2)',
-        height: 'calc(100dvh - var(--system-btn-height, 44px) - var(--gutter-y))',
-      }}
-    >
+    <div className="flex h-[var(--content-h)] w-full flex-col bg-surface">
       {/* 顶部书卡 */}
-      <header className="flex shrink-0 items-start gap-5 border-b border-line px-6 py-5">
+      <header
+        className="flex shrink-0 items-start gap-5 border-b border-line py-5 pl-6"
+        style={{ paddingRight: 'max(var(--system-btn-width, 0px), 1.5rem)' }}
+      >
         <button
           type="button"
           onClick={() => navigate('/reading')}

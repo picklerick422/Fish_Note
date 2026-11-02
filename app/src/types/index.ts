@@ -215,16 +215,22 @@ export interface DailyDigest {
 
 export type Theme = 'light' | 'dark'
 
-/** 计划场景 */
-export type PlanScenario = 'work' | 'study' | 'life'
-
-/** 计划时间范围 */
-export type PlanTimeRange = 'today' | 'week' | 'month'
+/**
+ * 子计划（步骤）：一条计划内部的执行分解。
+ * 只服务父条目，自身没有日期/时段/优先级；完成状态由首页/便签编辑器各自勾选。
+ */
+export interface PlanStep {
+  id: string
+  /** 步骤内容 */
+  text: string
+  /** 是否已完成 */
+  done: boolean
+}
 
 /** 计划条目优先级 */
 export type PlanPriority = 'high' | 'medium' | 'low'
 
-/** 计划时段（仅今日计划使用，week/month 不填） */
+/** 计划时段（计划条目可选，按上午/下午/晚上展示） */
 export type PlanPeriod = 'morning' | 'afternoon' | 'evening'
 
 /** 计划类型（统一模型） */
@@ -250,11 +256,24 @@ export interface PlanItem {
   // ── 统一扩展字段（全部可选，向后兼容）──
   /** 计划类型，'general' 为日常计划，'ielts' 为学习计划 */
   planType?: PlanType
-  /** 时段（今日计划按此分组展示；week/month 留空） */
+  /** 时段（计划卡片按此显示时段标签） */
   period?: PlanPeriod
   /** IELTS 技能分类 */
   category?: IELTSPlanCategory
-  /** 截止日期（ISO 字符串） */
+  /**
+   * 归属日期（yyyy-MM-dd 本地日期键）：这条计划属于哪一天，首页按日期汇总就靠它。
+   * 历史数据没有该字段时回退到所属便签 createdAt 的日期（见 lib/plan.ts 的 planItemDate），
+   * 因此**不要**在读取路径上把它写成便签创建日——回退只在计算时发生。
+   */
+  planDate?: string
+  /**
+   * 区间结束日（yyyy-MM-dd 本地日期键，可选）：与 planDate 组成跨天区间，缺省 = 单日。
+   * 首页按「日期是否落在 [planDate, planDateEnd] 内」汇总，逾期按结束日判定。
+   */
+  planDateEnd?: string
+  /** 子计划/步骤（可选）：同一件事的执行分解，无日期与时段 */
+  steps?: PlanStep[]
+  /** 截止日期（ISO 字符串；IELTS 计划用它排「今日任务」组） */
   dueDate?: string
   /** 预估耗时（分钟） */
   durationMinutes?: number
@@ -441,6 +460,16 @@ export type InteractionCategory =
   | 'ielts_polish'
   | 'memory_chat'
   | 'summary'
+  /** 图像识别分析：自动记录的画面识别（截屏视觉分析 / 原生帧级分析） */
+  | 'vision'
+  /** 记忆整理后台 AI：段级综合、日记忆、画像、项目线、合并/校验 */
+  | 'memory_ai'
+  /** 读书助手：整书总结、高亮拓展、问书 */
+  | 'reading'
+  /** 翻译（写作/词汇/范文） */
+  | 'translate'
+  /** AI 连接测试与视觉能力探针（设置页） */
+  | 'ai_test'
   | 'other'
 
 export interface InteractionRecord {

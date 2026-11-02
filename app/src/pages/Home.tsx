@@ -5,7 +5,7 @@ import { Search } from 'lucide-react'
 import { usePageHeader } from '@/components/Layout'
 import AISparkleButton from '@/components/shared/AISparkleButton'
 import Kbd from '@/components/shared/Kbd'
-import { cn } from '@/lib/utils'
+import { dateKey } from '@/lib/date'
 import { useUIStore } from '@/store/useUIStore'
 import GreetingBanner from './home/GreetingBanner'
 import StatusCards from './home/StatusCards'
@@ -17,39 +17,6 @@ import HeatmapCard from './home/HeatmapCard'
 import AssistantCard from './home/AssistantCard'
 import PomodoroCard from './home/PomodoroCard'
 import WelcomeBubble from './home/WelcomeBubble'
-
-/** 骨架屏 shimmer 块：用 transform(translateX) 滑动光带，GPU 合成，避免逐帧 backgroundPosition 触发重绘 */
-function Shimmer({ className }: { className?: string }) {
-  return (
-    <div className={cn('relative overflow-hidden rounded-sm bg-subtle', className)}>
-      <motion.div
-        className="absolute inset-y-0 left-0 w-full"
-        style={{
-          background: 'linear-gradient(100deg, transparent 30%, var(--border) 50%, transparent 70%)',
-          willChange: 'transform',
-        }}
-        animate={{ x: ['-100%', '100%'] }}
-        transition={{ duration: 1.6, repeat: Infinity, ease: 'linear' }}
-      />
-    </div>
-  )
-}
-
-function HomeSkeleton() {
-  return (
-    <div className="grid grid-cols-12 gap-[1.5vw]">
-      <div className="col-span-12 space-y-2.5">
-        <Shimmer className="h-9 w-72" />
-        <Shimmer className="h-4 w-52" />
-      </div>
-      {[0, 1, 2, 3].map((i) => (
-        <Shimmer key={i} className="col-span-12 h-32 rounded-lg sm:col-span-6 xl:col-span-3" />
-      ))}
-      <Shimmer className="col-span-12 h-[300px] rounded-xl xl:col-span-8" />
-      <Shimmer className="col-span-12 h-[300px] rounded-lg xl:col-span-4" />
-    </div>
-  )
-}
 
 /** +20 灵感收益飞行数字：从按钮弧线飞到收益卡 */
 function FlyingGain({ x, y, amount, onDone }: { x: number; y: number; amount: number; onDone: () => void }) {
@@ -89,8 +56,10 @@ interface Flight {
 export default function Home() {
   const navigate = useNavigate()
   const togglePalette = useUIStore((s) => s.togglePalette)
-  const [loading, setLoading] = useState(true)
   const [flights, setFlights] = useState<Flight[]>([])
+  // 页面级「查看日期」：计划与摘要两张卡共享（在任一卡上切换日期，另一张同步）。
+  // 不放持久化 store：每次进入首页都回到今天，避免「回来发现看不到今天」的困惑
+  const [viewDate, setViewDate] = useState(() => dateKey())
 
   usePageHeader({
     title: '工作台',
@@ -111,12 +80,6 @@ export default function Home() {
     ),
   })
 
-  // 首屏骨架 400ms
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 400)
-    return () => clearTimeout(t)
-  }, [])
-
   // +20 飞行收益事件
   useEffect(() => {
     const handler = (e: Event) => {
@@ -128,23 +91,25 @@ export default function Home() {
     return () => window.removeEventListener('sg:gain', handler)
   }, [])
 
+  // 不做首屏假骨架：首页数据全部同步可得，加载态只会让每次回首页都白闪一下
   return (
     <>
-      {loading ? (
-        <HomeSkeleton />
-      ) : (
-        <div className="grid grid-cols-12 gap-[1.5vw]">
-          <GreetingBanner />
-          <StatusCards />
-          <PomodoroCard />
-          <QuickCapture />
-          <TodayPlan />
-          <RecentNotes />
-          <TodaySummary />
-          <HeatmapCard />
-          <AssistantCard />
-        </div>
-      )}
+      <div className="grid grid-cols-12 gap-[1.5vw]">
+        <GreetingBanner />
+        <StatusCards />
+        <PomodoroCard />
+        <QuickCapture
+          // 计划生成后自动把查看日期切到最早的目标日：刚排的计划立刻可见
+          onPlanGenerated={(dates) => {
+            if (dates.length > 0) setViewDate(dates[0])
+          }}
+        />
+        <TodayPlan date={viewDate} onChangeDate={setViewDate} />
+        <RecentNotes />
+        <TodaySummary date={viewDate} onChangeDate={setViewDate} />
+        <HeatmapCard />
+        <AssistantCard />
+      </div>
 
       {/* 首次欢迎气泡 */}
       <WelcomeBubble />

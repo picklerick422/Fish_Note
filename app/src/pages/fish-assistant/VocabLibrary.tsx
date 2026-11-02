@@ -6,6 +6,7 @@ import { useVocabStore } from '@/store/useVocabStore'
 import { speak } from '@/lib/speak'
 import { uid } from '@/lib/utils'
 import { notify } from '@/lib/toast'
+import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import { cn } from '@/lib/utils'
 import { CardHead, ChipGroup, CountPill, FieldLabel, RowList, fieldClass } from './ui'
 import { DIFF_LABELS, DIFF_OPTIONS } from './vocab'
@@ -44,6 +45,7 @@ export default function VocabLibrary() {
   const removeVocabItem = useVocabStore((s) => s.removeVocabItem)
   const toggleStar = useVocabStore((s) => s.toggleStar)
   const updateVocabItem = useVocabStore((s) => s.updateVocabItem)
+  const { record } = useRecordInteraction()
 
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<ListFilter>('all')
@@ -71,8 +73,11 @@ export default function VocabLibrary() {
     if (translating || missingTranslations.length === 0) return
     setTranslating(true)
     try {
-      const translations = await getAIProvider().translate(
-        missingTranslations.map((v) => v.exampleSentence),
+      const translations = await record(
+        'translate',
+        `词汇例句批量翻译（${missingTranslations.length} 条）`,
+        getAIProvider().translate(missingTranslations.map((v) => v.exampleSentence)),
+        { kind: 'vocab-example' },
       )
       let filled = 0
       missingTranslations.forEach((v, i) => {
@@ -88,7 +93,7 @@ export default function VocabLibrary() {
     } finally {
       setTranslating(false)
     }
-  }, [translating, missingTranslations, updateVocabItem])
+  }, [translating, missingTranslations, updateVocabItem, record])
 
   const dueCount = useMemo(
     () => vocabList.filter((v) => v.nextReview <= new Date().toISOString()).length,

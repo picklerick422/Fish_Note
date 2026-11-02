@@ -11,6 +11,7 @@ import { BookOpen, Highlighter, Loader2 } from 'lucide-react'
 import { uid } from '@/lib/utils'
 import { notify } from '@/lib/toast'
 import { getAIProvider, isAIReady } from '@/ai'
+import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import { useVocabStore } from '@/store/useVocabStore'
 import { useIELTSStore } from '@/store/useIELTSStore'
 
@@ -77,6 +78,7 @@ export default function TextSelectionMenu({ enabled }: TextSelectionMenuProps) {
   const addVocabItems = useVocabStore((s) => s.addVocabItems)
   const updateVocabItem = useVocabStore((s) => s.updateVocabItem)
   const addHighlight = useIELTSStore((s) => s.addHighlight)
+  const { record } = useRecordInteraction()
 
   const clearHideTimer = useCallback(() => {
     if (hideTimerRef.current) {
@@ -181,10 +183,15 @@ ${selection.context ? `上下文：${selection.context.slice(0, 200)}` : ''}
 返回格式：
 {"phonetic":"IPA音标","meaning":"中文释义（简洁准确）","exampleSentence":"一个地道的英文例句","exampleTranslation":"例句的中文翻译"}`
 
-      const response = await ai.chat([
-        { role: 'system', content: '你是雅思词汇助手。用户给你一个英语单词或短语，你返回 JSON 格式的词汇信息。只返回 JSON，不要其他文字。' },
-        { role: 'user', content: prompt },
-      ])
+      const response = await record(
+        'ielts_vocab',
+        `词汇卡生成 · ${text.slice(0, 40)}`,
+        ai.chat([
+          { role: 'system', content: '你是雅思词汇助手。用户给你一个英语单词或短语，你返回 JSON 格式的词汇信息。只返回 JSON，不要其他文字。' },
+          { role: 'user', content: prompt },
+        ]),
+        { kind: 'vocab-card' },
+      )
 
       const details = parseVocabFromAI(response)
       if (details) {
@@ -203,7 +210,7 @@ ${selection.context ? `上下文：${selection.context.slice(0, 200)}` : ''}
     } finally {
       setSaving(false)
     }
-  }, [selection, saving, addVocabItems, updateVocabItem])
+  }, [selection, saving, addVocabItems, updateVocabItem, record])
 
   /** 高亮选中文字 */
   const handleHighlight = useCallback(() => {

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
-import { FolderUp, List, Plus, Sparkles, X } from 'lucide-react'
-import { usePageHeader } from '@/components/Layout'
-import { Button } from '@/components/ui/button'
-import RollingNumber from '@/components/shared/RollingNumber'
+import { innerEnter } from '@/lib/motion'
+import { List, X } from 'lucide-react'
+import { useHeaderlessLayout } from '@/components/Layout'
+import PageHeading from '@/components/shared/PageHeading'
 import { useNotesStore } from '@/store/useNotesStore'
 import { useImportStore } from '@/store/useImportStore'
 import { notify } from '@/lib/toast'
@@ -16,12 +16,6 @@ import CardEditor, { type CardEditorSave } from './CardEditor'
 import ImportModal from './ImportModal'
 import ConfirmCardDialog from './ConfirmCardDialog'
 
-const colIn = (i: number) => ({
-  initial: { x: -16, opacity: 0 },
-  animate: { x: 0, opacity: 1 },
-  transition: { delay: i * 0.09, duration: 0.3, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] },
-})
-
 const SOURCE_LABELS: Record<'manual' | 'note' | 'chat' | 'file', string> = {
   manual: '手动',
   note: '便签',
@@ -31,7 +25,6 @@ const SOURCE_LABELS: Record<'manual' | 'note' | 'chat' | 'file', string> = {
 
 /** 知识库 —— 独立知识条目层（分类树｜卡片列表｜详情），三栏镜像 Notes，紫色主题 */
 export default function KnowledgePage() {
-  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const allNotes = useNotesStore((s) => s.notes)
   const addNote = useNotesStore((s) => s.addNote)
@@ -263,99 +256,35 @@ export default function KnowledgePage() {
     [knowledgeNotes, updateNote, categorySel],
   )
 
-  /* ---------------- 页头 ---------------- */
-  usePageHeader(
-    {
-      title: '知识库',
-      subtitle: '沉淀知识，随时取用',
-      actions: (
-        <>
-          {/* 移动端（<lg）：从抽屉打开分类树 + 卡片列表 */}
+  /* ---------------- 渲染 ---------------- */
+  // 全高 + 去全局顶栏：Layout 归零 gutter 与 --system-btn-height，根高度吃 --content-h。
+  // 页头（知识库 / 共 N 张 · 置顶 M）落在左栏顶部；原「统计条」那行数字并入页头副标题，
+  // 来源分布降为分类树底部的一行小字图例 —— 省掉一整行 44px 的横条。
+  useHeaderlessLayout()
+
+  return (
+    <div className="flex h-[var(--content-h)] w-full flex-col bg-surface">
+      {/* 小屏（768–1023，<lg）兜底页头：左栏收进抽屉后，标题与抽屉入口都在这里 */}
+      <PageHeading
+        className="lg:hidden"
+        title="知识库"
+        subtitle={`共 ${knowledgeNotes.length} 张 · 置顶 ${pinnedCount}`}
+        actions={
           <button
             type="button"
             onClick={() => setListOpen(true)}
-            className="flex h-7 items-center gap-1.5 rounded-sm px-3 text-sm font-medium text-ink-500 transition-colors hover:bg-subtle lg:hidden"
+            className="flex h-7 items-center gap-1.5 rounded-sm px-3 text-sm font-medium text-ink-500 transition-colors hover:bg-subtle"
           >
             <List size={15} />
             列表
           </button>
-          <button
-            type="button"
-            onClick={() => navigate('/settings#ai')}
-            className="hidden h-7 items-center gap-1.5 rounded-sm px-3 text-sm font-medium text-ai-500 transition-colors hover:bg-ai-50 lg:flex"
-          >
-            <Sparkles size={14} />
-            AI 设置
-          </button>
-          <Button
-            variant="outline"
-            onClick={openImport}
-            size="sm"
-            className="h-7 rounded-sm border-ai-200 text-ai-600 hover:bg-ai-50 hover:text-ai-700"
-          >
-            <FolderUp size={15} />
-            导入
-          </Button>
-          <Button onClick={createCard} size="sm" className="h-7 rounded-sm bg-ai-500 text-white hover:bg-ai-600">
-            <Plus size={15} />
-            新建知识卡
-          </Button>
-        </>
-      ),
-    },
-    [navigate, createCard],
-  )
-
-  /* ---------------- 渲染 ---------------- */
-  // 全高：反向抵消 Layout <main> 的 --gutter-x / --gutter-y（同 Notes）。顶部为统计条，其下为三栏。
-  return (
-    <div
-      className="flex flex-col bg-surface"
-      style={{
-        marginInline: 'calc(var(--gutter-x) * -1)',
-        marginBottom: 'calc(var(--gutter-y) * -1)',
-        width: 'calc(100% + var(--gutter-x) * 2)',
-        height: 'calc(100dvh - var(--system-btn-height, 44px) - var(--gutter-y))',
-      }}
-    >
-      {/* 页头统计条：总卡片 / 分类 / 置顶 + 来源分布（RollingNumber 滚动） */}
-      <div className="flex h-11 shrink-0 items-center gap-7 overflow-x-auto border-b border-line px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="flex items-baseline gap-1.5">
-          <span className="text-sm text-ink-400">总卡片</span>
-          <span className="text-lg font-bold tabular-nums leading-none text-ink-900">
-            <RollingNumber value={knowledgeNotes.length} />
-          </span>
-        </div>
-        <div className="flex items-baseline gap-1.5">
-          <span className="text-sm text-ink-400">分类</span>
-          <span className="text-lg font-bold tabular-nums leading-none text-ink-900">
-            <RollingNumber value={categories.list.length} />
-          </span>
-          {categories.uncat > 0 && <span className="text-xs text-ink-400">（未分类 {categories.uncat}）</span>}
-        </div>
-        <div className="flex items-baseline gap-1.5">
-          <span className="text-sm text-ink-400">置顶</span>
-          <span className="text-lg font-bold tabular-nums leading-none text-ink-900">
-            <RollingNumber value={pinnedCount} />
-          </span>
-        </div>
-        <div className="ml-auto flex shrink-0 items-center gap-3 text-sm text-ink-400">
-          {(['manual', 'note', 'chat', 'file'] as const).map((k) => (
-            <span key={k} className="inline-flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-ai-400" />
-              {SOURCE_LABELS[k]}
-              <span className="tabular-nums text-ink-700">
-                <RollingNumber value={sourceCounts[k]} />
-              </span>
-            </span>
-          ))}
-        </div>
-      </div>
+        }
+      />
 
       {/* 三栏 */}
       <div className="flex min-h-0 flex-1">
         {/* 一、分类树（对齐便签页：宽 240、bg-surface，栏目仅靠 border-line 分割） */}
-        <motion.div {...colIn(0)} className="hidden h-full w-[240px] shrink-0 border-r border-line lg:block">
+        <motion.div {...innerEnter(0)} className="hidden h-full w-[240px] shrink-0 border-r border-line lg:block">
           <CategoryTree
             categories={categories.list}
             folders={folderGroups}
@@ -368,11 +297,32 @@ export default function KnowledgePage() {
             onDelete={deleteCategory}
             onRenameFolder={renameFolder}
             onDeleteFolder={deleteFolder}
+            header={
+              <PageHeading
+                title="知识库"
+                subtitle={`共 ${knowledgeNotes.length} 张 · 置顶 ${pinnedCount}`}
+              />
+            }
+            footer={
+              /* 来源分布：原统计条最右侧那组数字，降级为栏底一行小字图例（不占独立横条） */
+              <div className="shrink-0 border-t border-line px-3 py-2.5">
+                <div className="mb-1 text-2xs uppercase tracking-[0.06em] text-ink-400">来源分布</div>
+                <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-2xs text-ink-400">
+                  {(['manual', 'note', 'chat', 'file'] as const).map((k) => (
+                    <div key={k} className="flex items-center gap-1">
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-ai-400" />
+                      <span className="truncate">{SOURCE_LABELS[k]}</span>
+                      <span className="ml-auto tabular-nums text-ink-700">{sourceCounts[k]}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            }
           />
         </motion.div>
 
         {/* 二、卡片列表（文件夹分类下用文件管理器样式） */}
-        <motion.div {...colIn(1)} className="hidden h-full w-[280px] shrink-0 border-r border-line lg:block">
+        <motion.div {...innerEnter(1)} className="hidden h-full w-[280px] shrink-0 border-r border-line lg:block">
           <CardList
             cards={filtered}
             selectedId={selectedId}
@@ -383,6 +333,7 @@ export default function KnowledgePage() {
             onEdit={handleEdit}
             onDelete={removeCard}
             onNew={createCard}
+            onImport={openImport}
             onReextract={handleReextract}
             flashId={flashId}
             viewKey={categorySel.type === 'cat' ? `cat:${categorySel.name}` : categorySel.type === 'folder' ? `folder:${categorySel.key}` : categorySel.type}
@@ -390,7 +341,7 @@ export default function KnowledgePage() {
         </motion.div>
 
         {/* 三、详情 / 编辑（切换卡片时 AnimatePresence 淡入淡出） */}
-        <motion.div {...colIn(2)} className="h-full min-w-0 flex-1">
+        <motion.div {...innerEnter(2)} className="h-full min-w-0 flex-1">
           <AnimatePresence mode="wait">
             <motion.div
               key={selected?.id ?? 'empty'}
@@ -481,6 +432,7 @@ export default function KnowledgePage() {
                   onEdit={handleEditFromDrawer}
                   onDelete={removeCard}
                   onNew={handleNewFromDrawer}
+                  onImport={openImport}
                   onReextract={handleReextract}
                   flashId={flashId}
                   viewKey={categorySel.type === 'cat' ? `cat:${categorySel.name}` : categorySel.type === 'folder' ? `folder:${categorySel.key}` : categorySel.type}

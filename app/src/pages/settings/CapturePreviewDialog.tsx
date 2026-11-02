@@ -68,8 +68,8 @@ export default function CapturePreviewDialog({ open, onOpenChange }: Props) {
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {withThumb.map((r) => {
-                let det: { captureSource?: string; captureErr?: string } | undefined
-                try { det = r.details ? JSON.parse(r.details) as { captureSource?: string; captureErr?: string } : undefined } catch { det = undefined }
+                let det: { captureSource?: string; captureErr?: string; visionFailed?: boolean; visionErr?: string } | undefined
+                try { det = r.details ? JSON.parse(r.details) as { captureSource?: string; captureErr?: string; visionFailed?: boolean; visionErr?: string } : undefined } catch { det = undefined }
                 const isSystem = det?.captureSource === 'system'
                 const time = new Date(r.startedAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
                 return (
@@ -88,6 +88,9 @@ export default function CapturePreviewDialog({ open, onOpenChange }: Props) {
                         <span className={`rounded px-1 py-0.5 text-[10px] ${r.source === 'manual' ? 'bg-amber-500 text-white' : 'bg-black/60 text-white'}`}>
                           {r.source === 'manual' ? '手动' : '自动'}
                         </span>
+                        {det?.visionFailed && (
+                          <span className="rounded bg-red-600 px-1 py-0.5 text-[10px] font-medium leading-none text-white">视觉失败</span>
+                        )}
                       </div>
                       <span className="absolute right-1.5 top-1.5 rounded bg-black/55 px-1 py-0.5 text-[10px] text-white">{time}</span>
                       {det?.captureErr ? (
@@ -143,10 +146,22 @@ export default function CapturePreviewDialog({ open, onOpenChange }: Props) {
               <div className="rounded-md border border-line bg-subtle px-3 py-2 text-sm leading-[20px] text-ink-700">{selectedRec.summary}</div>
               {selectedRec.details && (() => {
                 try {
-                  const d = JSON.parse(selectedRec.details) as { provider?: string; model?: string; captureSource?: string; captureErr?: string }
+                  const d = JSON.parse(selectedRec.details) as {
+                    provider?: string; model?: string; app?: string; windowTitle?: string
+                    captureSource?: string; captureErr?: string; visionFailed?: boolean; visionErr?: string
+                  }
                   return (
-                    <div className="text-xs text-ink-500 leading-[18px]">
-                      来源 {d.captureSource ?? '?'} {d.captureErr ? `· ${d.captureErr}` : ''} · {d.provider}/{d.model}
+                    <div className="flex flex-col gap-2">
+                      <div className="text-xs text-ink-500 leading-[18px]">
+                        来源 {d.captureSource ?? '?'} {d.captureErr ? `· ${d.captureErr}` : ''} · {d.provider}/{d.model}
+                        {d.app ? ` · 上下文 ${d.app}${d.windowTitle ? ` / ${d.windowTitle}` : ''}` : ''}
+                      </div>
+                      {d.visionFailed && (
+                        <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs leading-[18px] text-red-700">
+                          <span className="font-medium">视觉分析失败</span>，本条摘要由本地兜底生成，不含画面信息。
+                          {d.visionErr ? <div className="mt-1 break-all text-red-600">{d.visionErr}</div> : null}
+                        </div>
+                      )}
                     </div>
                   )
                 } catch { return null }

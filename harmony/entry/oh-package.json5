@@ -5,5 +5,7 @@
   "main": "",
   "author": "",
   "license": "",
+  // 无三方依赖。曾经的 libfishcapture.so（录屏取原始帧的 Native 模块）已随
+  // 「移除录屏采集」整体删除，见 AGENTS.md 的采集链路说明。
   "dependencies": {}
 }

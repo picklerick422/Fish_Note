@@ -5,6 +5,13 @@
     "versionCode": 1000000,
     "versionName": "1.0.0",
     "icon": "$media:layered_image",
-    "label": "$string:app_name"
+    "label": "$string:app_name",
+    // ===== 端云文件协同（华为云空间）=====
+    // 打开后：①「设置 > 云空间」里会出现鱼记的同步开关（这正是用户期待的那个开关，
+    // 「备份恢复框架」不会产生它）；② 沙箱 /data/storage/el2/cloud 下的文件自动上云。
+    // 壳侧据此把云备份载荷再写一份到 cloudFileDir（见 Index.ets「华为云空间备份」段）。
+    // 生效条件（官方《端云文件协同适配指导》）：系统 ≥ HarmonyOS 6.0.0.115、
+    // 云空间 ≥ 6.0.0.300、SDK API 21 Release+；老设备上该字段被忽略，功能降级为「仅本地」。
+    "cloudFileSyncEnabled": true
   }
 }

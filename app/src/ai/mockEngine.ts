@@ -4,7 +4,7 @@
  */
 import { format, addDays, getISOWeek } from 'date-fns'
 import type {
-  Note, NoteSource, PlanItem, PlanPeriod, PlanScenario, PlanTimeRange, ReportType, ThinkingStep,
+  Note, NoteSource, PlanItem, PlanPeriod, PlanStep, DailyStyle, ReportType, ThinkingStep,
   CorrectWritingInput, CorrectWritingResult,
   GenerateVocabInput, VocabItem,
   GenerateStudyPlanInput, StudyPlanGroup,
@@ -38,6 +38,8 @@ import type {
 import { useNotesStore } from '@/store/useNotesStore'
 import { useStatsStore } from '@/store/useStatsStore'
 import { parseDailyDigest } from '@/lib/dailyDigest'
+import { addDaysToKey, dateKey, diffDaysByKey, parseDateKey } from '@/lib/date'
+import { PLAN_PRIORITY_LABEL, PLAN_RANGE_MAX_DAYS, planRangeLabel } from '@/lib/plan'
 import { noteInScope, type MemoryScope } from '@/pages/memory/scope'
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -184,101 +186,269 @@ ${tags.map((t) => `#${t}`).join(' ')}`
 
 /* ---------------- 计划生成 ---------------- */
 
-/** 今日计划时段分配：优先按句中时间词归位，无提示的按顺序均分到三个时段（形成连续分组，观感更像真计划） */
-function assignPlanPeriods(items: PlanItem[]): void {
-  const PERIODS: PlanPeriod[] = ['morning', 'afternoon', 'evening']
-  const cue: Array<[PlanPeriod, RegExp]> = [
-    ['morning', /上午|早上|早晨|早|晨|中午|午前|早起|起来/],
-    ['afternoon', /下午|午后|午休/],
-    ['evening', /晚上|今晚|夜间|睡前|夜里|下班/],
-  ]
-  const noCue: PlanItem[] = []
-  items.forEach((pi) => {
-    const hit = cue.find(([, re]) => re.test(pi.text))
-    if (hit) pi.period = hit[0]
-    else noCue.push(pi)
-  })
-  const bucket = Math.max(Math.ceil(noCue.length / PERIODS.length), 1)
-  noCue.forEach((pi, i) => {
-    pi.period = PERIODS[Math.min(Math.floor(i / bucket), PERIODS.length - 1)]
-  })
+/** 中文星期字 → ISO 星期（周一=1 … 周日=7） */
+const WEEKDAY_NUM: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 }
+
+/** 日期不得早于今天：过去日期归到今天（与真实 AI 的日期契约一致） */
+function clampToToday(key: string, todayKey: string): string {
+  return diffDaysByKey(key, todayKey) < 0 ? todayKey : key
 }
 
-/** 今日计划耗时估算：优先复用句中已有时长表述，否则按优先级给默认值 */
+/** 「M月D日」→ 今年的该日期键；月份/日期非法（如 2月30日）返回 undefined */
+function monthDayToKey(month: number, day: number, todayKey: string): string | undefined {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return undefined
+  const base = parseDateKey(todayKey)
+  const d = new Date(base.getFullYear(), month - 1, day)
+  // 溢出日期（如 2月30日 会被 Date 顺延到 3 月）不算有效线索
+  if (d.getFullYear() !== base.getFullYear() || d.getMonth() !== month - 1 || d.getDate() !== day) return undefined
+  return dateKey(d)
+}
+
+/** 一条文本的日期线索：start/end 落到 planDate/planDateEnd；deadlineKey 表示只保留今天 + 把截止日写进 text */
+interface PlanDateClue {
+  start?: string
+  end?: string
+  deadlineKey?: string
+}
+
+/**
+ * 生成单日或区间线索：
+ * - 结束日不晚于开始日 → 单日
+ * - 区间跨度超过 PLAN_RANGE_MAX_DAYS → 只给今天 + 截止日（不让一条计划铺满一个月）
+ */
+function rangeOrSingle(start: string, end: string, todayKey: string): PlanDateClue {
+  const s = clampToToday(start, todayKey)
+  const e = clampToToday(end, todayKey)
+  if (e <= s) return { start: s }
+  if (diffDaysByKey(e, s) > PLAN_RANGE_MAX_DAYS - 1) return { start: todayKey, deadlineKey: e }
+  return { start: s, end: e }
+}
+
+/** 期限类要求（「下周三前交 Y」「这周内写完 X」「月底前…」）：返回绝对截止日；不是期限类返回 undefined */
+function detectPlanDeadline(text: string, todayKey: string, isoWeekday: number): string | undefined {
+  const base = parseDateKey(todayKey)
+  const weekEndKey = addDaysToKey(todayKey, 7 - isoWeekday)
+  const monthEndKey = dateKey(new Date(base.getFullYear(), base.getMonth() + 1, 0))
+  // 下周X前 / 这周X前
+  const weekday = text.match(/(下(?:个)?周|这周|本周)([一二三四五六日天])\s*(?:之前|以前|前)/)
+  if (weekday) {
+    const offset = weekday[1].startsWith('下')
+      ? 8 - isoWeekday + WEEKDAY_NUM[weekday[2]] - 1
+      : WEEKDAY_NUM[weekday[2]] - isoWeekday
+    return clampToToday(addDaysToKey(todayKey, offset), todayKey)
+  }
+  // 这周内 / 本周内 / 这周之前
+  if (/(?:这|本)周\s*(?:内|之前|以前)/.test(text)) return weekEndKey
+  // 月底前 / 本月内
+  if (/(?:月底|本月|这个月)\s*(?:之前|以前|前|内)/.test(text)) return monthEndKey
+  // 明确日期 + 前：11月3日前
+  const monthDay = text.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]\s*(?:之前|以前|前)/)
+  if (monthDay) {
+    const key = monthDayToKey(Number(monthDay[1]), Number(monthDay[2]), todayKey)
+    if (key) return clampToToday(key, todayKey)
+  }
+  return undefined
+}
+
+/**
+ * 按文本线索换算计划日期（镜像真实 AI 的日期契约）：
+ * 今天/明天/后天/大后天、明后两天、下周X、下周、这周X、本周、月底、明确日期与日期区间。
+ * 「X 前 / X 内」这类期限要求只给今天 + 绝对截止日（写进 text），不铺区间。
+ */
+function detectPlanDateClue(text: string, todayKey: string): PlanDateClue {
+  const todayDate = parseDateKey(todayKey)
+  const isoWeekday = todayDate.getDay() === 0 ? 7 : todayDate.getDay()
+  const weekEndKey = addDaysToKey(todayKey, 7 - isoWeekday)
+  const nextMondayKey = addDaysToKey(todayKey, 8 - isoWeekday)
+
+  const deadline = detectPlanDeadline(text, todayKey, isoWeekday)
+  if (deadline) return { start: todayKey, deadlineKey: deadline }
+
+  // 明后两天 = 明天 → 后天；大后天必须先于后天判断，否则会被误判
+  if (/明后两天|明后天/.test(text)) return rangeOrSingle(addDaysToKey(todayKey, 1), addDaysToKey(todayKey, 2), todayKey)
+  if (/大后天/.test(text)) return { start: addDaysToKey(todayKey, 3) }
+  if (/后天/.test(text)) return { start: addDaysToKey(todayKey, 2) }
+  if (/明天|明日|明早|明晚/.test(text)) return { start: addDaysToKey(todayKey, 1) }
+  if (/今天|今日|今晚|今早/.test(text)) return { start: todayKey }
+
+  // 下周X / 这周X：先于「下周」「这周」的整周区间判断
+  const nextWeekday = text.match(/下(?:个)?周([一二三四五六日天])/)
+  if (nextWeekday) {
+    return { start: clampToToday(addDaysToKey(todayKey, 8 - isoWeekday + WEEKDAY_NUM[nextWeekday[1]] - 1), todayKey) }
+  }
+  const thisWeekday = text.match(/(?:这|本)周([一二三四五六日天])/)
+  if (thisWeekday) {
+    return { start: clampToToday(addDaysToKey(todayKey, WEEKDAY_NUM[thisWeekday[1]] - isoWeekday), todayKey) }
+  }
+
+  // 下周 / 下一周：下周一 → 下周日；本周 / 这周：今天 → 本周日
+  if (/下(?:个)?周/.test(text)) return rangeOrSingle(nextMondayKey, addDaysToKey(nextMondayKey, 6), todayKey)
+  if (/(?:这|本)周/.test(text)) return rangeOrSingle(todayKey, weekEndKey, todayKey)
+  // 月底 / 本月：今天 → 本月最后一天
+  if (/月底|本月|这个月/.test(text)) {
+    return rangeOrSingle(todayKey, dateKey(new Date(todayDate.getFullYear(), todayDate.getMonth() + 1, 0)), todayKey)
+  }
+
+  // 明确日期区间：「11月3日到5日」「11月3日到11月5日」
+  const explicitRange = text.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]\s*(?:到|至|~|～|-|—|–)\s*(?:(\d{1,2})\s*月\s*)?(\d{1,2})\s*[日号]/)
+  if (explicitRange) {
+    const start = monthDayToKey(Number(explicitRange[1]), Number(explicitRange[2]), todayKey)
+    if (start) {
+      const endMonth = explicitRange[3] ? Number(explicitRange[3]) : Number(explicitRange[1])
+      const end = monthDayToKey(endMonth, Number(explicitRange[4]), todayKey)
+      if (end) return rangeOrSingle(start, end, todayKey)
+      return { start: clampToToday(start, todayKey) }
+    }
+  }
+  // 明确日期：「11月3日」
+  const explicitDay = text.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/)
+  if (explicitDay) {
+    const start = monthDayToKey(Number(explicitDay[1]), Number(explicitDay[2]), todayKey)
+    if (start) return { start: clampToToday(start, todayKey) }
+  }
+  return {}
+}
+
+/**
+ * 清理条目文本里的相对时间词：日期已经落到 planDate，正文只留事情本身。
+ * 处理句首（「明天开个会」「这周内写完文档」）、句中其余小句开头（「买菜，明天洗衣服」）与句尾（「收拾房间，明后两天」）。
+ */
+function cleanPlanText(sentence: string): string {
+  const lead =
+    '(?:今天|今日|明天|明日|明早|明晚|明后两天|明后天|后天|大后天|昨天|昨日|前天|下(?:个)?周[一二三四五六日天]?|这周[一二三四五六日天]?|本周[一二三四五六日天]?|上(?:个)?周[一二三四五六日天]?|月底|本月|这个月)'
+  let s = sentence.trim()
+  s = s.replace(new RegExp(`^${lead}\\s*[前内]?\\s*[，,、]?\\s*(?:要|得|需要)?`), '')
+  s = s.replace(new RegExp(`[，,、]?\\s*${lead}\\s*[前内]?$`), '')
+  s = s.replace(new RegExp(`([，,、；;]\\s*)${lead}\\s*[前内]?`, 'g'), '$1')
+  s = s.replace(/[。！？!?]+$/, '').replace(/[，,、；;]\s*$/, '').trim()
+  return s || sentence.trim()
+}
+
+/** 详细档优先级：按用户措辞判断（简洁档一律 medium，不调用这里） */
+function detectPlanPriority(sentence: string): PlanItem['priority'] {
+  if (/重要|必须|紧急|关键|核心|一定|务必|千万别忘|优先/.test(sentence)) return 'high'
+  if (/考虑|可以|顺便|有空|或者|或许|可能/.test(sentence)) return 'low'
+  return 'medium'
+}
+
+/** 时段只在用户明说时识别（上午 / 下午 / 晚上），没有提示就不填 */
+function detectPlanPeriod(sentence: string): PlanPeriod | undefined {
+  const cue: Array<[PlanPeriod, RegExp]> = [
+    ['morning', /上午|早上|早晨|清早|明早/],
+    ['afternoon', /下午|午后/],
+    ['evening', /晚上|今晚|明晚|夜间|睡前|下班后/],
+  ]
+  return cue.find(([, re]) => re.test(sentence))?.[0]
+}
+
+/** 详细档耗时估算：优先复用句中已有时长表述，否则按优先级给默认值 */
 function estimateDuration(text: string, priority: PlanItem['priority']): string {
   const m = text.match(/(\d+\s*(?:分钟|小时))/)
   if (m) return `预估 ${m[1]}`
   return ({ high: '预估 1 小时', medium: '预估 45 分钟', low: '预估 30 分钟' } as const)[priority]
 }
 
-function buildPlanMock(raw: string, timeRange: PlanTimeRange, scenario: PlanScenario): { markdown: string; planItems: PlanItem[] } {
-  const sentences = splitSentences(raw)
-  const scenarios: Record<PlanScenario, { label: string; icon: string }> = {
-    work: { label: '高效工作', icon: '💼' },
-    study: { label: '学习充电', icon: '📚' },
-    life: { label: '生活综合', icon: '🏠' },
+/**
+ * 详细档的执行步骤：按动词给出 2~3 条通用执行过程。
+ * 只补「怎么做」的过程，不引入其他事项与日期，也不编造用户没说的事实与判断。
+ */
+function buildPlanSteps(text: string): PlanStep[] {
+  let steps: string[]
+  if (/收拾|打扫|收纳|清理|整理(?:房间|书桌|衣柜|桌子|屋子|家)|洗衣服/.test(text)) {
+    steps = ['先清空并归位要整理区域的物品', '按类别收纳到固定位置', '检查并处理不需要的东西']
+  } else if (/面试|复习|学习|背|刷题|算法|练习|口语|听力|写作|单词|词汇/.test(text)) {
+    steps = ['梳理核心知识点与薄弱项', '按模块逐项练习', '复盘错题与表达']
+  } else if (/写|文档|报告|方案|论文|总结|资料/.test(text)) {
+    steps = ['搭出框架与要点', '按要点逐段写完', '通读检查并补充遗漏']
+  } else if (/看|浏览|了解|调研|查|搜|研究|阅读|读/.test(text)) {
+    steps = ['收集相关资料与关键信息', '浏览并筛出与目标相关的内容', '记录要点与下一步行动']
+  } else if (/买|采购|下单|快递|寄/.test(text)) {
+    steps = ['列出需要采购的清单', '比价并下单', '收货后核对']
+  } else if (/见|约|沟通|联系|聊|开会|会议/.test(text)) {
+    steps = ['确定时间与要沟通的重点', '按重点逐项沟通', '记录结论与后续事项']
+  } else if (/准备|安排|规划|计划/.test(text)) {
+    steps = ['明确目标与产出', '按优先级拆出要做的事', '逐项落实并检查结果']
+  } else {
+    steps = ['明确这件事的目标', '按顺序完成主要部分', '检查结果并补充遗漏']
   }
-  const timeLabels: Record<PlanTimeRange, string> = {
-    today: format(new Date(), 'M月d日'),
-    week: `${format(new Date(), 'M月d日')} - ${format(addDays(new Date(), 7), 'M月d日')}`,
-    month: format(new Date(), 'yyyy年M月'),
-  }
+  const picked = text.length < 8 ? steps.slice(0, 2) : steps
+  return picked.map((t, i) => ({ id: `ps-${i + 1}`, text: t, done: false }))
+}
 
-  // 按优先级规则分配：带「重要/必须/紧急」→ high，「考虑/可以/顺便」→ low，其余 medium
-  const items: PlanItem[] = sentences.map((s, i) => {
-    let priority: PlanItem['priority'] = 'medium'
-    if (/重要|必须|紧急|关键|核心|一定|务必|千万别忘|优先/.test(s)) priority = 'high'
-    else if (/考虑|可以|顺便|有空|或者|或许|可能/.test(s)) priority = 'low'
-    return { id: `pi-${i}`, text: s, done: false, order: i, priority, note: '' }
+/** 详细档的一句事实性摘要（≤40 字，只陈述整理结果，不写「我帮你安排了」） */
+function buildPlanSummary(items: PlanItem[], todayKey: string): string {
+  const dates = items.flatMap((pi) => [pi.planDate ?? todayKey, pi.planDateEnd ?? pi.planDate ?? todayKey]).sort()
+  const start = dates[0] ?? todayKey
+  const end = dates[dates.length - 1] ?? start
+  return `整理出 ${items.length} 条计划，日期 ${planRangeLabel(start, end)}`
+}
+
+/** 日期线索正则：判断一个小句是否自带独立日期（供切条判断，不参与具体换算） */
+const PLAN_DATE_CUE_RE =
+  /今天|今日|明天|明日|明早|明晚|后天|大后天|明后两天|明后天|下(?:个)?周|这周|本周|月底|本月|这个月|\d{1,2}\s*月\s*\d{1,2}\s*[日号]/
+
+/**
+ * 按句切条（事项 1:1）：句号/问号/感叹号/分号/换行是句子边界。
+ * 句内逗号分隔的小句只有在各自都带独立日期线索时才算多条（「明天开会，后天交报告」→ 2 条），
+ * 否则视为同一件事的补充说明、合并成 1 条（「明后两天收拾房间，把书桌和衣柜整理一下」→ 1 条）。
+ */
+function splitPlanSentences(raw: string): string[] {
+  const out: string[] = []
+  for (const sentence of raw.split(/[\n。；;！!？?]+/).map((s) => s.trim()).filter((s) => s.length >= 2)) {
+    const clauses = sentence.split(/[，,、]/).map((s) => s.trim()).filter(Boolean)
+    if (clauses.length > 1 && clauses.every((c) => PLAN_DATE_CUE_RE.test(c))) out.push(...clauses)
+    else out.push(sentence)
+  }
+  return out
+}
+
+/**
+ * 计划生成的离线镜像：按句切条（事项 1:1，不扩充），按文本线索换算 planDate / planDateEnd，
+ * 详细档补执行步骤与耗时备注，简洁档一律 medium 且无步骤/备注/摘要。
+ * 输出与真实 AI 同构：摘要（仅详细档）+ ```plan-json 数据块。
+ */
+function buildPlanMock(raw: string, style: DailyStyle): { markdown: string; planItems: PlanItem[] } {
+  const todayKey = dateKey()
+  const detailed = style === 'detailed'
+  const items: PlanItem[] = splitPlanSentences(raw).map((sentence, i) => {
+    const item: PlanItem = {
+      id: `pi-${i}`,
+      text: cleanPlanText(sentence),
+      done: false,
+      order: i,
+      priority: detailed ? detectPlanPriority(sentence) : 'medium',
+      note: '',
+    }
+    // 时段只在用户明说时填；日期线索要从原句识别（正文里的时间词随后清掉）
+    const period = detectPlanPeriod(sentence)
+    if (period) item.period = period
+    const clue = detectPlanDateClue(sentence, todayKey)
+    if (clue.deadlineKey) {
+      // 期限要求 / 超长区间：只落在今天，绝对截止日写进 text 末尾
+      item.planDate = todayKey
+      item.text = `${item.text}（${format(parseDateKey(clue.deadlineKey), 'M月d日')}前）`
+    } else {
+      item.planDate = clue.start ?? todayKey
+      if (clue.end && clue.end > item.planDate) item.planDateEnd = clue.end
+    }
+    if (detailed) {
+      item.steps = buildPlanSteps(item.text)
+      item.note = estimateDuration(item.text, item.priority)
+    }
+    return item
   })
 
-  // 今日计划：按时段分组 + 每条补预估耗时 + 补充 1 条晚间复盘（镜像真实 AI 行为）
-  if (timeRange === 'today') {
-    assignPlanPeriods(items)
-    for (const pi of items) pi.note = estimateDuration(pi.text, pi.priority)
-    if (items.length > 0 && !items.some((i) => /复盘|总结|回顾|小结/.test(i.text))) {
-      items.push({
-        id: `pi-${items.length}`,
-        text: '📝 复盘今天完成的事，记下要点与明天的待办',
-        done: false,
-        order: items.length,
-        priority: 'low',
-        note: '预估 10 分钟',
-        period: 'evening',
-      })
-    }
-    // 学习场景 + 输入涉及雅思：补一条落到词汇闪卡的功能任务（镜像真实 AI 的功能引导）
-    if (scenario === 'study' && /雅思|ielts|单词|词汇|闪卡|写作|口语|听力|备考|真题/i.test(raw)) {
-      items.push({
-        id: `pi-${items.length}`,
-        text: '📖 打开雅思词汇闪卡，复习 10 个生词',
-        done: false,
-        order: items.length,
-        priority: 'medium',
-        note: '预估 15 分钟',
-        period: 'evening',
-      })
-    }
-  }
+  if (items.length === 0) return { markdown: '没识别出可添加的条目，试试写明哪天做什么', planItems: [] }
 
-  const priorityLabel = { high: '🔴 高优', medium: '🟡 中优', low: '🟢 低优' }
-  const label = scenarios[scenario].label
-  const icon = scenarios[scenario].icon
-
-  const markdown = `## ${icon} ${label} · ${timeLabels[timeRange]} 计划
-
-> 由小鱼根据你的记录自动生成 ✦
-
-${items.length > 0 ? items.map((pi) => `- [ ] ${pi.text} ${priorityLabel[pi.priority]}`).join('\n') : '- 暂无计划'}`
-
-  // 计划 Markdown 末尾嵌入 JSON 数据块
-  const markdownWithJSON = `${markdown}
-
-\`\`\`plan-json
-${JSON.stringify(items, null, 2)}
-\`\`\``
-
-  return { markdown: markdownWithJSON, planItems: items }
+  const summary = detailed ? buildPlanSummary(items, todayKey) : ''
+  const lines = items.map((pi) => {
+    const range = pi.planDateEnd ? ` · ${planRangeLabel(pi.planDate ?? todayKey, pi.planDateEnd)}` : ''
+    const head = `- [ ] ${pi.text}${range} ${PLAN_PRIORITY_LABEL[pi.priority]}`
+    const steps = (pi.steps ?? []).map((st) => `  - [ ] ${st.text}`).join('\n')
+    return steps ? `${head}\n${steps}` : head
+  })
+  const markdown = `${summary ? `${summary}\n\n` : ''}${lines.join('\n')}\n\n\`\`\`plan-json\n${JSON.stringify(items, null, 2)}\n\`\`\``
+  return { markdown, planItems: items }
 }
 
 /* ---------------- 回忆书检索 ---------------- */
@@ -453,7 +623,7 @@ class MockEngine implements AIProvider {
       full = buildMemoMarkdown(raw)
     } else if (opts?.target === 'plan') {
       // 计划模式：内嵌 planItems JSON，由调用方从 Markdown 中解析
-      const { markdown } = buildPlanMock(raw, opts?.planTimeRange ?? 'today', opts?.planScenario ?? 'work')
+      const { markdown } = buildPlanMock(raw, opts?.style ?? 'concise')
       full = markdown
     } else {
       full = buildDailyMarkdown(raw)
@@ -469,7 +639,7 @@ class MockEngine implements AIProvider {
     return out
   }
 
-  /** 今日计划单条 AI 完善：关键词规则模拟（拆分 / 备注 / 改优先级 / 措辞完善） */
+  /** 计划单条 AI 完善：关键词规则模拟（拆分 / 备注 / 改优先级 / 措辞完善；条目继承原 planDate） */
   async refinePlanItem(input: RefinePlanItemInput, opts?: StreamOptions): Promise<RefinePlanItemResult> {
     await sleep(700)
     throwIfAborted(opts?.signal)
@@ -498,6 +668,8 @@ class MockEngine implements AIProvider {
       items = [{ ...item, text: `${item.text}（已完善）`, order: item.order }]
       reply = '我帮你把这条计划的表述完善了一下。'
     }
+    // 保留原条目的归属日期：修改/拆分出的子条目都继承原 planDate（原条目未指定时保持 undefined，由读取侧回退）
+    items = items.map((pi) => ({ ...pi, planDate: pi.planDate ?? item.planDate }))
     const out = `**${reply}**\n\n\`\`\`plan-json\n${JSON.stringify(items, null, 2)}\n\`\`\``
     await streamText(out, opts, 30)
     recordTokens(input.instruction, out)

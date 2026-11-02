@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import { Check, Folder, FolderPlus, Inbox, LibraryBig, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -72,6 +72,10 @@ interface CategoryTreeProps {
   onDelete: (name: string) => void
   onRenameFolder: (key: string, newName: string) => void
   onDeleteFolder: (key: string) => void
+  /** 栏目顶部页头（知识库的 PageHeading）：留在栏内、不随分类树滚动 */
+  header?: ReactNode
+  /** 栏目底部图例（来源分布）：固定在栏底，不随分类树滚动 */
+  footer?: ReactNode
 }
 
 /* ---------------- 计数徽标（数字变化时弹跳 300ms） ---------------- */
@@ -237,6 +241,8 @@ export default function CategoryTree({
   onDelete,
   onRenameFolder,
   onDeleteFolder,
+  header,
+  footer,
 }: CategoryTreeProps) {
   const [adding, setAdding] = useState(false)
   const [addValue, setAddValue] = useState('')
@@ -270,6 +276,7 @@ export default function CategoryTree({
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
+      {header}
       <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3 py-4">
         <GroupTitle>快速入口</GroupTitle>
         <Row icon={LibraryBig} active={selected.type === 'all'} label="全部" count={total} onClick={() => onSelect({ type: 'all' })} />
@@ -432,6 +439,8 @@ export default function CategoryTree({
           </button>
         )}
       </div>
+
+      {footer}
 
       <AlertDialog open={deleting !== null} onOpenChange={(o) => !o && setDeleting(null)}>
         <AlertDialogContent className="max-w-[380px] rounded-lg">

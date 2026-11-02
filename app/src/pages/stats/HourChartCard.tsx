@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { motion } from 'framer-motion'
+import { INNER_DURATION, INNER_OFFSET, MOTION_EASE } from '@/lib/motion'
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useNotesStore } from '@/store/useNotesStore'
 import { scopeIncludesNote, useScopedActivity, useStatsStore } from '@/store/useStatsStore'
@@ -12,7 +13,7 @@ interface HourChartCardProps {
 }
 
 /** R4 左 · 记录时段分布（0–23 时琥珀柱，峰值实心，stats.md R4） */
-export default function HourChartCard({ range, baseDelay = 0.3 }: HourChartCardProps) {
+export default function HourChartCard({ range, baseDelay = 0 }: HourChartCardProps) {
   const scope = useStatsStore((s) => s.statsScope)
   const notes = useNotesStore((s) => s.notes)
   const activity = useScopedActivity()
@@ -41,9 +42,9 @@ export default function HourChartCard({ range, baseDelay = 0.3 }: HourChartCardP
 
   return (
     <motion.section
-      initial={{ y: 14, opacity: 0 }}
+      initial={{ y: INNER_OFFSET, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
-      transition={{ delay: baseDelay, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+      transition={{ delay: baseDelay, duration: INNER_DURATION, ease: MOTION_EASE }}
       className="col-span-12 rounded-xl border border-line bg-surface p-6 shadow-card xl:col-span-6"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">

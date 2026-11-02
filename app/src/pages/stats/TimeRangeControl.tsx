@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { CalendarDays } from 'lucide-react'
+import DatePicker from '@/components/shared/DatePicker'
 import SegmentedControl from '@/components/shared/SegmentedControl'
 import { cn } from '@/lib/utils'
 import { quickCustom, RANGE_OPTIONS, type DateRange, type RangeKey } from './range'
@@ -71,20 +72,22 @@ export default function TimeRangeControl({ rangeKey, custom, onChange }: TimeRan
               自定义时间范围
             </div>
             <div className="flex items-center gap-2">
-              <input
-                type="date"
-                aria-label="开始日期"
-                value={draft.start ?? ''}
-                onChange={(e) => setDraft((d) => ({ ...d, start: e.target.value }))}
-                className="h-[34px] w-full rounded-sm border border-line-strong bg-surface px-2 text-sm text-ink-700 outline-none transition-colors focus:border-brand-500"
+              {/* 起止日期用站内自建日历（原生控件在深色下不跟随主题） */}
+              <DatePicker
+                className="min-w-0 flex-1"
+                value={draft.start ?? undefined}
+                onChange={(v) => setDraft((d) => ({ ...d, start: v }))}
+                ariaLabel="开始日期"
+                triggerClassName="h-[34px] w-full rounded-sm border border-line-strong bg-surface px-2 text-sm text-ink-700 outline-none focus:border-brand-500"
               />
               <span className="shrink-0 text-sm text-ink-400">至</span>
-              <input
-                type="date"
-                aria-label="结束日期"
-                value={draft.end ?? ''}
-                onChange={(e) => setDraft((d) => ({ ...d, end: e.target.value }))}
-                className="h-[34px] w-full rounded-sm border border-line-strong bg-surface px-2 text-sm text-ink-700 outline-none transition-colors focus:border-brand-500"
+              <DatePicker
+                className="min-w-0 flex-1"
+                value={draft.end ?? undefined}
+                onChange={(v) => setDraft((d) => ({ ...d, end: v }))}
+                ariaLabel="结束日期"
+                align="right"
+                triggerClassName="h-[34px] w-full rounded-sm border border-line-strong bg-surface px-2 text-sm text-ink-700 outline-none focus:border-brand-500"
               />
             </div>
             <div className="mt-3 flex gap-2">

@@ -1,8 +1,9 @@
 import { useCallback, useState } from 'react'
-import { NavLink, useNavigate } from 'react-router'
+import { NavLink, useLocation, useNavigate } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   BookOpen,
+  BrainCircuit,
   ChartPie,
   FileBarChart2,
   LayoutDashboard,
@@ -26,6 +27,7 @@ import {
 } from '@/pages/settings/localPrefs'
 import { triggerThemeRipple } from '@/components/ThemeRipple'
 import { prefetchPage } from '@/lib/prefetch'
+import { MOTION_EASE_CSS } from '@/lib/motion'
 
 type ThemeMode = LocalPrefs['themeMode']
 
@@ -43,13 +45,24 @@ const NAV_ITEMS = [
   { to: '/knowledge', label: '知识库', icon: LibraryBig, shortcut: 'G then K' },
   { to: '/reading', label: '读书', icon: BookOpen, shortcut: 'G then B' },
   { to: '/fish-assistant', label: '小鱼助手', icon: MessagesSquare, shortcut: 'G then M', aiBadge: true },
+  { to: '/memory', label: '记忆', icon: BrainCircuit, shortcut: 'G then J' },
   { to: '/reports', label: '报告', icon: FileBarChart2, shortcut: 'G then R' },
   { to: '/stats', label: '统计', icon: ChartPie, shortcut: 'G then S' },
 ]
 
+/** 导轨节距：图标块 h-11（44px）+ gap-2（8px）= 52px，指示条 20px 高、垂直居中偏移 12px */
+const RAIL_PITCH = 52
+const RAIL_PILL_TOP = 12
+
 /** 左侧图标导轨（design.md §6.1）：76px，md 断点缩为 64px */
 export default function SidebarRail() {
   const navigate = useNavigate()
+  const { pathname } = useLocation()
+  // 与 NavLink 的激活判定保持一致（end 项要求全等，其余按前缀），
+  // 这样指示条不用再挂在激活项内部，可以做成一条常驻的 CSS 过渡元素。
+  const activeIndex = NAV_ITEMS.findIndex((item) =>
+    item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`),
+  )
   const theme = useSettingsStore((s) => s.theme)
   const userName = useSettingsStore((s) => s.userName)
   const level = useStatsStore((s) => s.level)
@@ -98,7 +111,24 @@ export default function SidebarRail() {
         </motion.button>
 
         {/* 导航组 */}
-        <nav className="mt-10 flex flex-col gap-2">
+        <nav className="relative mt-10 flex flex-col gap-2">
+          {/* 选中指示条：单条常驻元素 + transform 过渡。
+              原来用 framer 的 layoutId 在激活项之间共享布局动画，每次路由切换都会在
+              整个页面尺寸上逐帧做 layout 投影测量（挂载大页面时是主要长任务来源）；
+              这里各项等高等距（44px + 8px），用固定节距的 translate3d 就能得到同样的滑动。 */}
+          {activeIndex >= 0 && (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute h-5 w-[3px] rounded-full bg-brand-500 motion-reduce:transition-none"
+              style={{
+                // 贴在导轨最左缘：图标块 44px 居中于 var(--rail-w)，故左偏移 = -(rail-w - 44px)/2
+                left: 'calc((var(--rail-w) - 2.75rem) / -2)',
+                top: RAIL_PILL_TOP,
+                transform: `translate3d(0, ${activeIndex * RAIL_PITCH}px, 0)`,
+                transition: `transform 300ms ${MOTION_EASE_CSS}`,
+              }}
+            />
+          )}
           {NAV_ITEMS.map((item) => (
             <Tooltip key={item.to}>
               <TooltipTrigger asChild>
@@ -107,8 +137,9 @@ export default function SidebarRail() {
                   end={item.end}
                   aria-label={item.label}
                   className="relative block"
-                  // hover 预加载目标页 chunk：点击切换时省去下载+解析等待
+                  // hover / 聚焦预加载目标页 chunk：点击切换时省去下载+解析等待
                   onPointerEnter={() => prefetchPage(item.to)}
+                  onFocus={() => prefetchPage(item.to)}
                 >
                   {({ isActive }) => (
                     <span
@@ -119,17 +150,6 @@ export default function SidebarRail() {
                           : 'border border-transparent hover:bg-subtle dark:hover:bg-[var(--hover-bg)]',
                       )}
                     >
-                      {isActive && (
-                        <motion.span
-                          layoutId="nav-pill"
-                          /* 指示条要贴在导轨最左缘。图标块 44px 居中于 var(--rail-w)，
-                             故左偏移 = -(rail-w - 44px)/2；原先写死 -13px/-17px，
-                             在 rail-w 收缩到 56px（768–1120px 视口）时会溢出导轨。 */
-                          style={{ left: 'calc((var(--rail-w) - 2.75rem) / -2)' }}
-                          className="absolute top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-full bg-brand-500"
-                          transition={{ type: 'spring', stiffness: 500, damping: 35 }}
-                        />
-                      )}
                       <item.icon
                         size={20}
                         strokeWidth={isActive ? 2.2 : 1.8}
@@ -179,7 +199,12 @@ export default function SidebarRail() {
 
           <Tooltip>
             <TooltipTrigger asChild>
-              <NavLink to="/settings" aria-label="设置">
+              <NavLink
+                to="/settings"
+                aria-label="设置"
+                onPointerEnter={() => prefetchPage('/settings')}
+                onFocus={() => prefetchPage('/settings')}
+              >
                 {({ isActive }) => (
                   <span
                     className={cn(

@@ -1,9 +1,11 @@
 /**
- * 从日报 Markdown 中解析「完成事项 / 问题记录 / 明日计划」三栏摘要。
- * 依赖统一的章节标题约定（mockEngine 与种子数据均遵循该格式）。
+ * 按日期解析首页「摘要」：完成事项 / 问题记录来自该日创建的日报便签；
+ * 计划来自「该日绑定的未完成计划条目 + 前一日日报解析出的明日计划」。
+ * 解析依赖统一的章节标题约定（mockEngine 与种子数据均遵循该格式）。
  */
-import { format } from 'date-fns'
 import type { DailyDigest, Note } from '@/types'
+import { addDaysToKey, dateKey } from '@/lib/date'
+import { collectPlanItemsOnDate } from '@/lib/plan'
 
 const SECTION_PATTERNS: Array<{ key: keyof DailyDigest; re: RegExp }> = [
   { key: 'done', re: /完成事项|今日完成|已完成|本周完成|本月完成/ },
@@ -36,48 +38,45 @@ export function parseDailyDigest(markdown: string): DailyDigest {
   return digest
 }
 
-/** 今日日报便签（kind=daily 且今天创建、未删除） */
-export function isTodayDaily(note: Note): boolean {
-  return (
-    note.kind === 'daily' &&
-    !note.deletedAt &&
-    format(new Date(note.createdAt), 'yyyy-MM-dd') === format(new Date(), 'yyyy-MM-dd')
-  )
+/** 指定日期创建的日报便签（kind=daily，未删除；按本地日期键比较 createdAt） */
+export function dailyNotesOnDate(notes: Note[], date: string): Note[] {
+  return notes.filter((n) => n.kind === 'daily' && !n.deletedAt && dateKey(new Date(n.createdAt)) === date)
 }
 
-/** 今日计划便签（kind=plan 且今天创建、未删除） */
-export function isTodayPlan(note: Note): boolean {
-  return (
-    note.kind === 'plan' &&
-    !note.deletedAt &&
-    format(new Date(note.createdAt), 'yyyy-MM-dd') === format(new Date(), 'yyyy-MM-dd')
-  )
-}
-
-/** 判断是否属于今日摘要数据源（日报 + 计划） */
-export function isTodayDigestSource(note: Note): boolean {
-  return isTodayDaily(note) || isTodayPlan(note)
-}
-
-/** 合并多篇日报的摘要（去重）。同时从今日 plan Note 的 planItems 中提取计划项。 */
-export function mergeDigests(notes: Note[]): DailyDigest {
-  const merged: DailyDigest = { done: [], issues: [], plans: [] }
-  for (const note of notes) {
-    // 从日报 Markdown 解析
-    const d = parseDailyDigest(note.contentMarkdown)
-    for (const key of ['done', 'issues', 'plans'] as const) {
-      for (const item of d[key]) {
-        if (!merged[key].includes(item)) merged[key].push(item)
-      }
-    }
-    // 从 plan Note 的 planItems 中提取未完成计划
-    if (note.kind === 'plan' && note.planItems) {
-      for (const pi of note.planItems) {
-        if (!pi.done && !merged.plans.includes(pi.text)) {
-          merged.plans.push(pi.text)
-        }
-      }
-    }
+/** 去重追加（保持先后顺序） */
+function pushUnique(target: string[], items: string[]): void {
+  for (const item of items) {
+    if (item && !target.includes(item)) target.push(item)
   }
-  return merged
+}
+
+/**
+ * 某一天的摘要。
+ * - 完成事项 / 问题记录 ← 该日创建的日报便签
+ * - 计划 ← 该日未完成的计划条目（planDate = 该日）+ 前一日日报里写下的「明日计划」
+ *   后者才是「为这一天做的计划」：晚上写的明日计划归到第二天，而不是留在当天。
+ */
+export function buildDigestForDate(notes: Note[], date: string): DailyDigest {
+  const digest: DailyDigest = { done: [], issues: [], plans: [] }
+
+  for (const note of dailyNotesOnDate(notes, date)) {
+    const d = parseDailyDigest(note.contentMarkdown)
+    pushUnique(digest.done, d.done)
+    pushUnique(digest.issues, d.issues)
+  }
+
+  // 该日的计划条目：摘要里只列「还要做什么」，已完成的不占位
+  pushUnique(
+    digest.plans,
+    collectPlanItemsOnDate(notes, date)
+      .filter(({ item }) => !item.done)
+      .map(({ item }) => item.text),
+  )
+
+  // 前一日日报里的「明日计划」= 为这一天准备的任务
+  for (const note of dailyNotesOnDate(notes, addDaysToKey(date, -1))) {
+    pushUnique(digest.plans, parseDailyDigest(note.contentMarkdown).plans)
+  }
+
+  return digest
 }

@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import { innerEnter } from '@/lib/motion'
 import {
   Check,
   ChevronDown,
@@ -12,46 +13,96 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import type { PlanItem, PlanPeriod, PlanPriority } from '@/types'
+import type { PlanItem } from '@/types'
 import { cn, uid } from '@/lib/utils'
-import { PLAN_PRIORITY_UI } from '@/lib/plan'
+import {
+  PLAN_PRIORITY_UI,
+  collectOverduePlanItems,
+  collectPlanItemsOnDate,
+  planItemDate,
+  planItemRangeLabel,
+} from '@/lib/plan'
+import type { DatedPlanItem } from '@/lib/plan'
+import { dateKey, parseDateKey } from '@/lib/date'
 import { useNotesStore } from '@/store/useNotesStore'
 import { useIELTSStore, findIELTSPlanNote, findIELTSGroupByItemId } from '@/store/useIELTSStore'
 import { useAIReady } from '@/store/useSettingsStore'
 import { notify } from '@/lib/toast'
 import RefinePopover from './TodayPlanRefinePopover'
+import DateSwitcher from './DateSwitcher'
 import AutoLink from '@/components/shared/AutoLink'
+import PlanItemFields, { PERIOD_META } from '@/components/shared/PlanItemFields'
 import { useClickOutside } from '@/hooks/use-click-outside'
 import { format } from 'date-fns'
 
 const PRIORITY_CONFIG = PLAN_PRIORITY_UI
 
-/* ---- 时段 tag：今日计划条目在优先级旁显示所在时段（不做分组排序） ---- */
-const PERIOD_META: Record<PlanPeriod, { label: string; icon: string }> = {
-  morning: { label: '上午', icon: '☀️' },
-  afternoon: { label: '下午', icon: '🌤' },
-  evening: { label: '晚上', icon: '🌙' },
+/* ---- 步骤勾选语义（父项完成状态 = 全部步骤的完成状态） ---- */
+
+/** 勾选父条目：有步骤时整组同勾/同取消；无步骤时只改自身 done */
+function parentTogglePatch(item: PlanItem): Partial<Omit<PlanItem, 'id'>> {
+  const steps = item.steps ?? []
+  const done = !item.done
+  return steps.length ? { done, steps: steps.map((s) => ({ ...s, done })) } : { done }
 }
 
-/* ---- 编辑弹窗 ---- */
+/** 勾选单个步骤：全部勾上 → 父项自动完成；任一取消 → 父项自动取消 */
+function stepTogglePatch(item: PlanItem, stepId: string): Partial<Omit<PlanItem, 'id'>> {
+  const steps = item.steps ?? []
+  const nextSteps = steps.map((s) => (s.id === stepId ? { ...s, done: !s.done } : s))
+  return { steps: nextSteps, done: nextSteps.length > 0 && nextSteps.every((s) => s.done) }
+}
+
+/* ---- 编辑弹窗：字段区复用 PlanItemFields（内容/优先级/时段/起止日期/备注/子计划） ---- */
 function EditPopover({
   item,
+  initialDate,
+  showDate,
+  showDueDate,
   onSave,
   onClose,
 }: {
   item: PlanItem
+  /** 条目当前的有效日期（planDate ?? 便签创建日），日期控件初值 */
+  initialDate: string
+  /** 是否展示「归属日期」起止区间（雅思条目用到期日体系，不显示） */
+  showDate: boolean
+  /** 是否展示「到期日」字段（仅雅思任务使用） */
+  showDueDate: boolean
   onSave: (patch: Partial<Omit<PlanItem, 'id'>>) => void
   onClose: () => void
 }) {
-  const [text, setText] = useState(item.text)
-  const [priority, setPriority] = useState<PlanPriority>(item.priority)
-  const [period, setPeriod] = useState<PlanPeriod | undefined>(item.period)
-  const [dueDate, setDueDate] = useState(item.dueDate ?? '')
-  const [note, setNote] = useState(item.note)
+  // 本地草稿：所有字段修改先落到草稿，点「保存」才一次性写回 store
+  const [draft, setDraft] = useState<PlanItem>(() => ({
+    ...item,
+    note: item.note ?? '',
+    // 历史条目没有 planDate 时用有效日期初始化，避免日期控件显示空占位
+    planDate: item.planDate ?? initialDate,
+  }))
   const boxRef = useRef<HTMLDivElement>(null)
 
-  // 点击弹窗外部关闭
+  // 点击弹窗外部关闭（与原实现一致：外部点击不保存）
   useClickOutside(boxRef, onClose)
+
+  const handleSave = () => {
+    const patch: Partial<Omit<PlanItem, 'id'>> = {
+      text: draft.text.trim() || item.text,
+      priority: draft.priority,
+      period: draft.period,
+      note: (draft.note ?? '').trim(),
+      steps: draft.steps,
+    }
+    // 雅思条目只写到期日，不碰归属日期/区间，避免把 dueDate 体系的条目挪走
+    if (showDate) {
+      patch.planDate = draft.planDate
+      patch.planDateEnd = draft.planDateEnd
+    }
+    if (showDueDate) patch.dueDate = draft.dueDate || undefined
+    // 有子计划时父项完成状态 = 全部步骤的完成状态（新增未完成步骤会让父项回到未完成）
+    if (patch.steps && patch.steps.length > 0) patch.done = patch.steps.every((s) => s.done)
+    onSave(patch)
+    onClose()
+  }
 
   return (
     <motion.div
@@ -61,7 +112,11 @@ function EditPopover({
       exit={{ opacity: 0, scale: 0.96, y: -6 }}
       transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
       style={{ transformOrigin: 'top right' }}
-      className="absolute right-0 top-full z-20 mt-1 w-[320px] rounded-lg border border-line bg-surface p-4 shadow-lg transition-shadow duration-200 hover:shadow-ai"
+      onKeyDown={(e) => {
+        // 日期面板的 Esc 在 DatePicker 内部已 stopPropagation，这里只兜底关闭弹窗
+        if (e.key === 'Escape') onClose()
+      }}
+      className="absolute right-0 top-full z-20 mt-1 w-96 rounded-lg border border-line bg-surface p-4 shadow-lg transition-shadow duration-200 hover:shadow-ai"
     >
       <div className="mb-3 flex items-center justify-between">
         <span className="text-body font-medium text-ink-700">编辑计划</span>
@@ -70,78 +125,17 @@ function EditPopover({
         </button>
       </div>
 
-      <label className="mb-1.5 block text-sm text-ink-400">内容</label>
-      <textarea
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') onClose()
-        }}
-        rows={2}
-        className="mb-3 w-full resize-none rounded-sm border border-line bg-surface px-2.5 py-1.5 text-body text-ink-900 outline-none focus:border-ai-500"
+      <PlanItemFields
+        item={draft}
+        onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))}
+        dateValue={initialDate}
+        showText
+        showDate={showDate}
+        showDueDate={showDueDate}
+        compact
       />
 
-      <label className="mb-1.5 block text-sm text-ink-400">优先级</label>
-      <div className="mb-3 flex gap-2">
-        {(['high', 'medium', 'low'] as PlanPriority[]).map((p) => (
-          <button
-            key={p}
-            onClick={() => setPriority(p)}
-            className={cn(
-              'rounded-sm px-3 py-1 text-sm font-medium transition-colors',
-              priority === p
-                ? 'border border-current text-white'
-                : 'border border-line bg-surface text-ink-500 hover:bg-subtle',
-            )}
-            style={priority === p ? { backgroundColor: PRIORITY_CONFIG[p].color, borderColor: PRIORITY_CONFIG[p].color } : {}}
-          >
-            {PRIORITY_CONFIG[p].label}
-          </button>
-        ))}
-      </div>
-
-      <label className="mb-1.5 block text-sm text-ink-400">时段（再次点击已选时段可取消）</label>
-      <div className="mb-3 flex gap-2">
-        {(['morning', 'afternoon', 'evening'] as PlanPeriod[]).map((p) => (
-          <button
-            key={p}
-            onClick={() => setPeriod(period === p ? undefined : p)}
-            className={cn(
-              'rounded-sm px-3 py-1 text-sm font-medium transition-colors',
-              period === p
-                ? 'border border-current text-white'
-                : 'border border-line bg-surface text-ink-500 hover:bg-subtle',
-            )}
-            style={
-              period === p
-                ? // 选中色按时段语义：上午=amber（晨光）、下午=品牌蓝、晚上=主题紫
-                  { backgroundColor: p === 'morning' ? 'var(--amber)' : p === 'afternoon' ? 'var(--brand-500)' : 'var(--ai-500)' }
-                : {}
-            }
-          >
-            {PERIOD_META[p].icon} {PERIOD_META[p].label}
-          </button>
-        ))}
-      </div>
-
-      <label className="mb-1.5 block text-sm text-ink-400">备注</label>
-      <input
-        type="text"
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-        placeholder="预估耗时、补充说明…"
-        className="mb-3 w-full rounded-sm border border-line bg-surface px-2.5 py-1.5 text-body text-ink-900 outline-none placeholder:text-ink-300 focus:border-ai-500"
-      />
-
-      <label className="mb-1.5 block text-sm text-ink-400">到期日（可选，IELTS 任务填了会在当天出现在「雅思 · 今日任务」组）</label>
-      <input
-        type="date"
-        value={dueDate}
-        onChange={(e) => setDueDate(e.target.value)}
-        className="mb-3 w-full rounded-sm border border-line bg-surface px-2.5 py-1.5 text-body text-ink-900 outline-none placeholder:text-ink-300 focus:border-ai-500"
-      />
-
-      <div className="flex justify-end gap-2">
+      <div className="mt-3 flex justify-end gap-2">
         <button
           onClick={onClose}
           className="rounded-sm px-3 py-1.5 text-sm text-ink-400 hover:bg-subtle"
@@ -149,10 +143,7 @@ function EditPopover({
           取消
         </button>
         <button
-          onClick={() => {
-            onSave({ text: text.trim() || item.text, priority, period, note: note.trim(), dueDate: dueDate || undefined })
-            onClose()
-          }}
+          onClick={handleSave}
           className="rounded-sm bg-ai-500 px-4 py-1.5 text-sm font-medium text-white hover:bg-ai-600"
         >
           保存
@@ -165,13 +156,19 @@ function EditPopover({
 /* ---- 单条计划 ---- */
 function PlanRow({
   item,
-  index,
-  total,
+  dateBadge,
+  rangeLabel,
   aiReady,
   contextItems,
   fullPlanMarkdown,
   overdue,
+  initialDate,
+  showDate,
+  showDueDate,
+  canMoveUp,
+  canMoveDown,
   onToggle,
+  onToggleStep,
   onEdit,
   onDelete,
   onMoveUp,
@@ -179,15 +176,27 @@ function PlanRow({
   onAiApply,
 }: {
   item: PlanItem
-  index: number
-  total: number
+  /** 跨日显示时的日期徽章文案（逾期组用「来自 M月d日」；当天组不传） */
+  dateBadge?: string
+  /** 跨天区间的行内徽章文案（单日条目不传，如 10.27–10.28） */
+  rangeLabel?: string
   aiReady: boolean
   contextItems: PlanItem[]
-  /** 今日计划完整笔记 Markdown（供 AI 整体理解当天计划） */
+  /** 所属计划便签的完整 Markdown（供 AI 整体理解当天的计划） */
   fullPlanMarkdown?: string
   /** 已过期标记（仅 IELTS 到期条目显示：dueDate 早于今天且未完成） */
   overdue?: boolean
+  /** 编辑弹窗里日期输入初值（有效日期） */
+  initialDate: string
+  /** 编辑弹窗是否显示「归属日期」起止区间（雅思条目隐藏，改用到期日） */
+  showDate: boolean
+  /** 编辑弹窗是否显示「到期日」（仅雅思条目） */
+  showDueDate: boolean
+  canMoveUp: boolean
+  canMoveDown: boolean
   onToggle: () => void
+  /** 勾选单个子步骤（父项完成状态由宿主按「全部步骤」推导后写回） */
+  onToggleStep: (stepId: string) => void
   onEdit: (patch: Partial<Omit<PlanItem, 'id'>>) => void
   onDelete: () => void
   onMoveUp: () => void
@@ -197,8 +206,13 @@ function PlanRow({
   const [editing, setEditing] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
   const [noteOpen, setNoteOpen] = useState(false)
+  // 子计划默认收起：进度 chip 是入口，避免每天打开首页就被步骤列表占满
+  const [stepsOpen, setStepsOpen] = useState(false)
 
   const p = PRIORITY_CONFIG[item.priority]
+  const periodMeta = item.period ? PERIOD_META[item.period] : null
+  const steps = item.steps ?? []
+  const stepDoneCount = steps.filter((s) => s.done).length
 
   return (
     <motion.div
@@ -248,7 +262,7 @@ function PlanRow({
           )}
         />
 
-        <div className="mt-0.5 flex items-center gap-2">
+        <div className="mt-0.5 flex flex-wrap items-center gap-2">
           {/* Priority badge */}
           <span
             className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
@@ -258,10 +272,44 @@ function PlanRow({
             {p.label}
           </span>
 
-          {/* Period tag：紧随优先级旁，仅含 period 的条目（今日计划）显示 */}
-          {item.period && (
+          {/* Period tag：ins 风淡色胶囊（令牌配色，深浅色自动适配），紧随优先级旁 */}
+          {periodMeta && (
+            <span
+              className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+              style={{ backgroundColor: periodMeta.bg, color: periodMeta.fg }}
+            >
+              {periodMeta.label}
+            </span>
+          )}
+
+          {/* 区间徽章：跨天条目才显示（如 10.27–10.28），单日条目不重复显示日期 */}
+          {rangeLabel && (
             <span className="inline-flex items-center gap-1 rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-ink-500">
-              {PERIOD_META[item.period].icon} {PERIOD_META[item.period].label}
+              {rangeLabel}
+            </span>
+          )}
+
+          {/* 子计划进度：点 chip 展开/收起缩进步骤列表 */}
+          {steps.length > 0 && (
+            <button
+              onClick={() => setStepsOpen((v) => !v)}
+              aria-expanded={stepsOpen}
+              aria-label={stepsOpen ? '收起子计划' : '展开子计划'}
+              className={cn(
+                'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium text-ink-500 transition-colors hover:bg-subtle',
+                stepsOpen && 'bg-subtle',
+              )}
+            >
+              <ListTodo size={11} />
+              步骤 {stepDoneCount}/{steps.length}
+              {stepsOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+            </button>
+          )}
+
+          {/* 日期徽章：只在跨日展示时出现（逾期组带「来自 M月d日」），当天组每条都同一天不重复显示 */}
+          {dateBadge && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-ink-500">
+              {dateBadge}
             </span>
           )}
 
@@ -300,6 +348,56 @@ function PlanRow({
           )}
         </div>
 
+        {/* 子计划展开：缩进列表，每步可单独勾选；全部勾上 → 父项自动完成，任一取消 → 父项取消 */}
+        <AnimatePresence initial={false}>
+          {stepsOpen && steps.length > 0 && (
+            <motion.div
+              initial={{ height: 0 }}
+              animate={{ height: 'auto' }}
+              exit={{ height: 0, transition: { height: { duration: 0.16 } } }}
+              transition={{ height: { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] } }}
+              className="overflow-hidden"
+            >
+              <motion.ul
+                initial={{ opacity: 0, y: -3 }}
+                animate={{
+                  opacity: 1,
+                  y: 0,
+                  transition: { opacity: { duration: 0.14, delay: 0.12 }, y: { duration: 0.14, delay: 0.12 } },
+                }}
+                exit={{ opacity: 0, y: -3, transition: { duration: 0.1 } }}
+                className="mt-1.5 space-y-0.5 border-l border-line pl-2"
+              >
+                {steps.map((st) => (
+                  <li key={st.id}>
+                    <button
+                      onClick={() => onToggleStep(st.id)}
+                      className="flex w-full items-start gap-2 rounded-xs px-1 py-0.5 text-left transition-colors hover:bg-subtle"
+                    >
+                      <span
+                        className={cn(
+                          'mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border transition-colors',
+                          st.done ? 'border-brand-500 bg-brand-500 text-white' : 'border-line-strong',
+                        )}
+                      >
+                        {st.done && <Check size={8} strokeWidth={3.5} />}
+                      </span>
+                      <span
+                        className={cn(
+                          'min-w-0 flex-1 text-sm leading-5 text-ink-700 [overflow-wrap:anywhere]',
+                          st.done && 'text-ink-400 line-through',
+                        )}
+                      >
+                        {st.text}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </motion.ul>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Note expand：外层容器做高度展开（裁剪），内层内容错峰淡入/淡出——文字不随容器被挤压拉伸 */}
         <AnimatePresence>
           {noteOpen && item.note && (
@@ -336,7 +434,8 @@ function PlanRow({
             e.preventDefault()
             onMoveUp()
           }}
-          disabled={index === 0}
+          disabled={!canMoveUp}
+          title={canMoveUp ? '上移' : '与上一条不在同一张计划便签，不能直接移动'}
           aria-label="上移"
           className="rounded-sm p-1 text-ink-300 hover:text-ink-700 disabled:opacity-30"
         >
@@ -347,7 +446,8 @@ function PlanRow({
             e.preventDefault()
             onMoveDown()
           }}
-          disabled={index === total - 1}
+          disabled={!canMoveDown}
+          title={canMoveDown ? '下移' : '与下一条不在同一张计划便签，不能直接移动'}
           aria-label="下移"
           className="rounded-sm p-1 text-ink-300 hover:text-ink-700 disabled:opacity-30"
         >
@@ -410,6 +510,9 @@ function PlanRow({
         {editing && (
           <EditPopover
             item={item}
+            initialDate={initialDate}
+            showDate={showDate}
+            showDueDate={showDueDate}
             onSave={(patch) => {
               onEdit(patch)
               setEditing(false)
@@ -498,12 +601,19 @@ function AddPlanRow({ onAdd }: { onAdd: (item: PlanItem) => void }) {
 }
 
 /* ---- 主卡片 ---- */
-export default function TodayPlan() {
+interface TodayPlanProps {
+  /** 查看日期（yyyy-MM-dd 本地日期键，由 Home 持有并与摘要卡共享） */
+  date: string
+  onChangeDate: (d: string) => void
+}
+
+export default function TodayPlan({ date, onChangeDate }: TodayPlanProps) {
   const notes = useNotesStore((s) => s.notes)
   const togglePlanItem = useNotesStore((s) => s.togglePlanItem)
   const updatePlanItem = useNotesStore((s) => s.updatePlanItem)
   const deletePlanItem = useNotesStore((s) => s.deletePlanItem)
   const addPlanItem = useNotesStore((s) => s.addPlanItem)
+  const addNote = useNotesStore((s) => s.addNote)
   const reorderPlanItems = useNotesStore((s) => s.reorderPlanItems)
   const replacePlanItem = useNotesStore((s) => s.replacePlanItem)
   const aiReady = useAIReady()
@@ -515,102 +625,133 @@ export default function TodayPlan() {
   const moveIeltsItem = useIELTSStore((s) => s.movePlanItem)
   const replaceIeltsItems = useIELTSStore((s) => s.replacePlanItems)
 
-  const todayStr = useMemo(() => format(new Date(), 'yyyy-MM-dd'), [])
+  const today = dateKey()
 
-  // 每日计划便签：今天创建的 plan 便签，排除 IELTS 计划便签（长周期计划另设「雅思 · 今日任务」组）
-  const dailyNote = useMemo(() => {
-    const ieltsId = findIELTSPlanNote(notes)?.id
-    return notes.find(
-      (n) =>
-        n.kind === 'plan' &&
-        !n.deletedAt &&
-        format(new Date(n.createdAt), 'yyyy-MM-dd') === todayStr &&
-        n.id !== ieltsId,
-    )
-  }, [notes, todayStr])
+  // 当天条目：跨所有「通用计划便签」按 planDate 汇总；历史条目没有 planDate 时回退到便签创建日。
+  // 雅思学习计划便签不参与（它有自己的「今日任务」组与学习中心）
+  const dayItems = useMemo(() => collectPlanItemsOnDate(notes, date), [notes, date])
+  // 逾期未完成只在「今天」汇总：切到历史日期时应看到那一天的条目，而不是拿今天的逾期去污染历史视图
+  const overdueItems = useMemo(
+    () => (date === today ? collectOverduePlanItems(notes, today) : []),
+    [date, notes, today],
+  )
 
-  // IELTS 计划便签：最近一张（不限今天创建，跨天后过期任务仍可见）
+  // 雅思计划便签：最近一张（不限今天创建）；「今日任务」组只在查看今天时出现
   const ieltsNote = useMemo(() => findIELTSPlanNote(notes), [notes])
-
-  // 今日 IELTS 任务：dueDate <= 今天 且未完成（勾选完成即消失），按 order 排序
   const ieltsDueItems = useMemo(() => {
-    if (!ieltsNote?.planItems) return []
+    if (date !== today || !ieltsNote?.planItems) return []
     return [...ieltsNote.planItems]
-      .filter((pi) => pi.planType === 'ielts' && !!pi.dueDate && pi.dueDate <= todayStr && !pi.done)
+      .filter((pi) => pi.planType === 'ielts' && !!pi.dueDate && pi.dueDate <= today && !pi.done)
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-  }, [ieltsNote?.planItems, todayStr])
+  }, [date, ieltsNote?.planItems, today])
 
-  // 排序：done 的沉底，按 order 正序
-  const sortedItems = useMemo(() => {
-    if (!dailyNote?.planItems) return []
-    return [...dailyNote.planItems].sort((a, b) => {
-      if (a.done !== b.done) return a.done ? 1 : -1
-      return a.order - b.order
+  // 排序：done 沉底，其余保持 collect 顺序（便签创建时间 → order；Array.sort 稳定）
+  const sortedDayItems = useMemo(() => {
+    const arr = [...dayItems]
+    arr.sort((a, b) => {
+      if (a.item.done !== b.item.done) return a.item.done ? 1 : -1
+      return 0
     })
-  }, [dailyNote?.planItems])
+    return arr
+  }, [dayItems])
 
   // 双列按列填充（左列从上到下排完，再排右列），而非逐行左右交替；
   // 手动切片而不是 CSS columns：multi-column 会等高分栏且与 layout 动画不兼容
   const planColumns = useMemo(() => {
-    const half = Math.ceil(sortedItems.length / 2)
-    return [sortedItems.slice(0, half), sortedItems.slice(half)]
-  }, [sortedItems])
-
-  // IELTS 任务组同样双列按列填充（与每日计划一致）
+    const half = Math.ceil(sortedDayItems.length / 2)
+    return [sortedDayItems.slice(0, half), sortedDayItems.slice(half)]
+  }, [sortedDayItems])
   const ieltsColumns = useMemo(() => {
     const half = Math.ceil(ieltsDueItems.length / 2)
     return [ieltsDueItems.slice(0, half), ieltsDueItems.slice(half)]
   }, [ieltsDueItems])
 
+  /**
+   * 同便签内上/下移：跨便签汇总后「相邻」可能属于另一张便签，此时不允许移动 ——
+   * reorderPlanItems 只能在单张便签内部按真实下标重排，硬传跨便签的全局下标会错位。
+   */
+  const moveTarget = useCallback((list: DatedPlanItem[], idx: number, dir: -1 | 1) => {
+    const from = list[idx]
+    const to = list[idx + dir]
+    if (!from || !to || from.note.id !== to.note.id) return null
+    const raw = from.note.planItems ?? []
+    const fromRaw = raw.findIndex((pi) => pi.id === from.item.id)
+    const toRaw = raw.findIndex((pi) => pi.id === to.item.id)
+    if (fromRaw < 0 || toRaw < 0) return null
+    return { noteId: from.note.id, from: fromRaw, to: toRaw }
+  }, [])
+
+  // 所选日期还没有任何条目时新建一张计划便签 —— 否则「添加计划」无处可写。
+  // 首页添加的日期必须显式写进 planDate，不然会掉回便签创建日、在所选日期上看不到
   const handleAdd = useCallback(
     (item: PlanItem) => {
-      if (!dailyNote) return
-      addPlanItem(dailyNote.id, { ...item, order: dailyNote.planItems?.length ?? 0 })
+      const withItems = collectPlanItemsOnDate(notes, date)
+      const targetNote = withItems.length > 0 ? withItems[withItems.length - 1].note : null
+      if (targetNote) {
+        addPlanItem(targetNote.id, { ...item, planDate: date, order: targetNote.planItems?.length ?? 0 })
+        return
+      }
+      addNote({
+        title: `计划 ${format(parseDateKey(date), 'M月d日')}`,
+        contentMarkdown: '',
+        kind: 'plan',
+        notebookId: 'nb-plan',
+        tags: ['计划'],
+        aiGenerated: false,
+        planItems: [{ ...item, planDate: date }],
+      })
     },
-    [dailyNote, addPlanItem],
-  )
-
-  const handleMove = useCallback(
-    (fromIdx: number, toIdx: number) => {
-      if (!dailyNote) return
-      reorderPlanItems(dailyNote.id, fromIdx, toIdx)
-    },
-    [dailyNote, reorderPlanItems],
+    [notes, date, addPlanItem, addNote],
   )
 
   const handleAiApply = useCallback(
-    (itemId: string, newItems: PlanItem[]) => {
-      if (!dailyNote) return
-      replacePlanItem(dailyNote.id, itemId, newItems)
+    (d: DatedPlanItem, newItems: PlanItem[]) => {
+      // 新条目继承原条目日期：AI 返回里没带 planDate 时不能掉回便签创建日
+      const dated = newItems.map((pi) => ({ ...pi, planDate: pi.planDate ?? planItemDate(d.note, d.item) }))
+      replacePlanItem(d.note.id, d.item.id, dated)
       notify.success('计划已更新')
     },
-    [dailyNote, replacePlanItem],
+    [replacePlanItem],
   )
 
-  // 单行渲染（平铺双列与分组区块共用），gIdx 为 sortedItems 中的全局索引；
-  // 仅在渲染分支（dailyNote 非空）中被调用，此处守卫仅为满足 TS 收窄
+  // 单行渲染（当天组与逾期组共用）：逾期组不允许上下移（要调顺序先移回原日期编辑）
   const renderRow = useCallback(
-    (item: PlanItem, gIdx: number) => {
-      if (!dailyNote) return null
+    (d: DatedPlanItem, gIdx: number, list: DatedPlanItem[], canMove: boolean, dateBadge?: string) => {
+      const up = canMove ? moveTarget(list, gIdx, -1) : null
+      const down = canMove ? moveTarget(list, gIdx, 1) : null
       return (
         <PlanRow
-          key={item.id}
-          item={item}
-          index={gIdx}
-          total={sortedItems.length}
+          key={d.item.id}
+          item={d.item}
+          dateBadge={dateBadge}
+          rangeLabel={planItemRangeLabel(d.note, d.item)}
           aiReady={aiReady}
-          contextItems={sortedItems}
-          fullPlanMarkdown={dailyNote.contentMarkdown}
-          onToggle={() => togglePlanItem(dailyNote.id, item.id)}
-          onEdit={(patch) => updatePlanItem(dailyNote.id, item.id, patch)}
-          onDelete={() => deletePlanItem(dailyNote.id, item.id)}
-          onMoveUp={() => handleMove(gIdx, gIdx - 1)}
-          onMoveDown={() => handleMove(gIdx, gIdx + 1)}
-          onAiApply={(newItems) => handleAiApply(item.id, newItems)}
+          contextItems={list.map((x) => x.item)}
+          fullPlanMarkdown={d.note.contentMarkdown}
+          initialDate={planItemDate(d.note, d.item)}
+          showDate={d.item.planType !== 'ielts'}
+          showDueDate={d.item.planType === 'ielts'}
+          canMoveUp={!!up}
+          canMoveDown={!!down}
+          onToggle={() => {
+            // 无步骤 → 沿用轻量 toggle；有步骤 → 父项勾选联动全部步骤（全勾/全取消）
+            if ((d.item.steps ?? []).length === 0) togglePlanItem(d.note.id, d.item.id)
+            else updatePlanItem(d.note.id, d.item.id, parentTogglePatch(d.item))
+          }}
+          onToggleStep={(stepId) => updatePlanItem(d.note.id, d.item.id, stepTogglePatch(d.item, stepId))}
+          onEdit={(patch) => updatePlanItem(d.note.id, d.item.id, patch)}
+          onDelete={() => deletePlanItem(d.note.id, d.item.id)}
+          onMoveUp={() => {
+            if (up) reorderPlanItems(up.noteId, up.from, up.to)
+          }}
+          onMoveDown={() => {
+            if (down) reorderPlanItems(down.noteId, down.from, down.to)
+          }}
+          onAiApply={(newItems) => handleAiApply(d, newItems)}
         />
       )
     },
-    [sortedItems, aiReady, dailyNote, togglePlanItem, updatePlanItem, deletePlanItem, handleMove, handleAiApply],
+    [aiReady, moveTarget, handleAiApply, togglePlanItem, updatePlanItem, deletePlanItem, reorderPlanItems],
   )
 
   // IELTS 任务行：操作桥接回 useIELTSStore（studyPlans 是权威数据，卡片操作后雅思中心同步）；
@@ -623,13 +764,17 @@ export default function TodayPlan() {
         <PlanRow
           key={item.id}
           item={item}
-          index={idx}
-          total={ieltsDueItems.length}
           aiReady={aiReady}
           contextItems={ieltsDueItems}
           fullPlanMarkdown={ieltsNote?.contentMarkdown}
-          overdue={item.dueDate ? item.dueDate < todayStr : false}
-          onToggle={() => updateIeltsItem(group.id, item.id, { done: !item.done })}
+          overdue={item.dueDate ? item.dueDate < today : false}
+          initialDate={item.dueDate ?? today}
+          showDate={false}
+          showDueDate
+          canMoveUp={idx > 0}
+          canMoveDown={idx < ieltsDueItems.length - 1}
+          onToggle={() => updateIeltsItem(group.id, item.id, parentTogglePatch(item))}
+          onToggleStep={(stepId) => updateIeltsItem(group.id, item.id, stepTogglePatch(item, stepId))}
           onEdit={(patch) => updateIeltsItem(group.id, item.id, patch)}
           onDelete={() => deleteIeltsItem(group.id, item.id)}
           onMoveUp={() => moveIeltsItem(group.id, item.id, -1)}
@@ -642,38 +787,31 @@ export default function TodayPlan() {
         />
       )
     },
-    [studyPlans, ieltsDueItems, ieltsNote, aiReady, todayStr, updateIeltsItem, deleteIeltsItem, moveIeltsItem, replaceIeltsItems],
+    [studyPlans, ieltsDueItems, ieltsNote, aiReady, today, updateIeltsItem, deleteIeltsItem, moveIeltsItem, replaceIeltsItems],
   )
 
-  const activeCount = sortedItems.filter((i) => !i.done).length
-  const doneCount = sortedItems.filter((i) => i.done).length
-  const dailyHasItems = dailyNote ? sortedItems.length > 0 : false
+  const activeCount = sortedDayItems.filter((d) => !d.item.done).length
+  const doneCount = sortedDayItems.filter((d) => d.item.done).length
+  const dailyHasItems = sortedDayItems.length > 0
+  const allEmpty = !dailyHasItems && overdueItems.length === 0 && ieltsDueItems.length === 0
 
   return (
     <motion.section
       id="today-plan"
-      initial={{ y: 14, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={{ delay: 0.52, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+      {...innerEnter(3)}
       className="col-span-12 rounded-xl border border-line bg-surface p-6 shadow-card"
     >
-      {/* Header */}
+      {/* Header：日期切换与摘要卡共享同一个查看日期（Home 持有 viewDate） */}
       <div className="flex items-center justify-between">
-        <div className="flex items-baseline gap-3">
+        <div className="flex items-center gap-3">
           <h3 className="flex items-center gap-2 text-xl font-semibold leading-6 text-ink-900">
             <ListTodo size={18} className="text-brand-500" />
-            今日计划
+            计划
           </h3>
-          <span className="text-sm tracking-[0.02em] text-ink-400">
-            {format(new Date(), 'M月d日')}
-          </span>
+          <DateSwitcher date={date} onChange={onChangeDate} />
         </div>
         <div className="flex items-center gap-3">
-          {doneCount > 0 && (
-            <span className="text-sm text-ink-400">
-              已完成 {doneCount} 项
-            </span>
-          )}
+          {doneCount > 0 && <span className="text-sm text-ink-400">已完成 {doneCount} 项</span>}
           {activeCount > 0 && (
             <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-sm font-medium text-brand-600">
               {activeCount} 项待完成
@@ -682,14 +820,16 @@ export default function TodayPlan() {
         </div>
       </div>
 
-      {/* Plan items：整卡空态仅在两组都空时出现 */}
-      {!dailyHasItems && ieltsDueItems.length === 0 ? (
+      {/* 整卡空态：当天无条目、无逾期、无雅思任务时才出现 */}
+      {allEmpty ? (
         <div className="mt-6 flex flex-col items-center gap-3 py-8">
           <span className="flex h-12 w-12 items-center justify-center rounded-full border border-dashed border-line-strong">
             <Flag size={20} className="text-ink-300" />
           </span>
           <p className="text-body text-ink-400">
-            还没有今日计划，在快速记录中选「计划」生成一份吧{' '}
+            {date === today
+              ? '这一天还没有计划，在快速记录中选「计划」生成一份吧 '
+              : `${format(parseDateKey(date), 'M月d日')}还没有计划，点下方「添加计划」排一份吧 `}
             <Sparkles size={13} className="inline text-ai-500" />
           </p>
           <button
@@ -703,17 +843,23 @@ export default function TodayPlan() {
           </button>
         </div>
       ) : (
-        <>
-          {/* 每日计划组：平铺双列（时段仅作 tag 提示），顺序由 done 沉底 + order 决定，可手动上下移动 */}
+        /* key=date：切换日期时内容淡入，明确「已经换了一天」；方向感由头部日期控件承担 */
+        <motion.div
+          key={date}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+        >
+          {/* 当天计划：平铺双列（时段仅作 tag 提示），顺序由 done 沉底 + 汇总顺序决定，可在同便签内上下移动 */}
           {dailyHasItems && (
             <div className="mt-4 grid grid-cols-1 gap-x-6 xl:grid-cols-2">
               {planColumns.map((colItems, ci) => (
                 <div key={ci} className="min-w-0 divide-y divide-line">
                   <AnimatePresence initial={false}>
-                    {colItems.map((item, idx) => {
-                      // 全局索引（用于上下移动与禁用判断）：左列为自身索引，右列接左列长度
+                    {colItems.map((d, idx) => {
+                      // 全局索引（用于上下移动判断）：左列为自身索引，右列接左列长度
                       const gIdx = ci === 0 ? idx : planColumns[0].length + idx
-                      return renderRow(item, gIdx)
+                      return renderRow(d, gIdx, sortedDayItems, true)
                     })}
                   </AnimatePresence>
                 </div>
@@ -721,8 +867,29 @@ export default function TodayPlan() {
             </div>
           )}
 
-          {/* 雅思 · 今日任务组：最近一张 IELTS 计划便签中到期/已过期未完成的条目；操作桥接雅思中心 */}
-          {ieltsNote && (
+          {/* 逾期未完成：只在今天卡片汇总（勾选完成即从此组消失，planDate 保留历史日期） */}
+          {overdueItems.length > 0 && (
+            <div className="mt-5 border-t border-line pt-4">
+              <div className="mb-1 flex items-baseline gap-2">
+                <span className="text-body font-medium text-ink-700">逾期未完成</span>
+                <span className="text-sm text-ink-400">{overdueItems.length} 项 · 来自更早的日期</span>
+              </div>
+              <div className="mt-1 divide-y divide-line">
+                {overdueItems.map((d, idx) =>
+                  renderRow(
+                    d,
+                    idx,
+                    overdueItems,
+                    false,
+                    `来自 ${format(parseDateKey(planItemDate(d.note, d.item)), 'M月d日')}`,
+                  ),
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 雅思 · 今日任务组：最近一张 IELTS 计划便签中到期/已过期未完成的条目；只在查看今天时出现 */}
+          {date === today && ieltsNote && (
             <div className="mt-5 border-t border-line pt-4">
               <div className="mb-1 flex items-baseline gap-2">
                 <span className="text-body font-medium text-ink-700">雅思 · 今日任务</span>
@@ -748,15 +915,13 @@ export default function TodayPlan() {
               )}
             </div>
           )}
-        </>
+        </motion.div>
       )}
 
-      {/* Add new item（仅每日计划便签存在时，IELTS 任务在雅思中心添加） */}
-      {dailyNote && (
-        <div className="mt-2 border-t border-line pt-1">
-          <AddPlanRow onAdd={handleAdd} />
-        </div>
-      )}
+      {/* 添加计划：始终可用；所选日期还没有计划便签时会自动新建一张（planDate 显式写入所选日期） */}
+      <div className="mt-2 border-t border-line pt-1">
+        <AddPlanRow onAdd={handleAdd} />
+      </div>
     </motion.section>
   )
 }

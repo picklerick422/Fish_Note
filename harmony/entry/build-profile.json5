@@ -1,6 +1,8 @@
 {
   "apiType": "stageMode",
   "buildOption": {
+    // 已无 Native 模块：原 externalNativeOptions 指向的 src/main/cpp（录屏取帧的
+    // libfishcapture.so）已随「移除录屏采集」删除。不要再加回来。
     "resOptions": {
       "copyCodeResource": {
         "enable": false

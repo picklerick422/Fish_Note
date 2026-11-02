@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { useNoteById } from '@/store/useNotesStore'
 import { useFocusTrap } from '@/hooks/useFocusTrap'
 import { wordCount } from '@/lib/date'
+import { MOTION_EASE } from '@/lib/motion'
 
 interface SourceDrawerProps {
   /** 打开中的便签 id；null = 关闭 */
@@ -51,7 +52,7 @@ export default function SourceDrawer({ noteId, onClose }: SourceDrawerProps) {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
+            transition={{ duration: 0.18 }}
             onClick={onClose}
             className="fixed inset-0 z-[70]" style={{ background: 'var(--overlay)' }}
           />
@@ -61,7 +62,7 @@ export default function SourceDrawer({ noteId, onClose }: SourceDrawerProps) {
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
-            transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.26, ease: MOTION_EASE }}
             className="fixed inset-y-0 right-0 z-[80] flex w-[420px] max-w-[92vw] flex-col border-l border-line bg-surface shadow-pop"
             role="dialog"
             aria-modal="true"

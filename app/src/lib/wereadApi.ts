@@ -1,10 +1,11 @@
 /**
  * 微信读书官方网关的业务封装层：每个函数对应一个官方 Skill 接口，
  * 职责：拼装参数 → 调用 → 检查 errcode/upgrade_info → 原始回包容错映射为内部类型。
- * 回包结构以官方 Skill 文档为准（Tencent/WeChatReading 仓库 skills/*.md，skill_version 1.0.4）。
+ * 回包结构以官方 Skill 文档为准（Tencent/WeChatReading 仓库 skills/*.md）。
  * 官方回包经字段裁剪、字段可能缺失，本层全部使用容错取值（缺失给默认值），不做严格结构校验。
  */
 import { wereadGatewayCall } from './weread'
+import { WereadUpgradeRequiredError, parseUpgradeInfo } from './wereadSkill'
 import type {
   WereadChapter,
   WereadHighlight,
@@ -41,11 +42,18 @@ function asBool(v: unknown, d = false): boolean {
   return d
 }
 
-/** 检查网关回包错误：errcode 非 0 → throw；upgrade_info → throw 升级提示（官方要求暂停操作） */
+/**
+ * 检查网关回包错误：errcode 非 0 → throw；upgrade_info 存在 → throw 升级错误（官方要求暂停操作）。
+ * upgrade_info 可能只有 message（升级地址在 message 文案里），也可能带兄弟字段
+ * `upgrade_url`；这里交给 parseUpgradeInfo 容错解析，UI 可从 error.upgradeInfo 取 URL/说明。
+ */
 function expectOk(json: Record<string, unknown>): void {
-  const upgrade = asObj(json['upgrade_info'])
-  if (upgrade['message']) {
-    throw new Error(`微信读书 Skill 需要升级：${asStr(upgrade['message'])}`)
+  const rawUpgrade = json['upgrade_info']
+  if (rawUpgrade !== undefined && rawUpgrade !== null) {
+    const info = parseUpgradeInfo(rawUpgrade)
+    if (info) {
+      throw new WereadUpgradeRequiredError(`微信读书 Skill 需要升级：${info.message}`, info)
+    }
   }
   const code = asNum(json['errcode'], 0)
   if (code !== 0) {

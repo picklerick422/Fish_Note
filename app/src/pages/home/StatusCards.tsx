@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { motion } from 'framer-motion'
+import { innerEnter } from '@/lib/motion'
 import CountUp from '@/components/shared/CountUp'
 import ProgressBar from '@/components/shared/ProgressBar'
 import { cn } from '@/lib/utils'
@@ -23,9 +24,7 @@ function StatCard({
       type="button"
       id={id}
       onClick={onClick}
-      initial={{ y: 14, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={{ delay: index * 0.08, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+      {...innerEnter(index + 1)}
       whileHover={{ y: -2, boxShadow: 'var(--shadow-hover)' }}
       className="relative col-span-12 flex h-32 flex-col justify-between rounded-lg border border-line bg-surface p-5 text-left sm:col-span-6 xl:col-span-3"
       style={{ boxShadow: 'var(--shadow-card)' }}
@@ -93,12 +92,10 @@ export default function StatusCards() {
             ['日报', counts.daily, 'bg-brand-50 text-brand-700'],
             ['周报', counts.weekly, 'bg-blue-soft text-blue'],
             ['月报', counts.monthly, 'bg-ai-50 text-ai-600'],
-          ] as const).map(([label, n, cls], i) => (
+          ] as const).map(([label, n, cls]) => (
             <motion.span
               key={label}
-              initial={{ y: 6, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: 0.3 + i * 0.08, duration: 0.24 }}
+              {...innerEnter(3)}
               className={cn('rounded-full px-2 py-0.5 text-xs font-medium', cls)}
             >
               {label} <span className="tnum">{n}</span>

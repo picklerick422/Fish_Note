@@ -27,6 +27,10 @@ interface SettingsState {
   wereadKey: string
   setWereadKey: (key: string) => void
 
+  /** 微信读书 Skill 自动更新（默认开）：同步前按 TTL 检查官方包，失败静默沿用本地版本 */
+  wereadAutoUpdate: boolean
+  setWereadAutoUpdate: (v: boolean) => void
+
   /** 首页欢迎层是否已展示 */
   welcomed: boolean
   setWelcomed: (v: boolean) => void
@@ -58,6 +62,9 @@ export const useSettingsStore = create<SettingsState>()(
 
       wereadKey: '',
       setWereadKey: (wereadKey) => set({ wereadKey }),
+
+      wereadAutoUpdate: true,
+      setWereadAutoUpdate: (wereadAutoUpdate) => set({ wereadAutoUpdate }),
 
       welcomed: false,
       setWelcomed: (welcomed) => set({ welcomed }),

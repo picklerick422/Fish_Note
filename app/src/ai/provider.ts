@@ -4,7 +4,7 @@
  * 所有方法返回完整文本的 Promise；流式输出通过 opts.onToken 回调逐段推送。
  */
 import type {
-  Note, NoteSource, PlanItem, PlanScenario, PlanTimeRange, ReportType, ThinkingStep,
+  Note, NoteSource, PlanItem, ReportType, ThinkingStep,
   CorrectWritingInput, CorrectWritingResult,
   GenerateVocabInput, VocabItem,
   GenerateStudyPlanInput, StudyPlanGroup,
@@ -28,15 +28,18 @@ export interface StreamOptions {
   onToken?: (chunk: string, fullText: string) => void
 }
 
+/**
+ * 结构化整理选项。
+ * target='plan' 时产出的 PlanItem 带 planDate（yyyy-MM-dd 本地日期键）+ 可选的 planDateEnd / steps：
+ * AI 以「今天」为锚点换算用户原话里的相对日期与区间（今天/明天/明后两天/下周X/下周/月底…），
+ * 事项严格 1:1、不新增用户没提的事项或日期；解析层只做归一化（非法丢弃、区间超长降级），
+ * 默认日期由落库/读取侧回退。
+ */
 export interface StructureOptions extends StreamOptions {
   /** 整理目标：daily = 结构化日报；memo = 条理清晰的随手记；plan = 结构化计划清单 */
   target?: 'daily' | 'memo' | 'plan'
-  /** 日报/计划风格（target='daily' 或 'plan' 时生效） */
+  /** 整理风格：concise = 简洁（计划：只保留条目）；detailed = 详细（计划：可补子步骤/备注/摘要） */
   style?: 'concise' | 'detailed'
-  /** 计划时间范围（仅 target='plan' 生效） */
-  planTimeRange?: PlanTimeRange
-  /** 计划场景（仅 target='plan' 生效） */
-  planScenario?: PlanScenario
 }
 
 export interface GenerateReportInput {
@@ -71,13 +74,13 @@ export interface ExtractKnowledgeInput {
   level?: KnowledgeLevel
 }
 
-/** 今日计划单条 AI 完善输入（多轮对话） */
+/** 计划单条 AI 完善输入（多轮对话） */
 export interface RefinePlanItemInput {
-  /** 被选中的计划条目 */
+  /** 被选中的计划条目（planDate 为所属日期键 yyyy-MM-dd；undefined 表示未显式指定，读取侧回退到便签创建日） */
   item: PlanItem
-  /** 今日计划全量条目（供 AI 参考上下文） */
+  /** 当前计划全量条目（供 AI 参考上下文；每条可带 planDate） */
   context: PlanItem[]
-  /** 今日计划完整笔记 Markdown（含摘要与生成信息），供 AI 整体理解当天计划 */
+  /** 当前计划完整笔记 Markdown（含摘要与生成信息），供 AI 整体理解当天的计划 */
   fullPlanMarkdown?: string
   /** 本轮用户指令 */
   instruction: string

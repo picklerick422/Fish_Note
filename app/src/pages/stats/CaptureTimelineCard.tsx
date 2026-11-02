@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { motion } from 'framer-motion'
+import { INNER_DURATION, INNER_OFFSET, MOTION_EASE } from '@/lib/motion'
 import { Camera, Sparkles } from 'lucide-react'
 import { useCaptureStore } from '@/store/useCaptureStore'
 import { CATEGORY_COLOR } from '@/lib/classifier'
@@ -11,7 +12,7 @@ interface CaptureTimelineCardProps {
 }
 
 /** 活动时间线（自动记录的活动时间线） */
-export default function CaptureTimelineCard({ range, baseDelay = 0.4 }: CaptureTimelineCardProps) {
+export default function CaptureTimelineCard({ range, baseDelay = 0 }: CaptureTimelineCardProps) {
   const records = useCaptureStore((s) => s.records)
   const data = useMemo(() => {
     const start = range.start || undefined
@@ -27,9 +28,9 @@ export default function CaptureTimelineCard({ range, baseDelay = 0.4 }: CaptureT
 
   return (
     <motion.section
-      initial={{ y: 14, opacity: 0 }}
+      initial={{ y: INNER_OFFSET, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
-      transition={{ delay: baseDelay, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+      transition={{ delay: baseDelay, duration: INNER_DURATION, ease: MOTION_EASE }}
       className="col-span-12 rounded-xl border border-line bg-surface p-6 shadow-card"
     >
       <div className="flex items-baseline justify-between gap-2">

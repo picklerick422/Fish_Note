@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowRight, Check, ChevronDown, Eye, EyeOff, Loader2, RefreshCw, Sparkles, X } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Check, ChevronDown, Eye, EyeOff, Loader2, RefreshCw, Sparkles, X } from 'lucide-react'
 import { Slider } from '@/components/ui/slider'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { notify } from '@/lib/toast'
+import { formatModelOutput, logAICall, logAIFailure } from '@/lib/aiLog'
 import { cn } from '@/lib/utils'
 import { mockEngine } from '@/ai/mockEngine'
+import { buildAIHeaders, isOpenCodeGateway } from '@/ai/opencodeSession'
 import { DEFAULT_AI_SETTINGS, useSettingsStore } from '@/store/useSettingsStore'
 import type { AISettings } from '@/types'
 import { useLocalPrefs } from './localPrefs'
@@ -25,7 +27,7 @@ interface Draft {
 type TestState =
   | { status: 'idle' }
   | { status: 'loading' }
-  | { status: 'ok'; latency: number; model: string }
+  | { status: 'ok'; latency: number; model: string; visionWarning?: string }
   | { status: 'fail'; message: string }
 
 const inputCls =
@@ -41,33 +43,140 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   )
 }
 
-/** 测试连接：mock 走本地引擎 ping；openai 直连 chat/completions */
-async function testConnection(draft: Draft, signal: AbortSignal): Promise<{ latency: number; model: string }> {
+/** 视觉探针图：64×64 JPEG（运行时生成，避免硬编码大段 base64；尺寸足够小以免被"图太小"误判） */
+function makeVisionProbeImage(): string {
+  const canvas = document.createElement('canvas')
+  canvas.width = 64
+  canvas.height = 64
+  const ctx = canvas.getContext('2d')
+  if (ctx) {
+    ctx.fillStyle = '#4A6FA5'
+    ctx.fillRect(0, 0, 64, 64)
+    ctx.fillStyle = '#FFFFFF'
+    ctx.font = '20px sans-serif'
+    ctx.fillText('F', 26, 42)
+  }
+  return canvas.toDataURL('image/jpeg', 0.8)
+}
+
+/**
+ * 视觉探针：纯文本 ping 通过不代表支持图像输入。
+ * 自动记录完全依赖多模态，若不单独探测，用户会看到"连接成功"却在运行时满屏「Vision 暂不可用」。
+ * 返回警告文案（探针失败）或 undefined（支持）。
+ * 直连 fetch 不经 AIProvider，故在此手动写「AI 交互记录」；abort（15s 超时）不记录。
+ */
+async function probeVisionSupport(draft: Draft, signal: AbortSignal): Promise<string | undefined> {
+  const startedAt = performance.now()
+  // 记录用 model 与请求体保持一致；AISection 的 draft 是待保存配置，不能用 store 当前值
+  const model = draft.model.trim() || DEFAULT_AI_SETTINGS.model
+  const input = `视觉能力探针（模型 ${model}）`
+  const metadata = { kind: 'vision-probe', provider: draft.provider, model }
+  try {
+    const res = await fetch(`${draft.baseURL.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: buildAIHeaders(draft.baseURL, draft.apiKey.trim()),
+      body: JSON.stringify({
+        model,
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'text', text: 'ping' },
+            { type: 'image_url', image_url: { url: makeVisionProbeImage() } },
+          ],
+        }],
+        max_tokens: 1,
+        stream: false,
+      }),
+      signal,
+    })
+    if (res.ok) {
+      logAICall({
+        category: 'ai_test',
+        input,
+        output: `HTTP ${res.status} ${res.statusText || 'OK'} · 视觉探针通过：模型可接收图像输入`,
+        metadata,
+        durationMs: performance.now() - startedAt,
+      })
+      return undefined
+    }
+    const body = await res.text().catch(() => '')
+    const warning = /does not support image|not support.{0,20}image|不支持.{0,6}图(片|像)|multimodal/i.test(body)
+      ? `该模型不支持图像输入，「自动记录」的视觉分析会全部失败，请改用支持视觉的模型。`
+      : `视觉探针失败（${res.status}）：${body.slice(0, 80)}`
+    logAICall({
+      category: 'ai_test',
+      input,
+      output: `HTTP ${res.status}\n\n${body ? formatModelOutput(body) : '（空响应）'}\n\n探针结论：${warning}`,
+      metadata: { ...metadata, warning },
+      durationMs: performance.now() - startedAt,
+    })
+    return warning
+  } catch (e) {
+    if (signal.aborted) return undefined
+    logAIFailure('ai_test', input, e, metadata, performance.now() - startedAt)
+    return `视觉探针未完成：${e instanceof Error ? e.message : String(e)}`
+  }
+}
+
+/** 测试连接：mock 走本地引擎 ping；openai 直连 chat/completions（+ 视觉能力探针）；两处直连 fetch 均写入 AI 交互记录 */
+async function testConnection(draft: Draft, signal: AbortSignal): Promise<{ latency: number; model: string; visionWarning?: string }> {
   const start = performance.now()
   if (draft.provider === 'mock') {
-    await mockEngine.chat([{ role: 'user', content: 'ping' }], { signal })
-    return { latency: Math.round(performance.now() - start), model: '内置演示引擎' }
+    const input = 'AI 连接测试（内置演示引擎）'
+    const metadata = { kind: 'connection-test', provider: draft.provider, model: '内置演示引擎' }
+    try {
+      const reply = await mockEngine.chat([{ role: 'user', content: 'ping' }], { signal })
+      const latency = Math.round(performance.now() - start)
+      logAICall({ category: 'ai_test', input, output: formatModelOutput(reply), metadata, durationMs: latency })
+      return { latency, model: '内置演示引擎' }
+    } catch (err) {
+      logAIFailure('ai_test', input, err, metadata, performance.now() - start)
+      throw err
+    }
   }
-  if (!draft.apiKey.trim()) throw new Error('请先填写 API Key')
-  const res = await fetch(`${draft.baseURL.replace(/\/+$/, '')}/chat/completions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${draft.apiKey.trim()}` },
-    body: JSON.stringify({
-      model: draft.model.trim() || DEFAULT_AI_SETTINGS.model,
-      messages: [{ role: 'user', content: 'ping' }],
-      max_tokens: 1,
-      stream: false,
-    }),
-    signal,
-  })
-  if (!res.ok) {
-    const text = await res.text().catch(() => '')
-    let hint = res.statusText
-    if (res.status === 401) hint = '401 Unauthorized，请检查 API Key'
-    else if (res.status === 404) hint = '404 接口不存在，请检查 Base URL'
-    throw new Error(`${res.status} ${hint}${text ? `：${text.slice(0, 80)}` : ''}`)
+  const model = draft.model.trim() || DEFAULT_AI_SETTINGS.model
+  const input = `AI 连接测试（模型 ${model}）`
+  const metadata = { kind: 'connection-test', provider: draft.provider, model }
+  try {
+    if (!draft.apiKey.trim()) throw new Error('请先填写 API Key')
+    const res = await fetch(`${draft.baseURL.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: buildAIHeaders(draft.baseURL, draft.apiKey.trim()),
+      body: JSON.stringify({
+        model,
+        messages: [{ role: 'user', content: 'ping' }],
+        max_tokens: 1,
+        stream: false,
+      }),
+      signal,
+    })
+    if (!res.ok) {
+      const text = await res.text().catch(() => '')
+      let hint = res.statusText
+      if (res.status === 401) hint = '401 Unauthorized，请检查 API Key'
+      else if (res.status === 404) hint = '404 接口不存在，请检查 Base URL'
+      throw new Error(`${res.status} ${hint}${text ? `：${text.slice(0, 80)}` : ''}`)
+    }
+    const raw = await res.text().catch(() => '')
+    // 文本连通后才探测视觉能力：失败不视为连接失败，只作附加警告
+    const visionWarning = await probeVisionSupport({ ...draft, model }, signal)
+    // latency 与原来一致：包含视觉探针耗时，在探针之后取
+    const latency = Math.round(performance.now() - start)
+    logAICall({
+      category: 'ai_test',
+      input,
+      output: [
+        raw ? formatModelOutput(raw) : `HTTP ${res.status} 连接成功`,
+        `视觉探针：${visionWarning ?? '通过（模型支持图像输入）'}`,
+      ].join('\n\n'),
+      metadata,
+      durationMs: latency,
+    })
+    return { latency, model, visionWarning }
+  } catch (err) {
+    logAIFailure('ai_test', input, err, metadata, performance.now() - start)
+    throw err
   }
-  return { latency: Math.round(performance.now() - start), model: draft.model.trim() || DEFAULT_AI_SETTINGS.model }
 }
 
 /**
@@ -146,8 +255,8 @@ export default function AISection() {
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), 15000)
     try {
-      const { latency, model } = await testConnection(draft, ctrl.signal)
-      setTest({ status: 'ok', latency, model })
+      const { latency, model, visionWarning } = await testConnection(draft, ctrl.signal)
+      setTest({ status: 'ok', latency, model, visionWarning })
     } catch (err) {
       const message =
         err instanceof DOMException && err.name === 'AbortError'
@@ -175,7 +284,7 @@ export default function AISection() {
     setModelsLoading(true)
     try {
       const res = await fetch(`${draft.baseURL.replace(/\/+$/, '')}/models`, {
-        headers: { Authorization: `Bearer ${draft.apiKey.trim()}` },
+        headers: buildAIHeaders(draft.baseURL, draft.apiKey.trim()),
       })
       if (!res.ok) throw new Error(`${res.status}`)
       const json = (await res.json()) as { data?: Array<{ id: string }> }
@@ -301,7 +410,11 @@ export default function AISection() {
               <div className="mt-4 flex flex-col gap-4 border-t border-line pt-5">
                 <Field
                   label="Base URL"
-                  hint="需使用 HTTPS；HTTP 仅限本机（如 Ollama），以免 API Key 明文传输"
+                  hint={
+                    isOpenCodeGateway(draft.baseURL)
+                      ? '已识别为 OpenCode 网关，请求会自动附带稳定的 x-opencode-session 会话头'
+                      : '需使用 HTTPS；HTTP 仅限本机（如 Ollama），以免 API Key 明文传输'
+                  }
                 >
                   <input
                     value={draft.baseURL}
@@ -467,6 +580,14 @@ export default function AISection() {
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* 视觉能力警告：文本连通 ≠ 支持图像输入，不提示会让自动记录在运行时才整片失败 */}
+        {test.status === 'ok' && test.visionWarning && (
+          <div className="mt-2 flex items-start gap-2 rounded-sm bg-amber-50 px-3.5 py-2.5 text-sm font-medium leading-[20px] text-amber-800">
+            <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+            <span>{test.visionWarning}</span>
+          </div>
+        )}
 
         {/* 底部操作行 */}
         <div className="mt-5 flex items-center gap-2 border-t border-line pt-4">

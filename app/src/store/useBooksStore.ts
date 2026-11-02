@@ -12,6 +12,12 @@ import type { WereadBook, WereadBookNote, WereadChapter, WereadHighlight, Weread
 import { uid } from '@/lib/utils'
 import { createThrottledStorage } from '@/lib/persistStorage'
 import {
+  isWereadUpgradeError,
+  maybeAutoUpdateBeforeSync,
+  setPendingRequest,
+  withSkillAutoUpgrade,
+} from '@/lib/wereadSkillUpdater'
+import {
   fetchShelf,
   fetchBookInfo,
   fetchChapterInfo,
@@ -297,9 +303,24 @@ export const useBooksStore = create<BooksState>()(
       syncAll: async () => {
         const s = get()
         if (s.syncing) return { added: 0, updated: 0, total: s.books.length }
-        const result = await get().syncShelf()
+        // 立即置 syncing：① 自动更新预检最长 20s，期间 UI 也要有「同步中」反馈；
+        // ② 收窄「双击同步在预检窗口内并发两次 syncShelf」的竞态（预检加长了这个窗口）
+        set({ syncing: true, syncDone: 0, syncTotal: 0, syncCurrentTitle: '' })
+        let result: ShelfSyncResult
+        try {
+          // Skill 自动更新（TTL 预检；失败静默降级，绝不阻断同步）——契约 §8
+          await maybeAutoUpdateBeforeSync()
+          // 网关回 upgrade_info 时：自动安装新 Skill 包后把书架同步重试一次（仅一次）
+          result = await withSkillAutoUpgrade(() => get().syncShelf())
+        } catch (err) {
+          const message = err instanceof Error ? err.message : '同步失败'
+          // 升级错误保留待重试请求：用户手动更新成功后自动重放本次同步
+          if (isWereadUpgradeError(err)) setPendingRequest('syncAll')
+          set({ syncing: false, syncError: message })
+          throw err
+        }
         const targets = get().books.filter((b) => b.type === 'ebook')
-        set({ syncing: true, syncDone: 0, syncTotal: targets.length, syncCurrentTitle: '' })
+        set({ syncDone: 0, syncTotal: targets.length, syncCurrentTitle: '' })
         let failed = 0
         for (const b of targets) {
           set({ syncCurrentTitle: b.title })

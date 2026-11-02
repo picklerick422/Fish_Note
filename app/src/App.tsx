@@ -1,5 +1,5 @@
-import { Suspense, lazy, useCallback, useEffect } from 'react'
-import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router'
+import { Suspense, lazy, useCallback, useEffect, useRef } from 'react'
+import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { MotionConfig } from 'framer-motion'
 import { Toaster } from 'sonner'
 import Layout from '@/components/Layout'
@@ -7,11 +7,16 @@ import RouteFallback from '@/components/shared/RouteFallback'
 import ThemeRipple, { isRippling } from '@/components/ThemeRipple'
 import { clearShotCache } from '@/lib/themeShot'
 import { notify } from '@/lib/toast'
+import { consumeJustRestoredMarker } from '@/lib/cloudBackup'
+import { startShellAutosave } from '@/lib/shellAutosave'
+import { startWebSync } from '@/lib/syncBridge'
+import { dateKey } from '@/lib/date'
 
 const Home = lazy(() => import('@/pages/Home'))
 const Notes = lazy(() => import('@/pages/Notes'))
 const Knowledge = lazy(() => import('@/pages/knowledge'))
 const FishAssistant = lazy(() => import('@/pages/fish-assistant'))
+const MemoryPage = lazy(() => import('@/pages/memory'))
 const Reports = lazy(() => import('@/pages/Reports'))
 const Stats = lazy(() => import('@/pages/Stats'))
 const Settings = lazy(() => import('@/pages/Settings'))
@@ -24,7 +29,12 @@ import { loadLocalPrefs, onLocalPrefsChange } from '@/pages/settings/localPrefs'
 import { cleanupFocus, setFocusKey, startFocusTracker } from '@/lib/focusTracker'
 import { isEnabled as isCaptureEnabled, startCollector as startCaptureCollector, scheduleDailyReport } from '@/lib/captureCollector'
 import { cleanupWallpaperRecords, runStartupCheck } from '@/lib/permissionCheck'
-import { refreshDailyReport, finalizeDailyReport } from '@/lib/dailyCaptureReport'
+import { refreshDailyReport, finalizeDailyReport, reconcileAutoReports } from '@/lib/dailyCaptureReport'
+import { finalizeDayReport, reconcileDayReports, refreshDayDraft } from '@/lib/memory/dayReport'
+import { startMemoryHealthWatch, startMemorySync, useMemoryStore } from '@/store/useMemoryStore'
+import { installMemoryShellBridge } from '@/lib/memory/shellBridge'
+import { scheduleAiMerge } from '@/lib/memory/aiMergeScheduler'
+import { pauseIdlePrefetch, prefetchPagesIdle } from '@/lib/prefetch'
 
 type FishNoteShell = { setDarkMode?: (dark: boolean) => void }
 
@@ -48,6 +58,7 @@ function FocusTrackerGuard() {
       notes: '便签',
       knowledge: '知识库',
       'fish-assistant': '小鱼助手',
+      memory: '记忆',
       reports: '报告中心',
       stats: '统计',
       settings: '设置',
@@ -55,6 +66,29 @@ function FocusTrackerGuard() {
       reading: '阅读',
     }
     setFocusKey(key, labelMap[key] ?? key)
+  }, [pathname])
+  return null
+}
+
+/** 壳侧记忆桥：把原生悬浮窗/引擎转发的全局回调接到路由与同步（浏览器里是空挂） */
+function MemoryShellBridge() {
+  const navigate = useNavigate()
+  useEffect(() => installMemoryShellBridge((to) => navigate(to)), [navigate])
+  return null
+}
+
+/** 空闲预取页面 chunk：首屏之后再下载/求值其余路由，首次进入页面不用等 chunk */
+function RoutePrefetchGuard() {
+  const { pathname } = useLocation()
+  const firstRender = useRef(true)
+  useEffect(() => prefetchPagesIdle(), [])
+  // 路由切换后让空闲预取先停一会儿：入场动画与首帧渲染期间主线程只服务当前页
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false
+      return
+    }
+    pauseIdlePrefetch()
   }, [pathname])
   return null
 }
@@ -71,24 +105,64 @@ export default function App() {
     useNotesStore.getState().purgeExpired()
     cleanupFocus()
     startFocusTracker()
-    if (isCaptureEnabled()) startCaptureCollector()
+    // 记忆开启时采集由记忆管线（原生配置）负责，旧采集器不再并行，避免两条日报管线互相覆盖
+    if (isCaptureEnabled() && !useMemoryStore.getState().settings.enabled) startCaptureCollector()
+    // 记忆：首屏水合 + 恢复「回前台轻同步」；开启时立即拉一次引擎状态
+    void startMemorySync().catch(() => {})
+    // 引擎健康看门狗：系统回收/取消长时任务后自动把原生采集拉回来，不必用户手动点
+    startMemoryHealthWatch()
+    // Web 侧快照心跳（鸿蒙壳内才生效）：与壳侧定时器互为兜底，任一条活着备份就不会停
+    startShellAutosave()
+    // 增量同步 v2：壳内同步守护的 Web 端（实体适配 + 变更上报 + 应用合并结果）
+    startWebSync()
     // 壁纸垃圾清理 + 启动自检
     try { const removed = cleanupWallpaperRecords(); if (removed) console.info('[fishnote] 清理壁纸记录', removed) } catch { /* ignore */ }
     void runStartupCheck().then((r) => console.info('[fishnote] 自检', r.verdict)).catch(() => {})
+    // 刚从华为云空间备份恢复完（壳侧注入数据后 reload，留了一次性标记）：告知用户数据已回来
+    try {
+      const restored = consumeJustRestoredMarker()
+      if (restored && restored.keys > 0) {
+        notify.success(`已从华为云空间备份恢复 ${restored.keys} 项数据`)
+        // 上云载荷刻意剔除了 AI API Key（凭证不随备份上云，见 lib/cloudBackup.ts），
+        // 若用户本来用的是真实供应商，恢复后 Key 会是空的 —— 明确说一声，免得以为功能坏了
+        const ai = useSettingsStore.getState().ai
+        if (ai.provider === 'openai' && !ai.apiKey.trim()) {
+          setTimeout(() => notify.info('AI Key 出于安全未随云备份上传，请在「设置 > AI」重新填写'), 1600)
+        }
+      }
+    } catch { /* ignore */ }
+    // 收录：过去日期遗留的草稿就地补定稿（调度只处理「今天」，否则那些 draft 永远显示「自动刷新中」）
+    try { reconcileAutoReports() } catch { /* ignore */ }
+    // 记忆管线的日报：把过去日期遗留的草稿按确认口径补齐，避免永远显示「草稿」
+    try { void reconcileDayReports().catch(() => {}) } catch { /* ignore */ }
     // 日报调度：草稿每 10 分钟刷新最新记录；到截稿时间（默认 22:00，设置页可改）定稿最终版
+    // 调度分流：记忆开启时「草稿刷新 / 定稿」都由 dayReport 接管（确认门 + L2 概览优先）
+    const memoryEnabled = () => useMemoryStore.getState().settings.enabled
     try {
       scheduleDailyReport(
-        () => { void refreshDailyReport().catch(() => {}) },
-        () => { void finalizeDailyReport().catch(() => {}) },
+        () => {
+          if (memoryEnabled()) void refreshDayDraft().catch(() => {})
+          else void refreshDailyReport().catch(() => {})
+        },
+        () => {
+          if (memoryEnabled()) void finalizeDayReport().catch(() => {})
+          else void finalizeDailyReport().catch(() => {})
+        },
       )
     } catch { /* ignore */ }
     // 退出前只把最新记录补进草稿，不提前定稿（最终版只在截稿时间生成）
-    const onBeforeUnload = () => { void refreshDailyReport().catch(() => {}) }
+    const onBeforeUnload = () => {
+      if (useMemoryStore.getState().settings.enabled) void refreshDayDraft().catch(() => {})
+      else void refreshDailyReport().catch(() => {})
+    }
     window.addEventListener('beforeunload', onBeforeUnload)
     // 清理由框架卸载时自动移除？此处返回移除以防 HMR 重复注册
     // 注意：useEffect 清理函数在 HMR 时会执行
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [])
+
+  // AI 智能整理后台调度：定时把「今天」整理成工作段（静默跑；融合仍等用户确认）
+  useEffect(() => scheduleAiMerge(), [])
 
   // 本地存储写满提示：persistStorage 写失败（配额不足）时派发该事件，
   // 提醒用户清理旧数据或导出备份，避免后续数据静默丢失
@@ -101,6 +175,32 @@ export default function App() {
     }
     window.addEventListener('fishnote:storage-quota', onQuota)
     return () => window.removeEventListener('fishnote:storage-quota', onQuota)
+  }, [])
+
+  // 日终确认提醒：到「确认提醒时间」后若今天的记忆还没确认，提醒一次（每天最多一次）。
+  // 只做提示，不自动确认 —— 记忆是否入库由用户在时间线/日报里拍板（spec §7）。
+  useEffect(() => {
+    let remindedDay = ''
+    const tick = () => {
+      const s = useMemoryStore.getState()
+      if (!s.settings.enabled) return
+      const now = new Date()
+      const [hhText, mmText] = (s.settings.confirmAt || '21:30').split(':')
+      const hh = parseInt(hhText, 10)
+      const mm = parseInt(mmText, 10)
+      const due = new Date(now)
+      due.setHours(Number.isFinite(hh) ? hh : 21, Number.isFinite(mm) ? mm : 30, 0, 0)
+      if (now.getTime() < due.getTime()) return
+      const key = dateKey(now)
+      if (remindedDay === key) return
+      // 当天没有待审块（含还没生成日记忆）就什么都不做，别打扰用户
+      if (s.pendingCount <= 0) return
+      remindedDay = key
+      notify.info(`今天的记忆可以确认了 · ${s.pendingCount} 块待审，确认后才进入日报与检索`)
+    }
+    tick()
+    const timer = window.setInterval(tick, 60_000)
+    return () => window.clearInterval(timer)
   }, [])
 
   // 深浅主题切换（涟漪动画期间跳过 CSS 过渡，因为克隆 DOM + mask 本身就是过渡）
@@ -176,7 +276,7 @@ export default function App() {
               <Route index element={<Home />} />
               <Route path="notes" element={<Notes />} />
               <Route path="knowledge" element={<Knowledge />} />
-              <Route path="memory" element={<Navigate to="/fish-assistant" replace />} />
+              <Route path="memory" element={<MemoryPage />} />
               <Route path="fish-assistant" element={<FishAssistant />} />
               <Route path="reports" element={<Reports />} />
               <Route path="stats" element={<Stats />} />
@@ -189,7 +289,9 @@ export default function App() {
           </Routes>
         </Suspense>
         <ShotCacheGuard />
+        <RoutePrefetchGuard />
         <FocusTrackerGuard />
+        <MemoryShellBridge />
         <ThemeRipple onImmediateSwitch={handleImmediateSwitch} />
         {/* Toast 走设计令牌：浅色主题下不再固定黑底白字（原写死 rgba(16,20,24,.92)） */}
         <Toaster

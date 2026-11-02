@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
+import { innerEnter } from '@/lib/motion'
 import { Check, Flag, TriangleAlert, type LucideIcon } from 'lucide-react'
 import CountUp from '@/components/shared/CountUp'
 import { format } from 'date-fns'
-import { isTodayDigestSource, mergeDigests } from '@/lib/dailyDigest'
+import { buildDigestForDate } from '@/lib/dailyDigest'
+import { dateKey, parseDateKey } from '@/lib/date'
 import { useNotesStore } from '@/store/useNotesStore'
 import type { DailyDigest } from '@/types'
+import DateSwitcher from './DateSwitcher'
 
 const COLS: Array<{
   key: keyof DailyDigest
@@ -17,7 +20,9 @@ const COLS: Array<{
 }> = [
   { key: 'done', title: '完成事项', icon: Check, color: 'var(--brand-500)', bg: 'var(--brand-50)' },
   { key: 'issues', title: '问题记录', icon: TriangleAlert, color: 'var(--amber)', bg: 'var(--amber-soft)' },
-  { key: 'plans', title: '明日计划', icon: Flag, color: 'var(--ai-500)', bg: 'var(--ai-50)' },
+  // 第三列不再是「明日计划」：按日期切换后它表示这一天要做的事
+  // （该日绑定的未完成计划条目 + 前一日日报里写下的明日计划），见 lib/dailyDigest.ts
+  { key: 'plans', title: '计划', icon: Flag, color: 'var(--ai-500)', bg: 'var(--ai-50)' },
 ]
 
 function DigestColumn({
@@ -67,13 +72,12 @@ function DigestColumn({
               {shown.map((item, i) => (
                 <motion.div
                   key={item}
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.2 + i * 0.06, duration: 0.24 }}
-                  className="flex min-w-0 items-center gap-2"
+                  {...innerEnter(i + 1)}
+                  className="flex min-w-0 items-start gap-2"
                 >
-                  <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: col.color }} />
-                  <span className="truncate text-sm leading-[18px] text-ink-500">{item}</span>
+                  <span className="mt-[6px] h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: col.color }} />
+                  {/* 不截断：摘要要能看全，长条目自动换行 */}
+                  <span className="break-words text-sm leading-[18px] text-ink-500">{item}</span>
                 </motion.div>
               ))}
             </AnimatePresence>
@@ -93,18 +97,31 @@ function DigestColumn({
   )
 }
 
-/** R4 · 今日摘要：完成 / 问题 / 计划 三栏（从今日日报解析） */
-export default function TodaySummary() {
+/**
+ * R4 · 摘要：完成 / 问题 / 计划 三栏。
+ * 数据按「查看日期」取（与计划卡共享同一个 date）：完成/问题来自该日创建的日报便签，
+ * 计划来自该日未完成计划条目 + 前一天日报里的明日计划。
+ */
+export default function TodaySummary({
+  date,
+  onChangeDate,
+}: {
+  /** 查看日期（yyyy-MM-dd 本地日期键，由 Home 持有并与计划卡共享） */
+  date: string
+  onChangeDate: (d: string) => void
+}) {
   const navigate = useNavigate()
   const notes = useNotesStore((s) => s.notes)
-  const digest = useMemo(() => mergeDigests(notes.filter(isTodayDigestSource)), [notes])
+  const isToday = date === dateKey()
+  const digest = useMemo(() => buildDigestForDate(notes, date), [notes, date])
   const isEmpty = digest.done.length === 0 && digest.issues.length === 0 && digest.plans.length === 0
 
-  // 保存成功 → 对应列数字 +1 绿色闪烁（订阅 store 外部事件驱动）
+  // 保存成功 → 对应列数字 +1 绿色闪烁（订阅 store 外部事件驱动）。
+  // effect 依赖 date：切换日期时重建基线，否则会拿上一天的计数做差、误闪一列
   const [flashCol, setFlashCol] = useState<keyof DailyDigest | null>(null)
   useEffect(() => {
     const countsOf = () => {
-      const d = mergeDigests(useNotesStore.getState().notes.filter(isTodayDigestSource))
+      const d = buildDigestForDate(useNotesStore.getState().notes, date)
       return [d.done.length, d.issues.length, d.plans.length]
     }
     let prev = countsOf()
@@ -120,7 +137,7 @@ export default function TodaySummary() {
       prev = curr
     })
     return unsub
-  }, [])
+  }, [date])
   useEffect(() => {
     if (!flashCol) return
     const t = setTimeout(() => setFlashCol(null), 700)
@@ -129,15 +146,13 @@ export default function TodaySummary() {
 
   return (
     <motion.section
-      initial={{ y: 14, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={{ delay: 0.48, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+      {...innerEnter(3)}
       className="col-span-12 flex flex-col rounded-xl border border-line bg-surface p-6 shadow-card xl:col-span-7"
     >
       <div className="flex shrink-0 items-center justify-between">
-        <div className="flex items-baseline gap-3">
-          <h3 className="text-xl font-semibold leading-6 text-ink-900">今日摘要</h3>
-          <span className="text-sm tracking-[0.02em] text-ink-400">{format(new Date(), 'M月d日')}</span>
+        <div className="flex items-center gap-3">
+          <h3 className="text-xl font-semibold leading-6 text-ink-900">摘要</h3>
+          <DateSwitcher date={date} onChange={onChangeDate} />
         </div>
         {!isEmpty && (
           <button
@@ -145,33 +160,38 @@ export default function TodaySummary() {
             onClick={() => navigate('/reports')}
             className="rounded-sm px-2 py-1 text-body text-ink-400 transition-colors hover:bg-subtle hover:text-ink-900"
           >
-            查看今日日报
+            查看 {format(parseDateKey(date), 'M月d日')} 报告
           </button>
         )}
       </div>
 
-      {isEmpty ? (
-        <div className="flex flex-1 items-center divide-x divide-line">
-          {COLS.map((col, i) =>
-            i === 1 ? (
-              <div key={col.key} className="flex flex-1 items-center justify-center px-4 py-4">
-                <p className="text-center text-body leading-5 text-ai-500">
-                  在上方快速记录，AI 帮你生成今日摘要 ✦
-                </p>
-              </div>
-            ) : (
-              <div key={col.key} className="flex flex-1 flex-col items-center gap-2.5 py-4">
-                <span className="flex h-10 w-10 items-center justify-center rounded-full border border-dashed border-line-strong">
-                  <col.icon size={16} className="text-ink-300" />
-                </span>
-                <span className="text-sm text-ink-400">{col.title} · 待记录</span>
-              </div>
-            ),
-          )}
-        </div>
-      ) : (
-        <div className="flex flex-1 items-center divide-x divide-line">
-          {COLS.map((col, i) => (
+      {/* key=date：切换日期时内容做一次轻微的淡入 + 上移，明确「已经换了另一天」 */}
+      <motion.div
+        key={date}
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+        className="flex flex-1 items-center divide-x divide-line"
+      >
+        {isEmpty ? (
+          isToday ? (
+            <div className="flex flex-1 items-center justify-center px-4 py-4">
+              <p className="text-center text-body leading-5 text-ai-500">
+                在上方快速记录，AI 帮你生成这一天的摘要 ✦
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-1 flex-col items-center gap-2 py-4">
+              <span className="flex h-10 w-10 items-center justify-center rounded-full border border-dashed border-line-strong">
+                <Flag size={16} className="text-ink-300" />
+              </span>
+              <p className="text-center text-body leading-5 text-ink-400">
+                {format(parseDateKey(date), 'M月d日')}还没有留下摘要记录
+              </p>
+            </div>
+          )
+        ) : (
+          COLS.map((col, i) => (
             <DigestColumn
               key={col.key}
               col={col}
@@ -180,9 +200,9 @@ export default function TodaySummary() {
               flash={flashCol === col.key}
               empty={digest[col.key].length === 0}
             />
-          ))}
-        </div>
-      )}
+          ))
+        )}
+      </motion.div>
     </motion.section>
   )
 }

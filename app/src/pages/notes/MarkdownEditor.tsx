@@ -16,6 +16,7 @@ import {
 } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { getAIProvider } from '@/ai'
+import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import { cn } from '@/lib/utils'
 import { highlightLine } from './highlight'
 import type { ToolbarOp } from './markdownOps'
@@ -64,6 +65,7 @@ export default function MarkdownEditor({
   const typingRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const composingRef = useRef(false)
   const lastSyncRef = useRef(0)
+  const { record } = useRecordInteraction()
 
   const lines = value.split('\n')
   const cursorLine = value.slice(0, cursor).split('\n').length - 1
@@ -87,17 +89,21 @@ export default function MarkdownEditor({
       abortRef.current?.abort()
       const ctrl = new AbortController()
       abortRef.current = ctrl
-      getAIProvider()
-        .complete(ctx, {
+      record(
+        'other',
+        `行内 AI 补全\n当前行上下文：${ctx.slice(-160)}`,
+        getAIProvider().complete(ctx, {
           signal: ctrl.signal,
           onToken: (_, full) => setGhost({ text: full, pos }),
-        })
+        }),
+        { kind: 'inline-complete' },
+      )
         .catch(() => undefined)
         .finally(() => {
           if (abortRef.current === ctrl) abortRef.current = null
         })
     }, 800) // 停笔 800ms 后请求（notes.md §3.3）
-  }, [aiEnabled, aiReady, textareaRef])
+  }, [aiEnabled, aiReady, textareaRef, record])
 
   useEffect(() => {
     return () => {

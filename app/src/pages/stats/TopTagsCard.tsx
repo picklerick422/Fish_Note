@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import { motion } from 'framer-motion'
+import { INNER_DURATION, INNER_OFFSET, MOTION_EASE } from '@/lib/motion'
 import { useNotesStore } from '@/store/useNotesStore'
 import { scopeIncludesNote, useStatsStore } from '@/store/useStatsStore'
 import type { DateRange } from './range'
@@ -11,7 +12,7 @@ interface TopTagsCardProps {
 }
 
 /** R4 右 · 高频标签 Top 8（渐变横条，点击跳便签页过滤，stats.md R4） */
-export default function TopTagsCard({ range, baseDelay = 0.36 }: TopTagsCardProps) {
+export default function TopTagsCard({ range, baseDelay = 0 }: TopTagsCardProps) {
   const navigate = useNavigate()
   const scope = useStatsStore((s) => s.statsScope)
   const notes = useNotesStore((s) => s.notes)
@@ -32,9 +33,9 @@ export default function TopTagsCard({ range, baseDelay = 0.36 }: TopTagsCardProp
 
   return (
     <motion.section
-      initial={{ y: 14, opacity: 0 }}
+      initial={{ y: INNER_OFFSET, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
-      transition={{ delay: baseDelay, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+      transition={{ delay: baseDelay, duration: INNER_DURATION, ease: MOTION_EASE }}
       className="col-span-12 rounded-xl border border-line bg-surface p-6 shadow-card xl:col-span-6"
     >
       <div className="flex items-baseline justify-between gap-2">

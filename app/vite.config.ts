@@ -17,6 +17,12 @@ export default defineConfig(({ command }) => ({
         changeOrigin: true,
         rewrite: (p) => p.replace(/^\/weread-proxy/, ''),
       },
+      // 开发期微信读书 Skill 包下载代理（官方 CDN 无 CORS 头，浏览器直连会被拦截；壳内走 fishnote://wereadSkill 原生桥）
+      '/weread-skill-proxy': {
+        target: 'https://cdn.weread.qq.com',
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/weread-skill-proxy/, ''),
+      },
     },
   },
   resolve: {

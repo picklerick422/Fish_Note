@@ -4,6 +4,7 @@
  * mock 模式由 mockEngine.chat 识别系统提示中的「读书笔记助手」给出离线演示回复。
  */
 import { getAIProvider } from '@/ai'
+import { runWithInteractionLog } from '@/lib/aiLog'
 import type { StreamOptions } from './provider'
 import type { WereadBook, WereadHighlight } from '@/types'
 
@@ -26,12 +27,28 @@ export function summarizeBook(book: WereadBook, opts?: StreamOptions & { hint?: 
   const sys =
     `${ROLE}\n为这本书生成一份「读书笔记」，包含：① 一句话总评 ② 核心内容概括 ③ 最有启发的观点（尽量结合用户的划线）④ 个人书评与推荐度。` +
     '用 Markdown 输出（可含小标题），中文，300 字左右，直接输出正文，不要任何前后缀解释。'
-  return getAIProvider().chat(
-    [
-      { role: 'system', content: sys },
-      { role: 'user', content: `请为这本书生成读书笔记：\n\n${buildBookContext(book)}${hint ? `\n\n（关注点：${hint}）` : ''}` },
-    ],
-    opts,
+  // 「AI 交互记录」：读书助手的每次生成都留痕（流式在结束时一次性落库，用户取消自动跳过）
+  return runWithInteractionLog(
+    'reading',
+    `生成读书笔记 · 《${book.title}》${hint ? `（关注点：${hint}）` : ''}`,
+    () =>
+      getAIProvider().chat(
+        [
+          { role: 'system', content: sys },
+          { role: 'user', content: `请为这本书生成读书笔记：\n\n${buildBookContext(book)}${hint ? `\n\n（关注点：${hint}）` : ''}` },
+        ],
+        opts,
+      ),
+    {
+      metadata: {
+        kind: 'summarize-book',
+        book: book.title,
+        author: book.author || undefined,
+        hint: hint || undefined,
+        highlights: book.highlights.length,
+        reviews: book.reviews.length,
+      },
+    },
   )
 }
 
@@ -40,15 +57,21 @@ export function extendHighlight(book: WereadBook, highlight: WereadHighlight, op
   const sys =
     `${ROLE}\n针对一句划线给出精炼的「延伸思考」：这句话在说什么、为什么重要、能联想到什么、怎么用到实际中。` +
     '用 Markdown 输出（2-3 个小标题或分点），中文，200 字以内，直接输出正文，不要任何前后缀解释。'
-  return getAIProvider().chat(
-    [
-      { role: 'system', content: sys },
-      {
-        role: 'user',
-        content: `书：${book.title}\n划线原文：${highlight.markText}${highlight.localNote ? `\n我的批注：${highlight.localNote}` : ''}`,
-      },
-    ],
-    opts,
+  return runWithInteractionLog(
+    'reading',
+    `划线延伸 · 《${book.title}》\n${highlight.markText.slice(0, 300)}`,
+    () =>
+      getAIProvider().chat(
+        [
+          { role: 'system', content: sys },
+          {
+            role: 'user',
+            content: `书：${book.title}\n划线原文：${highlight.markText}${highlight.localNote ? `\n我的批注：${highlight.localNote}` : ''}`,
+          },
+        ],
+        opts,
+      ),
+    { metadata: { kind: 'extend-highlight', book: book.title } },
   )
 }
 
@@ -64,14 +87,20 @@ export function askBook(
     .slice(-6)
     .map((h) => `${h.role === 'user' ? '问' : '答'}：${h.content}`)
     .join('\n')
-  return getAIProvider().chat(
-    [
-      { role: 'system', content: sys },
-      {
-        role: 'user',
-        content: `书：\n${buildBookContext(book)}\n\n${historyText ? `历史：\n${historyText}\n\n` : ''}问题：${question}`,
-      },
-    ],
-    opts,
+  return runWithInteractionLog(
+    'reading',
+    `问书 · 《${book.title}》\n问题：${question}`,
+    () =>
+      getAIProvider().chat(
+        [
+          { role: 'system', content: sys },
+          {
+            role: 'user',
+            content: `书：\n${buildBookContext(book)}\n\n${historyText ? `历史：\n${historyText}\n\n` : ''}问题：${question}`,
+          },
+        ],
+        opts,
+      ),
+    { metadata: { kind: 'ask-book', book: book.title, rounds: history.length } },
   )
 }

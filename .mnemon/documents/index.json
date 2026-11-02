@@ -29,7 +29,7 @@
       ],
       "createdAt": "2026-08-22T02:15:02.360Z",
       "updatedAt": "2026-08-24T03:15:18.295Z",
-      "lastAccessedAt": "2026-08-28T02:09:30.415Z",
+      "lastAccessedAt": "2026-08-28T11:10:25.083Z",
       "revision": 10,
       "contentHash": "8b40a9f0d507dbf601b9f649ef42a5fc13375f344338a7e29360453cdf2a9086",
       "sizeBytes": 6528,
@@ -53,7 +53,7 @@
       ],
       "createdAt": "2026-08-27T13:22:03.034Z",
       "updatedAt": "2026-08-27T13:22:03.034Z",
-      "lastAccessedAt": "2026-08-28T02:29:56.894Z",
+      "lastAccessedAt": "2026-09-12T13:04:28.279Z",
       "revision": 1,
       "contentHash": "136ca2b6fb672b2cf7a49459fd6ec101bfe9978a8f41bbfec5dcc75e56053498",
       "sizeBytes": 4002,
@@ -83,7 +83,7 @@
       ],
       "createdAt": "2026-08-27T13:50:43.602Z",
       "updatedAt": "2026-08-28T03:05:30.963Z",
-      "lastAccessedAt": "2026-08-28T03:05:30.963Z",
+      "lastAccessedAt": "2026-08-28T11:10:25.083Z",
       "revision": 3,
       "contentHash": "904ce0f5820569e7f0d9c7c1365f52be10d73f335a03bbce1e8659075a40d118",
       "sizeBytes": 6013,
@@ -109,10 +109,428 @@
       ],
       "createdAt": "2026-08-28T02:43:58.510Z",
       "updatedAt": "2026-08-28T02:43:58.510Z",
-      "lastAccessedAt": "2026-08-28T02:43:58.510Z",
+      "lastAccessedAt": "2026-09-12T12:04:41.170Z",
       "revision": 1,
       "contentHash": "60a0a1da532f18faa50a8bdf488205cbcdc19855e3f3598b5c147c7e75a5e442",
       "sizeBytes": 5681,
+      "memoryBodyIds": []
+    },
+    {
+      "id": "6c8e8bab-6548-42ef-9b7d-84fa12944dea",
+      "title": "IELTS Part 2/3 语音识别润色与词汇闪卡复习范围",
+      "description": "Part 2/3 口语练习同步 Part 1 的 polishSpeech 语音识别润色（SpeakingPractice.tsx 状态机移植）；词汇闪卡新增复习范围选择（全部/今天新添加，VocabTab.tsx）。含一个已知 UX 缺陷。",
+      "status": "active",
+      "filename": "ielts-part-2-3-6c8e8bab.md",
+      "relativePath": "documents/active/ielts-part-2-3-6c8e8bab.md",
+      "sourcePaths": [
+        "app/src/pages/fish-assistant/SpeakingPractice.tsx",
+        "app/src/pages/fish-assistant/VocabTab.tsx",
+        "AGENTS.md"
+      ],
+      "sessionIds": [
+        "ce46ff62-21f2-4fdf-821f-ad4572410f3c"
+      ],
+      "createdAt": "2026-08-28T11:11:35.387Z",
+      "updatedAt": "2026-08-28T11:11:35.387Z",
+      "lastAccessedAt": "2026-08-28T11:11:35.387Z",
+      "revision": 1,
+      "contentHash": "69f715e6fa49a0a950cba3ca2b5d4a4b76f95130ce88088f9bcca9ca82f07715",
+      "sizeBytes": 4647,
+      "memoryBodyIds": []
+    },
+    {
+      "id": "fcc63e09-519a-4410-9174-4c21c02c2b3a",
+      "title": "自动记录功能全链路故障审计（自拍采集 / 保活类型错配 / Vision 静默降级）",
+      "description": "鱼记「自动记录」为何全面失效的根因审计：采集只能拍到鱼记自身、长时任务类型与实际业务不符、Vision 失败被固定模板静默吞掉；含逐条 file:line 证据与分阶段修复路线",
+      "status": "active",
+      "filename": "vision-fcc63e09.md",
+      "relativePath": "documents/active/vision-fcc63e09.md",
+      "sourcePaths": [
+        "app/src/lib/captureCollector.ts",
+        "app/src/lib/screenCapture.ts",
+        "app/src/lib/focusTracker.ts",
+        "app/src/ai/openaiProvider.ts",
+        "app/src/ai/index.ts",
+        "app/src/lib/aiQueue.ts",
+        "app/src/pages/settings/AISection.tsx",
+        "app/src/pages/settings/CaptureSection.tsx",
+        "harmony/entry/src/main/ets/pages/Index.ets",
+        "harmony/entry/src/main/module.json5",
+        "AGENTS.md"
+      ],
+      "sessionIds": [
+        "8309efcd-488f-4eab-848d-ef690fe97290"
+      ],
+      "createdAt": "2026-09-12T02:16:03.718Z",
+      "updatedAt": "2026-09-12T02:16:03.718Z",
+      "lastAccessedAt": "2026-09-13T11:43:04.633Z",
+      "revision": 1,
+      "contentHash": "b1cf1851ca3f29d141b2a2b44091ce5095284a37af7536c7a667361e698d3647",
+      "sizeBytes": 12315,
+      "memoryBodyIds": []
+    },
+    {
+      "id": "b175707f-1d97-4d16-982e-7a81aeb0bd4c",
+      "title": "自动记录：全局采集路线可行性判定与 P0 修复落地（2in1 / 录屏壁垒 / 无障碍替代）",
+      "description": "承接 fcc63e09 全链路故障审计：在用户确认设备为 2in1、模型为小米 MiMo、并要求「记录全局日常操作」后，判定录屏路线的受限权限壁垒与无障碍替代方案，并记录已落地的 Web 侧 P0 修复",
+      "status": "active",
+      "filename": "p0-2in1-b175707f.md",
+      "relativePath": "documents/active/p0-2in1-b175707f.md",
+      "sourcePaths": [
+        "app/src/lib/captureCollector.ts",
+        "app/src/ai/openaiProvider.ts",
+        "app/src/pages/settings/AISection.tsx",
+        "app/src/pages/settings/CaptureSection.tsx",
+        "app/src/pages/settings/CapturePreviewDialog.tsx",
+        "harmony/entry/src/main/ets/pages/Index.ets",
+        "harmony/entry/src/main/module.json5"
+      ],
+      "sessionIds": [
+        "7fec4fc0-cf99-4fe1-8754-6ccd2e99ea9f"
+      ],
+      "createdAt": "2026-09-12T02:31:20.511Z",
+      "updatedAt": "2026-09-12T02:31:20.511Z",
+      "lastAccessedAt": "2026-09-13T06:32:08.780Z",
+      "revision": 1,
+      "contentHash": "973d82c29d32d78bdb856b424a6d842525756adfc7612183b15f7b248802c10b",
+      "sizeBytes": 7190,
+      "memoryBodyIds": []
+    },
+    {
+      "id": "cf019e3f-d239-450e-9e71-714f0f2d4220",
+      "title": "OpenCode Go 网关会话头缺失：鱼记全部 AI 请求 400 的定位与修复",
+      "description": "纠正 b175707f 中「AI 通道为直连小米 MiMo」的前提：实测报错证明鱼记走的是 OpenCode Go 网关（opencode.ai/zen/go/v1），该网关强制要求 x-opencode-session 头，缺失即 400 MissingSessionID，影响含自动记录 Vision 在内的全部 AI 请求；含修复设计与注入点清单",
+      "status": "active",
+      "filename": "opencode-go-ai-400-cf019e3f.md",
+      "relativePath": "documents/active/opencode-go-ai-400-cf019e3f.md",
+      "sourcePaths": [
+        "app/src/ai/opencodeSession.ts",
+        "app/src/ai/openaiProvider.ts",
+        "app/src/pages/settings/AISection.tsx",
+        "AGENTS.md"
+      ],
+      "sessionIds": [
+        "45be7592-125b-432e-ac9f-a93f1497df42"
+      ],
+      "createdAt": "2026-09-12T02:52:19.790Z",
+      "updatedAt": "2026-09-12T02:52:19.790Z",
+      "lastAccessedAt": "2026-09-12T02:52:19.790Z",
+      "revision": 1,
+      "contentHash": "a86aa709d979bb2e1c21151b9eac06631f4385dd4cb6ebd683c031ca4e4b8594",
+      "sizeBytes": 7241,
+      "memoryBodyIds": []
+    },
+    {
+      "id": "3def63cd-09b5-4cb6-b7a9-151f93f3b65d",
+      "title": "自动记录后台保活链路修复：长时任务类型错配、休眠自愈与 Vision 空响应诊断",
+      "description": "鱼记自动记录「切后台即暂停 / 休眠后不恢复 / Vision 返回为空」的根因与修复：DATA_TRANSFER 10 分钟进度取消规则、改用 TASK_KEEPING、continuousTaskCancel 监听、原生侧休眠恢复自愈、原生 JPEG 降采样过桥、推理型模型空正文诊断",
+      "status": "active",
+      "filename": "vision-3def63cd.md",
+      "relativePath": "documents/active/vision-3def63cd.md",
+      "sourcePaths": [
+        "harmony/entry/src/main/ets/pages/Index.ets",
+        "harmony/entry/src/main/ets/entryability/EntryAbility.ets",
+        "harmony/entry/src/main/module.json5",
+        "app/src/lib/captureCollector.ts",
+        "app/src/ai/openaiProvider.ts",
+        "app/src/pages/settings/CaptureSection.tsx"
+      ],
+      "sessionIds": [
+        "ca7d93c1-0aea-4ef4-b6f9-2bf442c68fcc"
+      ],
+      "createdAt": "2026-09-12T12:05:16.390Z",
+      "updatedAt": "2026-09-12T12:05:16.390Z",
+      "lastAccessedAt": "2026-09-13T11:43:04.633Z",
+      "revision": 1,
+      "contentHash": "58222a6cb04b06d19f765660281b63e13c8332ab4df51c1a8bb188bb63242a84",
+      "sizeBytes": 14423,
+      "memoryBodyIds": []
+    },
+    {
+      "id": "a476bbc9-f610-42ee-9c91-05455381ba06",
+      "title": "后台屏幕采集转向录屏取流：架构决策、NDK 实证与 Native 实现交接",
+      "description": "鱼记自动记录为何放弃 screenshot.capture 转 AVScreenCapture 取原始码流、为何必须写 Native 而非 ArkTS、真机 NDK 头文件实证的接口约束与踩坑、已落地的 fishcapture 模块与 Web 接线，以及尚待 DevEco 编译验证的交接清单",
+      "status": "active",
+      "filename": "ndk-native-a476bbc9.md",
+      "relativePath": "documents/active/ndk-native-a476bbc9.md",
+      "sourcePaths": [
+        "harmony/entry/src/main/cpp/CMakeLists.txt",
+        "harmony/entry/src/main/cpp/napi_init.cpp",
+        "harmony/entry/src/main/cpp/types/libfishcapture/index.d.ts",
+        "harmony/entry/src/main/ets/capture/ScreenRecordCapture.ets",
+        "harmony/entry/src/main/ets/capture/ImagePack.ets",
+        "harmony/entry/src/main/ets/pages/Index.ets",
+        "harmony/entry/src/main/ets/entryability/EntryAbility.ets",
+        "harmony/entry/src/main/module.json5",
+        "harmony/entry/build-profile.json5",
+        "harmony/entry/oh-package.json5",
+        "app/src/lib/captureCollector.ts",
+        "app/src/pages/settings/CaptureSection.tsx",
+        "AGENTS.md"
+      ],
+      "sessionIds": [
+        "cd715d68-4a7e-4624-9928-0f513cb12ae5"
+      ],
+      "createdAt": "2026-09-12T13:04:56.735Z",
+      "updatedAt": "2026-09-12T13:04:56.735Z",
+      "lastAccessedAt": "2026-09-13T06:16:28.842Z",
+      "revision": 1,
+      "contentHash": "d42056f535b77b3c9523d02dcc24624e61d040a869aa1178d3ef342fbed4570f",
+      "sizeBytes": 13093,
+      "memoryBodyIds": []
+    },
+    {
+      "id": "67800b63-126f-407b-ae6b-ccb93403ddc1",
+      "title": "后台采集路线改向：截屏 + 置顶悬浮窗「前台锚」，与受限权限的调试可用性",
+      "description": "鱼记为何放弃录屏取流、改回 screenshot.capture 并以全局悬浮窗把进程钉在前台；四条采屏通道的官方证据对比、受限权限调试与上架的区别、已落地的胶囊实现与待真机验证项",
+      "status": "active",
+      "filename": "document-67800b63.md",
+      "relativePath": "documents/active/document-67800b63.md",
+      "sourcePaths": [
+        "harmony/entry/src/main/ets/window/FloatCapsule.ets",
+        "harmony/entry/src/main/ets/pages/FloatCapsule.ets",
+        "harmony/entry/src/main/ets/pages/Index.ets",
+        "harmony/entry/src/main/module.json5",
+        "harmony/entry/src/main/resources/base/profile/main_pages.json",
+        "app/src/lib/captureCollector.ts",
+        "app/src/pages/settings/CaptureSection.tsx",
+        "AGENTS.md"
+      ],
+      "sessionIds": [
+        "1176e1c6-2fd5-4b1a-b2be-4976bbb09776"
+      ],
+      "createdAt": "2026-09-13T04:08:31.336Z",
+      "updatedAt": "2026-09-13T04:08:31.336Z",
+      "lastAccessedAt": "2026-09-13T07:30:11.019Z",
+      "revision": 1,
+      "contentHash": "b7c21bd9ce1b69b289bdef9318b5ef1318077c286e0a2f84e94485cc5400edc1",
+      "sizeBytes": 10669,
+      "memoryBodyIds": []
+    },
+    {
+      "id": "c7a94619-96c7-4f36-9e4e-b254a3046136",
+      "title": "收紧自动记录链路 + 受限权限真机复盘 + 数据备份边界（2026-09-13）",
+      "description": "鱼记三个真机问题的定性与修复：交互式 screenshot.pick 混入启动自检导致首启弹框选、SYSTEM_FLOAT_WINDOW 的 201 与 9568289 两个错误码如何区分、自动快照挡不住卸载重装以及新增的手动恢复入口",
+      "status": "active",
+      "filename": "2026-09-13-c7a94619.md",
+      "relativePath": "documents/active/2026-09-13-c7a94619.md",
+      "sourcePaths": [
+        "harmony/entry/src/main/module.json5",
+        "harmony/entry/src/main/ets/pages/Index.ets",
+        "harmony/entry/src/main/ets/window/FloatCapsule.ets",
+        "harmony/build-profile.json5",
+        "app/src/App.tsx",
+        "app/src/lib/permissionCheck.ts",
+        "app/src/lib/screenCapture.ts",
+        "app/src/lib/captureCollector.ts",
+        "app/src/pages/settings/DataSection.tsx",
+        "app/src/pages/settings/CaptureSection.tsx",
+        "AGENTS.md"
+      ],
+      "sessionIds": [
+        "38d02e28-8824-4afd-8458-2098c5209b3d"
+      ],
+      "createdAt": "2026-09-13T05:46:52.745Z",
+      "updatedAt": "2026-09-13T05:46:52.745Z",
+      "lastAccessedAt": "2026-09-13T11:43:04.633Z",
+      "revision": 1,
+      "contentHash": "413591e6c90b4a2d9b04506496a852e304d467de8495eb7c1c6b65cd073bf631",
+      "sizeBytes": 10724,
+      "memoryBodyIds": []
+    },
+    {
+      "id": "030ed60e-0d31-443e-81d4-30876ca2a8cf",
+      "title": "华为云空间备份接入（系统「备份恢复框架」）设计与实现",
+      "description": "鱼记接入华为云空间云备份的路线选型依据、backup_config/BackupExtension 三处注册、单文件载荷与三条恢复路径、ArkWeb localStorage 在 cache 目录导致无法直备的平台约束，以及自查修复的两个缺陷与已验证/未验证状态",
+      "status": "active",
+      "filename": "document-030ed60e.md",
+      "relativePath": "documents/active/document-030ed60e.md",
+      "sourcePaths": [
+        "harmony/entry/src/main/ets/backup/BackupExtension.ets",
+        "harmony/entry/src/main/resources/base/profile/backup_config.json",
+        "harmony/entry/src/main/module.json5",
+        "harmony/entry/src/main/ets/pages/Index.ets",
+        "app/src/lib/cloudBackup.ts",
+        "app/src/pages/settings/DataSection.tsx",
+        "app/src/App.tsx",
+        "app/src/migrate.ts",
+        "docs/harmonyos-shell-guide.md",
+        "AGENTS.md"
+      ],
+      "sessionIds": [
+        "8f7a9ed8-492a-48e8-910f-41bf05c86e2e"
+      ],
+      "createdAt": "2026-09-13T06:07:41.856Z",
+      "updatedAt": "2026-09-13T06:07:41.856Z",
+      "lastAccessedAt": "2026-09-13T11:16:48.505Z",
+      "revision": 1,
+      "contentHash": "e67522ee7977ac8618cc923726693f94807ee59615b93da70beb484cd7bce81f",
+      "sizeBytes": 10795,
+      "memoryBodyIds": []
+    },
+    {
+      "id": "dfbf4fe1-0373-4eb9-87a8-cedee1f88256",
+      "title": "鱼记自动记录：1400003 误判更正 —— 整屏截屏与遮盖无关，录屏整体下线（2026-09-13）",
+      "description": "推翻「鱼记窗口被遮盖即 1400003、后台采集结构性不可达」这一旧前提：官方 screenshot.capture 定义即全屏截图、1400003 为瞬时显示服务异常；据此删除整套 Native 录屏链路、取消「自己窗口顶替整屏」的失败降级，并记录置顶胶囊拖动与 px/vp 尺寸约束",
+      "status": "active",
+      "filename": "1400003-2026-09-13-dfbf4fe1.md",
+      "relativePath": "documents/active/1400003-2026-09-13-dfbf4fe1.md",
+      "sourcePaths": [
+        "AGENTS.md",
+        "harmony/entry/src/main/ets/pages/Index.ets",
+        "harmony/entry/src/main/ets/window/FloatCapsule.ets",
+        "harmony/entry/src/main/ets/pages/FloatCapsule.ets",
+        "harmony/entry/src/main/module.json5",
+        "harmony/entry/build-profile.json5",
+        "harmony/entry/oh-package.json5",
+        "app/src/lib/captureCollector.ts",
+        "app/src/pages/settings/CaptureSection.tsx"
+      ],
+      "sessionIds": [
+        "1ca9d256-e948-4354-bb95-0079eb86fee2"
+      ],
+      "createdAt": "2026-09-13T06:32:39.174Z",
+      "updatedAt": "2026-09-13T06:32:39.174Z",
+      "lastAccessedAt": "2026-09-13T07:30:11.019Z",
+      "revision": 1,
+      "contentHash": "3fd6f56bc8cbe097c37fa3c635e89fd6a4e5d0b58ea3c46eebb0d80f56891fb9",
+      "sizeBytes": 10989,
+      "memoryBodyIds": []
+    },
+    {
+      "id": "c90ea78b-cdeb-4602-8a35-162e2fdb6508",
+      "title": "自动记录管线第二轮修复：Vision 失败重投、记录时间戳点化、置顶胶囊开关与窗口圆角（2026-09-13）",
+      "description": "鱼记自动记录第二轮真机问题（Vision「Failed to fetch」、补传记录时间戳全相同、胶囊要开关/黑角/过长）的根因与修复：可重试判定与重试预算、链式 startedAt 的并发读取 bug、胶囊功能级开关的两条传值路径、窗口级 setWindowCornerRadius",
+      "status": "active",
+      "filename": "vision-2026-09-13-c90ea78b.md",
+      "relativePath": "documents/active/vision-2026-09-13-c90ea78b.md",
+      "sourcePaths": [
+        "AGENTS.md",
+        "app/src/lib/captureCollector.ts",
+        "app/src/pages/settings/CaptureSection.tsx",
+        "harmony/entry/src/main/ets/pages/Index.ets",
+        "harmony/entry/src/main/ets/window/FloatCapsule.ets",
+        "harmony/entry/src/main/ets/pages/FloatCapsule.ets"
+      ],
+      "sessionIds": [
+        "82df42b1-5122-4202-b0a2-93a53ebd050b"
+      ],
+      "createdAt": "2026-09-13T07:30:35.416Z",
+      "updatedAt": "2026-09-13T07:30:35.416Z",
+      "lastAccessedAt": "2026-09-13T07:30:35.416Z",
+      "revision": 1,
+      "contentHash": "3bbbd65a1876d6b1460aab1503fe0178db27e29fb75aacb6da1a5f0dfcbce033",
+      "sizeBytes": 11070,
+      "memoryBodyIds": []
+    },
+    {
+      "id": "1d274835-e756-4688-8a57-41523b46093c",
+      "title": "华为云空间备份（二）：端云文件协同补全与「云空间里为什么没有鱼记开关」的认知修正",
+      "description": "用户实测反馈「设置>云空间里看不到鱼记开关」后的修正与补全：备份恢复框架不产生应用级开关（附官方文档出处判据）、补接端云文件协同 cloudFileSyncEnabled 作为第二条路径与 location 状态判据、备份范围清单、上云载荷剔除 AI API Key 的脱敏决策，以及已验证/未验证状态",
+      "status": "active",
+      "filename": "document-1d274835.md",
+      "relativePath": "documents/active/document-1d274835.md",
+      "sourcePaths": [
+        "harmony/AppScope/app.json5",
+        "harmony/entry/src/main/ets/backup/BackupExtension.ets",
+        "harmony/entry/src/main/resources/base/profile/backup_config.json",
+        "harmony/entry/src/main/module.json5",
+        "harmony/entry/src/main/ets/pages/Index.ets",
+        "app/src/lib/cloudBackup.ts",
+        "app/src/pages/settings/DataSection.tsx",
+        "app/src/App.tsx"
+      ],
+      "sessionIds": [
+        "6755c0a9-8f29-4dfc-8f19-fd668d16c1ce"
+      ],
+      "createdAt": "2026-09-13T08:38:33.038Z",
+      "updatedAt": "2026-09-13T08:38:33.038Z",
+      "lastAccessedAt": "2026-09-13T11:16:48.505Z",
+      "revision": 1,
+      "contentHash": "bd44cfcf6050b517148394f7874625446f10dc1330221cfeaac61331f983d9a0",
+      "sizeBytes": 10877,
+      "memoryBodyIds": []
+    },
+    {
+      "id": "46e33a83-feb9-4a34-8f26-db4b8714b760",
+      "title": "华为云空间备份（三）：「本地快照 0 份」的定性与可诊断化",
+      "description": "用户报告「云空间里已能看到并开启鱼记开关，但本地快照 0 份 / ② 云空间目录无文件」后的定位链：如何用 supported 字段反推出 shellContext 正常、从而断定问题只在本地快照链路；runJavaScript 桥回调不返回导致的静默互斥量死锁这一真缺陷；载荷拉取的两条路与「非 JSON 原始值必须再 stringify 一层」的丢值陷阱；槽位号 0 的哨兵值陷阱；AutosaveDiag 诊断行与 fishnote://snapshotNow「立即备份一次」按钮；各阶段的验证方法与仍待真机实证的部分",
+      "status": "active",
+      "filename": "0-46e33a83.md",
+      "relativePath": "documents/active/0-46e33a83.md",
+      "sourcePaths": [
+        "harmony/entry/src/main/ets/pages/Index.ets",
+        "app/src/lib/screenCapture.ts",
+        "app/src/lib/shellAutosave.ts",
+        "app/src/pages/settings/DataSection.tsx",
+        "app/src/App.tsx",
+        "app/src/lib/cloudBackup.ts",
+        "AGENTS.md",
+        "docs/harmonyos-shell-guide.md"
+      ],
+      "sessionIds": [
+        "a595de41-10e6-4ce9-a5a4-80778079d8b6"
+      ],
+      "createdAt": "2026-09-13T09:26:42.280Z",
+      "updatedAt": "2026-09-13T09:26:42.280Z",
+      "lastAccessedAt": "2026-09-13T11:43:04.633Z",
+      "revision": 1,
+      "contentHash": "58b9cf1a969b0a281d2f8f5b452e798fded75e89377cf8f516159082925fde6f",
+      "sizeBytes": 12441,
+      "memoryBodyIds": []
+    },
+    {
+      "id": "21aec583-13d1-427f-8aae-727668064db9",
+      "title": "华为云空间备份（四）：壳侧读不到页面 localStorage —— 定性证据链与反向推送协议",
+      "description": "真机诊断「no-keys」后的根因定性（ArkWeb runJavaScript 求值上下文看不到页面 DOM Storage）、由「页面自己读 + 分片推送」取代壳侧拉取的主路径改造、分片协议的硬性不变量（按码点切片、逐片各 decode 一次、长度校验、绝不写半截载荷）、两个写入者的协调与验证/未验证状态",
+      "status": "active",
+      "filename": "localstorage-21aec583.md",
+      "relativePath": "documents/active/localstorage-21aec583.md",
+      "sourcePaths": [
+        "harmony/entry/src/main/ets/pages/Index.ets",
+        "app/src/lib/shellAutosave.ts",
+        "app/src/lib/screenCapture.ts",
+        "app/src/pages/settings/DataSection.tsx",
+        "app/src/migrate.ts",
+        "AGENTS.md",
+        "docs/harmonyos-shell-guide.md"
+      ],
+      "sessionIds": [
+        "b6b40131-6d8c-47a3-ac8c-c392e8766bfc"
+      ],
+      "createdAt": "2026-09-13T10:43:33.430Z",
+      "updatedAt": "2026-09-13T10:43:33.430Z",
+      "lastAccessedAt": "2026-09-13T11:16:48.505Z",
+      "revision": 1,
+      "contentHash": "8caebbc7f94d5bc85ab2922346a31f0e76fd8e92d75a2c0c3792cf62589447a2",
+      "sizeBytes": 10267,
+      "memoryBodyIds": []
+    },
+    {
+      "id": "5d8c6d52-f93e-4763-b7f4-3d02750dd413",
+      "title": "华为云空间备份（五）：真根因＝runJavaScript 返回值多包一层 JSON（推翻（四）的结论）",
+      "description": "真机取证推翻文档 21aec583 的根因结论：ArkWeb runJavaScript 回调把脚本返回的 string 再 JSON 序列化一层（返回 \"{\\\"__k\\\":...}\" 而非原文），一个原因造出三个假象（大载荷判为 unparsable / 键清单解析成字符串致 __len=-1 / 自动恢复 curCat 永远为空）；修法 unwrapJsResult 及其四处调用点；可复用教训（诊断串自相矛盾时先查包装层、不要从空清单跳到求值上下文不可用）与验证手法（就地抽取 ArkTS 函数转译后断言）",
+      "status": "active",
+      "filename": "runjavascript-json-5d8c6d52.md",
+      "relativePath": "documents/active/runjavascript-json-5d8c6d52.md",
+      "sourcePaths": [
+        "harmony/entry/src/main/ets/pages/Index.ets",
+        "app/src/lib/shellAutosave.ts",
+        "app/src/lib/screenCapture.ts",
+        "app/src/pages/settings/DataSection.tsx",
+        "app/src/migrate.ts",
+        "AGENTS.md",
+        "docs/harmonyos-shell-guide.md"
+      ],
+      "sessionIds": [
+        "badd0b39-1e47-4219-8d05-3e5a95ee58c2"
+      ],
+      "createdAt": "2026-09-13T11:17:11.638Z",
+      "updatedAt": "2026-09-13T11:17:11.638Z",
+      "lastAccessedAt": "2026-09-13T11:17:11.638Z",
+      "revision": 1,
+      "contentHash": "f80d181a37392b5cbeef55bbdd3b459192a68b085a3f0fb5c24560cf541ff48c",
+      "sizeBytes": 8819,
       "memoryBodyIds": []
     }
   ]

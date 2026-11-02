@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
+import { INNER_DURATION, INNER_OFFSET, MOTION_EASE } from '@/lib/motion'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { addDays, differenceInCalendarDays, format } from 'date-fns'
 import SegmentedControl from '@/components/shared/SegmentedControl'
@@ -20,7 +21,7 @@ interface TrendChartCardProps {
 }
 
 /** R3 左 · 记录趋势面积图（便签数/字数切换，>180 天按周聚合，stats.md R3） */
-export default function TrendChartCard({ range, baseDelay = 0.2 }: TrendChartCardProps) {
+export default function TrendChartCard({ range, baseDelay = 0 }: TrendChartCardProps) {
   const activity = useScopedActivity()
   const { totalNotes, totalWords } = useStatsData()
   const [metric, setMetric] = useState<'count' | 'words'>('count')
@@ -105,9 +106,9 @@ export default function TrendChartCard({ range, baseDelay = 0.2 }: TrendChartCar
 
   return (
     <motion.section
-      initial={{ y: 14, opacity: 0 }}
+      initial={{ y: INNER_OFFSET, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
-      transition={{ delay: baseDelay, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+      transition={{ delay: baseDelay, duration: INNER_DURATION, ease: MOTION_EASE }}
       className="col-span-12 rounded-xl border border-line bg-surface p-6 shadow-card xl:col-span-8"
     >
       <div className="flex items-center justify-between gap-3">

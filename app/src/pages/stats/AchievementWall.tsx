@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
+import { INNER_DURATION, INNER_OFFSET, MOTION_EASE } from '@/lib/motion'
 import {
   Coins,
   Feather,
@@ -89,7 +90,7 @@ interface AchievementWallProps {
 }
 
 /** R5 · 成就墙：12 枚徽章网格 + 新解锁右下角祝贺 Toast（stats.md R5） */
-export default function AchievementWall({ baseDelay = 0.4 }: AchievementWallProps) {
+export default function AchievementWall({ baseDelay = 0 }: AchievementWallProps) {
   const counts = useNoteCounts()
   const stats = useStatsData()
   const notes = useNotesStore((s) => s.notes)
@@ -169,9 +170,9 @@ export default function AchievementWall({ baseDelay = 0.4 }: AchievementWallProp
 
   return (
     <motion.section
-      initial={{ y: 14, opacity: 0 }}
+      initial={{ y: INNER_OFFSET, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
-      transition={{ delay: baseDelay, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+      transition={{ delay: baseDelay, duration: INNER_DURATION, ease: MOTION_EASE }}
       className="col-span-12 rounded-xl border border-line bg-surface p-6 shadow-card"
     >
       <div className="flex items-baseline gap-3">

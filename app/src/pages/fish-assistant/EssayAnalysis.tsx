@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { Languages, Sparkles } from 'lucide-react'
 import type { AnalysisLevel, ModelEssayAnalysisItem, ModelEssayAnalysisRecord, WritingEssay } from '@/types'
 import { getAIProvider } from '@/ai'
+import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import { useIELTSStore } from '@/store/useIELTSStore'
 import { cn } from '@/lib/utils'
 import { CardHead, ChipGroup, CountPill, EASE, FeatureCard } from './ui'
@@ -141,6 +142,8 @@ export default function EssayAnalysis({
   const [transPending, setTransPending] = useState(false)
   const [transError, setTransError] = useState<string | null>(null)
   const updateAnalysisRecord = useIELTSStore((s) => s.updateAnalysisRecord)
+  // 注意：组件 prop 已占用 record 名字（解析记录），此处必须别名
+  const { record: recordInteraction } = useRecordInteraction()
 
   // 切换解析记录时：加载已持久化的翻译；复位联动高亮（保留 bilingual 开关状态）
   useEffect(() => {
@@ -163,8 +166,12 @@ export default function EssayAnalysis({
     setTransPending(true)
     setTransError(null)
     try {
-      const provider = getAIProvider()
-      const result = await provider.translate([r.modelEssay])
+      const result = await recordInteraction(
+        'translate',
+        '范文翻译',
+        getAIProvider().translate([r.modelEssay]),
+        { kind: 'model-essay' },
+      )
       const t = result?.[0]
       if (t?.trim()) {
         const translated = t.trim()
@@ -183,7 +190,7 @@ export default function EssayAnalysis({
     } finally {
       setTransPending(false)
     }
-  }, [record, updateAnalysisRecord])
+  }, [record, recordInteraction, updateAnalysisRecord])
 
   // 双语开启且缺翻译 → 自动补齐
   useEffect(() => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
+import { INNER_DURATION, innerDelay, innerEnter } from '@/lib/motion'
 import { Flame } from 'lucide-react'
 import { greetingByHour, WEEKDAYS_CN } from '@/lib/date'
 import { useSettingsStore } from '@/store/useSettingsStore'
@@ -50,15 +51,13 @@ export default function GreetingBanner() {
   return (
     <div className="col-span-12 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
       <div>
-        {/* 问候语：按字 stagger 70ms，y 16→0 */}
+        {/* 问候语：逐字入场，节拍与全站页面进入同一套 token（见 @/lib/motion） */}
         <h2 className="text-6xl font-bold leading-10 tracking-[-0.02em] text-ink-900">
           {greeting.split('').map((ch, i) => (
             <motion.span
               key={`${i}-${ch}`}
               className="inline-block"
-              initial={{ y: 16, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: i * 0.07, duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+              {...innerEnter(i)}
             >
               {ch}
             </motion.span>
@@ -67,7 +66,7 @@ export default function GreetingBanner() {
         <motion.p
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          transition={{ delay: 0.3, duration: 0.3 }}
+          transition={{ delay: innerDelay(2), duration: INNER_DURATION }}
           className="mt-1.5 flex items-baseline gap-0.5 text-sm leading-[18px] tracking-[0.02em] text-ink-400"
         >
           <span>今天是</span>
@@ -92,9 +91,7 @@ export default function GreetingBanner() {
       <div className="flex items-center gap-3">
         {/* 迷你日历 chip */}
         <motion.div
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.4, duration: 0.3 }}
+          {...innerEnter(2)}
           className="flex items-center gap-2.5 rounded-md border border-line bg-surface px-3.5 py-2 shadow-card"
         >
           <span className="flex items-baseline gap-0.5 text-sm font-medium text-ink-500">
@@ -110,9 +107,7 @@ export default function GreetingBanner() {
         <motion.button
           type="button"
           onClick={() => navigate('/stats#heatmap')}
-          initial={{ scale: 0.6, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ delay: 0.5, type: 'spring', stiffness: 500, damping: 22 }}
+          {...innerEnter(3)}
           className="flex items-center gap-1.5 rounded-full bg-amber-soft px-3.5 py-2"
         >
           <motion.span

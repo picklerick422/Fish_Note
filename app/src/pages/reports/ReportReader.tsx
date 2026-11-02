@@ -11,6 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { useHeaderlessLayout } from '@/components/Layout'
 import MarkdownRenderer from '@/components/shared/MarkdownRenderer'
 import Tag from '@/components/shared/Tag'
 import { useFocusTrap } from '@/hooks/useFocusTrap'
@@ -202,14 +203,19 @@ export default function ReportReader({ report, onBack, onRegenerate, onDelete }:
     </div>
   )
 
+  // 整宽二级顶栏 + 去全局顶栏：Layout 归零 gutter 与 --system-btn-height ——
+  // 本页的二级顶栏因此自动贴到窗口顶边（top-[var(--system-btn-height,44px)] → top:0）。
+  useHeaderlessLayout()
+
   return (
-    <div className="-mx-8 -my-8">
+    <div className="w-full">
       {/* 顶栏（sticky） */}
       <motion.div
         initial={{ y: -8, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-        className="sticky top-[var(--system-btn-height,44px)] z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface px-8 backdrop-blur"
+        className="sticky top-[var(--system-btn-height,44px)] z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-surface pl-[var(--gutter-x)] backdrop-blur"
+        style={{ paddingRight: 'max(var(--system-btn-width, 0px), var(--gutter-x))' }}
       >
         <div className="flex min-w-0 items-center gap-3">
           <button
@@ -269,7 +275,7 @@ export default function ReportReader({ report, onBack, onRegenerate, onDelete }:
       </motion.div>
 
       {/* 三栏正文 */}
-      <div className="mx-auto grid max-w-[1240px] grid-cols-1 gap-8 px-8 py-8 lg:grid-cols-[minmax(0,1fr)_260px] xl:grid-cols-[200px_minmax(0,1fr)_260px]">
+      <div className="mx-auto grid max-w-[1240px] grid-cols-1 gap-8 px-[var(--gutter-x)] py-[var(--gutter-y)] lg:grid-cols-[minmax(0,1fr)_260px] xl:grid-cols-[200px_minmax(0,1fr)_260px]">
         {/* 左 · TOC */}
         <motion.nav
           initial={{ opacity: 0 }}

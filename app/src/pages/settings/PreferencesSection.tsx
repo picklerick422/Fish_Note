@@ -64,7 +64,7 @@ function ThemePreview({ mode }: { mode: ThemeMode }) {
 }
 
 /** 组 1 · 偏好（settings.md）：外观 / 编辑器 / 通用 */
-export default function PreferencesSection() {
+export default function PreferencesSection({ tab = 'appearance' }: { tab?: string }) {
   const userName = useSettingsStore((s) => s.userName)
   const setUserName = useSettingsStore((s) => s.setUserName)
   const [prefs, updatePrefs] = useLocalPrefs()
@@ -107,6 +107,8 @@ export default function PreferencesSection() {
 
   return (
     <div className="flex flex-col gap-5">
+      {/* 子页签「外观」：包裹层 display:contents 不产生盒子，父级 flex 布局与改造前一致 */}
+      <div data-sg-panel="appearance" style={{ display: tab === 'appearance' ? 'contents' : 'none' }}>
       {/* 卡片 A · 外观 */}
       <SettingCard
         title="外观"
@@ -174,7 +176,10 @@ export default function PreferencesSection() {
           </SettingRow>
         </div>
       </SettingCard>
+      </div>
 
+      {/* 子页签「编辑器」：同上，只切换可见性，卡片保持挂载 */}
+      <div data-sg-panel="editor" style={{ display: tab === 'editor' ? 'contents' : 'none' }}>
       {/* 卡片 B · 编辑器 */}
       <SettingCard title="编辑器" caption="即改即存，作用于便签编辑体验">
         <div className="divide-y divide-line">
@@ -261,7 +266,10 @@ export default function PreferencesSection() {
           </SettingRow>
         </div>
       </SettingCard>
+      </div>
 
+      {/* 子页签「通用」 */}
+      <div data-sg-panel="general" style={{ display: tab === 'general' ? 'contents' : 'none' }}>
       {/* 卡片 C · 通用 */}
       <SettingCard title="通用">
         <div className="divide-y divide-line">
@@ -306,6 +314,7 @@ export default function PreferencesSection() {
           </SettingRow>
         </div>
       </SettingCard>
+      </div>
     </div>
   )
 }

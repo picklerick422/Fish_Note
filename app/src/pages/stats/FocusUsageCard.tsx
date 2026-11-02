@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { motion } from 'framer-motion'
+import { INNER_DURATION, INNER_OFFSET, MOTION_EASE } from '@/lib/motion'
 import { Clock3 } from 'lucide-react'
 import { useFocusStore } from '@/store/useFocusStore'
 import type { DateRange } from './range'
@@ -19,7 +20,7 @@ function fmtSec(sec: number): string {
 }
 
 /** 专注时长排行 */
-export default function FocusUsageCard({ range, baseDelay = 0.38 }: FocusUsageCardProps) {
+export default function FocusUsageCard({ range, baseDelay = 0 }: FocusUsageCardProps) {
   const sessions = useFocusStore((s) => s.sessions)
   const usage = useFocusStore((s) => s.usageByKey)
 
@@ -35,9 +36,9 @@ export default function FocusUsageCard({ range, baseDelay = 0.38 }: FocusUsageCa
 
   return (
     <motion.section
-      initial={{ y: 14, opacity: 0 }}
+      initial={{ y: INNER_OFFSET, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
-      transition={{ delay: baseDelay, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+      transition={{ delay: baseDelay, duration: INNER_DURATION, ease: MOTION_EASE }}
       className="col-span-12 rounded-xl border border-line bg-surface p-6 shadow-card xl:col-span-6"
     >
       <div className="flex items-baseline justify-between gap-2">

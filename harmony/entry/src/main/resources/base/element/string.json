@@ -23,6 +23,10 @@
     {
       "name": "keep_background_running_reason",
       "value": "保持后台采集运行，分屏/自由窗口时持续截屏（可关闭）"
+    },
+    {
+      "name": "system_float_window_reason",
+      "value": "自动记录开启期间显示置顶小胶囊，使应用退至后台后仍能持续采集（可关闭）"
     }
   ]
 }

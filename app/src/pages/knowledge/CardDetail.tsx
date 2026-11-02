@@ -76,7 +76,12 @@ export default function CardDetail({ card, onEdit, onDelete, onTogglePin, onReex
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
-      <div className="flex items-center gap-2 px-4 pb-2 pt-3">
+      {/* 详情栏是窗口最右侧：壳内窗口三键浮在右上角，右内边距要给它们让位
+          （浏览器里 --system-btn-width = 0px，等于原来的 px-4） */}
+      <div
+        className="flex items-center gap-2 pb-2 pl-4 pt-3"
+        style={{ paddingRight: 'calc(1rem + var(--system-btn-width, 0px))' }}
+      >
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <h2 className="truncate text-lg font-semibold text-ink-900">{card.title}</h2>
           {card.pinned && <Pin size={15} className="shrink-0 text-ai-500" />}

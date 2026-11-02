@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { motion } from 'framer-motion'
+import { INNER_DURATION, INNER_OFFSET, innerDelay, MOTION_EASE } from '@/lib/motion'
 import { format, subDays } from 'date-fns'
 import { cn } from '@/lib/utils'
 import { useNoteCounts, useScopedActivity, useStatsStore } from '@/store/useStatsStore'
@@ -218,9 +219,9 @@ export default function BigNumberCards({ rangeKey, range, baseDelay = 0 }: BigNu
       {cards.map((card, i) => (
         <motion.section
           key={card.key}
-          initial={{ y: 14, opacity: 0 }}
+          initial={{ y: INNER_OFFSET, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
-          transition={{ delay: baseDelay + i * 0.06, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+          transition={{ delay: innerDelay(i), duration: INNER_DURATION, ease: MOTION_EASE }}
           className="col-span-12 flex h-[120px] flex-col justify-between rounded-lg border border-line bg-surface p-5 shadow-card sm:col-span-6 xl:col-span-3"
         >
           <div className="flex items-start justify-between gap-2">

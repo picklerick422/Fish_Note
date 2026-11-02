@@ -4,17 +4,16 @@
  * URL 协议：?new=1 新建 · ?open=<id> 打开 · ?date=yyyy-MM-dd 按日期筛选。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
+import { INNER_DURATION, innerEnter } from '@/lib/motion'
 import { format, isToday, parseISO } from 'date-fns'
-import { List, Plus, Search, Sparkles, X } from 'lucide-react'
-import { usePageHeader } from '@/components/Layout'
-import Kbd from '@/components/shared/Kbd'
-import { Button } from '@/components/ui/button'
+import { List, X } from 'lucide-react'
+import { useHeaderlessLayout } from '@/components/Layout'
+import PageHeading from '@/components/shared/PageHeading'
 import { wordCount } from '@/lib/date'
 import { cn } from '@/lib/utils'
 import { useNoteById, useNotesStore } from '@/store/useNotesStore'
-import { useUIStore } from '@/store/useUIStore'
 import { notify } from '@/lib/toast'
 import type { Note, NoteKind, KnowledgeLevel } from '@/types'
 import EditorPane from './notes/EditorPane'
@@ -24,16 +23,8 @@ import NoteListPanel, { type ListView } from './notes/NoteListPanel'
 import type { NavSel, SortBy } from './notes/constants'
 import ConfirmCardDialog from './knowledge/ConfirmCardDialog'
 
-const colIn = (i: number) => ({
-  initial: { x: -16, opacity: 0 },
-  animate: { x: 0, opacity: 1 },
-  transition: { delay: i * 0.09, duration: 0.3, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] },
-})
-
 export default function Notes() {
-  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const togglePalette = useUIStore((s) => s.togglePalette)
 
   const allNotes = useNotesStore((s) => s.notes)
   const notebooks = useNotesStore((s) => s.notebooks)
@@ -144,49 +135,6 @@ export default function Notes() {
     return () => window.removeEventListener('keydown', onKey)
   }, [createNote])
 
-  /* ---------------- 页头 ---------------- */
-  usePageHeader(
-    {
-      title: '便签',
-      subtitle: '随手记录，AI 整理',
-      actions: (
-        <>
-          {/* 移动端（<lg）：从抽屉打开便签列表；宽屏下隐藏 */}
-          <button
-            type="button"
-            onClick={() => setListOpen(true)}
-            className="flex h-7 items-center gap-1.5 rounded-sm px-3 text-sm font-medium text-ink-500 transition-colors hover:bg-subtle lg:hidden"
-          >
-            <List size={15} />
-            列表
-          </button>
-          <button
-            type="button"
-            onClick={togglePalette}
-            className="hidden h-7 w-[200px] items-center gap-2 rounded-sm border border-line bg-surface px-3 text-sm text-ink-400 shadow-card transition-colors hover:border-line-strong sm:flex"
-          >
-            <Search size={14} />
-            <span className="flex-1 text-left">搜索便签…</span>
-            <Kbd className="h-5 text-xs">⌘K</Kbd>
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/settings#ai')}
-            className="flex h-7 items-center gap-1.5 rounded-sm px-3 text-sm font-medium text-ai-500 transition-colors hover:bg-ai-50"
-          >
-            <Sparkles size={14} />
-            AI 设置
-          </button>
-          <Button onClick={() => createNote()} size="sm" className="h-7 rounded-sm">
-            <Plus size={15} />
-            新建便签
-          </Button>
-        </>
-      ),
-    },
-    // createNote 依赖当前筛选，需同步进 actions 闭包
-    [sel, togglePalette, navigate, createNote],
-  )
 
   /* ---------------- 派生数据 ---------------- */
   const counts = useMemo<NavCounts>(() => {
@@ -267,73 +215,92 @@ export default function Notes() {
     setSel(k === 'all' ? { t: 'quick', k: 'all' } : { t: 'kind', k })
 
   /* ---------------- 渲染 ---------------- */
-  // 三栏全高：反向抵消 Layout <main> 的 --gutter-x / --gutter-y。
-  // 原先硬编码 -mx-8 / w-+64px / 100dvh-72px，与实际的 2vw / 2vh /
-  // var(--system-btn-height) 不匹配，宽窗口留白、窄窗口溢出。
+  // 三栏全高 + 去全局顶栏：Layout 归零 gutter 与 --system-btn-height，根高度直接吃 --content-h。
+  // 页头（便签 / 随手记录，AI 整理）落在左栏顶部，与左栏同色、同一道 border 分隔。
+  useHeaderlessLayout()
+
   return (
-    <div
-      className="flex bg-surface"
-      style={{
-        marginInline: 'calc(var(--gutter-x) * -1)',
-        marginBottom: 'calc(var(--gutter-y) * -1)',
-        width: 'calc(100% + var(--gutter-x) * 2)',
-        height: 'calc(100dvh - var(--system-btn-height, 44px) - var(--gutter-y))',
-      }}
-    >
-      {/* 一、笔记本导航（<lg 隐藏，改由移动端抽屉承载） */}
-      <AnimatePresence>
-        {!focusMode && (
-          <motion.div {...colIn(0)} exit={{ x: -16, opacity: 0, transition: { duration: 0.2 } }} className="hidden h-full shrink-0 lg:block">
-            <NotebookNav sel={sel} onSelect={setSel} notebooks={notebooks} counts={counts} />
-          </motion.div>
-        )}
-      </AnimatePresence>
+    <div className="flex h-[var(--content-h)] w-full flex-col bg-surface">
+      {/* 小屏（768–1023，<lg）兜底页头：左栏收进抽屉后，标题与抽屉入口都在这里 */}
+      <PageHeading
+        className="lg:hidden"
+        title="便签"
+        subtitle="随手记录，AI 整理"
+        actions={
+          <button
+            type="button"
+            onClick={() => setListOpen(true)}
+            className="flex h-7 items-center gap-1.5 rounded-sm px-3 text-sm font-medium text-ink-500 transition-colors hover:bg-subtle"
+          >
+            <List size={15} />
+            列表
+          </button>
+        }
+      />
 
-      {/* 二、便签列表（<lg 隐藏，改由移动端抽屉承载） */}
-      <AnimatePresence>
-        {!focusMode && (
-          <motion.div {...colIn(1)} exit={{ x: -16, opacity: 0, transition: { duration: 0.2 } }} className="hidden h-full shrink-0 lg:block">
-            <NoteListPanel
-              width={listWidth}
-              onResize={setListWidth}
-              kind={kindValue}
-              onKindChange={onKindChange}
-              query={query}
-              onQueryChange={setQuery}
-              sortBy={sortBy}
-              onSortByChange={setSortBy}
-              view={view}
-              onViewChange={onViewChange}
-              notes={filtered}
-              isTrash={sel.t === 'trash'}
-              trashNotes={trashNotes}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
-              onNew={createNote}
-              onConvert={setConverting}
-              flashId={flashId}
-              dateFilter={dateFilter}
-              onClearDateFilter={() => setDateFilter(null)}
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* 三、编辑器区 */}
-      <motion.div {...colIn(2)} className="h-full min-w-0 flex-1">
-        <div className={cn('h-full w-full', focusMode && 'mx-auto max-w-[860px] border-x border-line')}>
-          {selectedNote?.kind === 'plan' && !selectedNote.deletedAt ? (
-            <PlanNoteEditor note={selectedNote} />
-          ) : (
-            <EditorPane
-              note={selectedNote && !selectedNote.deletedAt ? selectedNote : undefined}
-              onRequestNew={createNote}
-              focusMode={focusMode}
-              onToggleFocus={() => setFocusMode((f) => !f)}
-            />
+      <div className="flex min-h-0 flex-1">
+        {/* 一、笔记本导航（<lg 隐藏，改由移动端抽屉承载） */}
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div {...innerEnter(0)} exit={{ opacity: 0, transition: { duration: INNER_DURATION } }} className="hidden h-full shrink-0 lg:block">
+              <NotebookNav
+                sel={sel}
+                onSelect={setSel}
+                notebooks={notebooks}
+                counts={counts}
+                header={<PageHeading title="便签" subtitle="随手记录，AI 整理" />}
+              />
+            </motion.div>
           )}
-        </div>
-      </motion.div>
+        </AnimatePresence>
+
+        {/* 二、便签列表（<lg 隐藏，改由移动端抽屉承载） */}
+        <AnimatePresence>
+          {!focusMode && (
+            <motion.div {...innerEnter(1)} exit={{ opacity: 0, transition: { duration: INNER_DURATION } }} className="hidden h-full shrink-0 lg:block">
+              <NoteListPanel
+                width={listWidth}
+                onResize={setListWidth}
+                kind={kindValue}
+                onKindChange={onKindChange}
+                query={query}
+                onQueryChange={setQuery}
+                sortBy={sortBy}
+                onSortByChange={setSortBy}
+                view={view}
+                onViewChange={onViewChange}
+                notes={filtered}
+                isTrash={sel.t === 'trash'}
+                trashNotes={trashNotes}
+                selectedId={selectedId}
+                onSelect={setSelectedId}
+                onNew={createNote}
+                onConvert={setConverting}
+                flashId={flashId}
+                dateFilter={dateFilter}
+                onClearDateFilter={() => setDateFilter(null)}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* 三、编辑器区 */}
+        <motion.div {...innerEnter(2)} className="h-full min-w-0 flex-1">
+          <div className={cn('h-full w-full', focusMode && 'mx-auto max-w-[860px] border-x border-line')}>
+            {selectedNote?.kind === 'plan' && !selectedNote.deletedAt ? (
+              <PlanNoteEditor note={selectedNote} />
+            ) : (
+              <EditorPane
+                note={selectedNote && !selectedNote.deletedAt ? selectedNote : undefined}
+                onRequestNew={createNote}
+                focusMode={focusMode}
+                onToggleFocus={() => setFocusMode((f) => !f)}
+              />
+            )}
+          </div>
+        </motion.div>
+
+      </div>
 
       {/* 移动端（<lg）列表抽屉：导航 + 列表折叠为左侧滑入浮层 */}
       <AnimatePresence>

@@ -1,6 +1,8 @@
 /**
- * 编辑器工具栏（notes.md §3.2）：Markdown 分组按钮 + AI 补全开关 + AI 操作下拉 +
+ * 编辑器工具栏（notes.md §3.2）：Markdown 分组按钮 + AI 操作下拉 +
  * 视图模式切换 + 专注模式。
+ * AI 补全开关在底部状态栏（EditorPane），不放在这里 —— 工具栏窄窗口下要横向
+ * 滚动，带文字的开关既占宽度又会被挤出可视区。
  */
 import type { LucideIcon } from 'lucide-react'
 import {
@@ -37,7 +39,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import type { ToolbarOp } from './markdownOps'
@@ -86,8 +87,6 @@ const GROUP2: Array<{ op: ToolbarOp; icon: LucideIcon; label: string }> = [
 
 interface ToolbarProps {
   onOp: (op: ToolbarOp) => void
-  aiEnabled: boolean
-  onAiEnabledChange: (v: boolean) => void
   aiReady: boolean
   aiBusy: boolean
   onAIAction: (a: AIAction) => void
@@ -99,8 +98,6 @@ interface ToolbarProps {
 
 export default function Toolbar({
   onOp,
-  aiEnabled,
-  onAiEnabledChange,
   aiReady,
   aiBusy,
   onAIAction,
@@ -143,78 +140,55 @@ export default function Toolbar({
           <span className="mx-1.5 h-5 w-px shrink-0 bg-line" />
           {GROUP2.map((g) => renderBtn(g.icon, g.label, () => onOp(g.op)))}
 
-          {/* AI 区 */}
+          {/* AI 区：补全开关已移至底部状态栏（见 EditorPane），此处只留 AI 操作 */}
           <span className="mx-3 h-5 w-px shrink-0 bg-line" />
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <label
-              className={cn(
-                'flex h-8 items-center gap-1.5 rounded-sm px-2 text-body',
-                aiReady ? 'text-ai-500' : 'cursor-not-allowed text-ink-300',
-              )}
-            >
-              <Sparkles size={14} />
-              <span className="hidden whitespace-nowrap 2xl:inline">AI 补全</span>
-              <Switch
-                checked={aiEnabled && aiReady}
-                disabled={!aiReady}
-                onCheckedChange={onAiEnabledChange}
-                className="scale-[0.8] data-[state=checked]:bg-ai-500"
-              />
-            </label>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-sm">
-            {aiReady ? '输入停顿时由 AI 接着补全（Tab 接受）' : '未配置 AI：前往 设置 → AI 供应商'}
-          </TooltipContent>
-        </Tooltip>
-
-        <DropdownMenu>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DropdownMenuTrigger asChild disabled={!aiReady || aiBusy}>
-                <button
-                  type="button"
-                  className={cn(
-                    'flex h-8 items-center gap-1.5 rounded-sm px-2 text-body font-medium transition-colors',
-                    aiReady ? 'text-ai-500 hover:bg-ai-50' : 'cursor-not-allowed text-ink-300',
-                  )}
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild disabled={!aiReady || aiBusy}>
+                  <button
+                    type="button"
+                    className={cn(
+                      'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm px-2 text-sm font-medium transition-colors',
+                      aiReady ? 'text-ai-500 hover:bg-ai-50' : 'cursor-not-allowed text-ink-300',
+                    )}
+                  >
+                    <Sparkles size={14} />
+                    AI 操作
+                  </button>
+                </DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" className="text-sm">
+                {aiReady ? '对选中文字生效，无选中则对全文' : '未配置 AI：前往 设置 → AI 供应商'}
+              </TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent align="start" className="w-[280px] rounded-md border-ai-100 shadow-ai">
+              {AI_ACTIONS.map((a) => (
+                <DropdownMenuItem
+                  key={a.action}
+                  onClick={() => onAIAction(a.action)}
+                  className="flex items-start gap-2.5 rounded-sm px-2.5 py-2 focus:bg-ai-50"
                 >
-                  <Sparkles size={14} />
-                  AI 操作
-                </button>
-              </DropdownMenuTrigger>
-            </TooltipTrigger>
-            <TooltipContent side="bottom" className="text-sm">
-              {aiReady ? '对选中文字生效，无选中则对全文' : '未配置 AI：前往 设置 → AI 供应商'}
-            </TooltipContent>
-          </Tooltip>
-          <DropdownMenuContent align="start" className="w-[280px] rounded-md border-ai-100 shadow-ai">
-            {AI_ACTIONS.map((a) => (
+                  <a.icon size={15} className="mt-0.5 shrink-0 text-ai-500" />
+                  <span>
+                    <span className="block text-body font-medium text-ink-900">{a.label}</span>
+                    <span className="block text-sm text-ink-400">{a.desc}</span>
+                  </span>
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
               <DropdownMenuItem
-                key={a.action}
-                onClick={() => onAIAction(a.action)}
+                onClick={() => onAIAction('ask')}
                 className="flex items-start gap-2.5 rounded-sm px-2.5 py-2 focus:bg-ai-50"
               >
-                <a.icon size={15} className="mt-0.5 shrink-0 text-ai-500" />
+                <MessageCircleQuestion size={15} className="mt-0.5 shrink-0 text-ai-500" />
                 <span>
-                  <span className="block text-body font-medium text-ink-900">{a.label}</span>
-                  <span className="block text-sm text-ink-400">{a.desc}</span>
+                  <span className="block text-body font-medium text-ink-900">自由提问</span>
+                  <span className="block text-sm text-ink-400">以当前便签为上下文向 AI 提问</span>
                 </span>
               </DropdownMenuItem>
-            ))}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={() => onAIAction('ask')}
-              className="flex items-start gap-2.5 rounded-sm px-2.5 py-2 focus:bg-ai-50"
-            >
-              <MessageCircleQuestion size={15} className="mt-0.5 shrink-0 text-ai-500" />
-              <span>
-                <span className="block text-body font-medium text-ink-900">自由提问</span>
-                <span className="block text-sm text-ink-400">以当前便签为上下文向 AI 提问</span>
-              </span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
 
         {/* 右端：视图模式 + 专注（固定不滚动，保证常显） */}

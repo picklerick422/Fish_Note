@@ -6,6 +6,7 @@ import { getAIProvider } from '@/ai'
 import { cn } from '@/lib/utils'
 import { COPY_FAIL_HINT, copyText } from '@/lib/clipboard'
 import { notify } from '@/lib/toast'
+import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import { useIELTSStore } from '@/store/useIELTSStore'
 import { ActionButton, CardHead, CountPill, EASE, FeatureCard, ProgressRing } from './ui'
 import SegmentedControl from '@/components/shared/SegmentedControl'
@@ -54,6 +55,7 @@ export default function WritingResult({
   onDeleteAnalysis,
 }: WritingResultProps) {
   const updateEssay = useIELTSStore((s) => s.updateEssay)
+  const { record } = useRecordInteraction()
 
   // 润色卡：原文/润色版 tab 切换，同一屏内对照差异
   const [polishView, setPolishView] = useState<'original' | 'polished'>('polished')
@@ -82,7 +84,12 @@ export default function WritingResult({
       setTransPending((p) => ({ ...p, [view]: true }))
       setTransError((p) => ({ ...p, [view]: false }))
       try {
-        const [t] = await getAIProvider().translate([text])
+        const [t] = await record(
+          'translate',
+          `翻译 · ${view === 'original' ? '原文' : '润色版'}`,
+          getAIProvider().translate([text]),
+          { kind: 'writing-result' },
+        )
         if (t?.trim()) {
           updateEssay(e.id, { [view === 'original' ? 'translation' : 'correctedTranslation']: t.trim() })
         }
@@ -92,7 +99,7 @@ export default function WritingResult({
         setTransPending((p) => ({ ...p, [view]: false }))
       }
     },
-    [updateEssay],
+    [updateEssay, record],
   )
 
   // 双语开启且当前视图缺翻译 → 自动补齐；错误态由重试按钮接管，不自动重试

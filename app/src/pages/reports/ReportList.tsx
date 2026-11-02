@@ -13,6 +13,9 @@ import {
 import type { Report, ReportType } from '@/types'
 import { wordCount } from '@/lib/date'
 import ReportCard from './ReportCard'
+import AutoReportStack from './AutoReportStack'
+import MemoryPendingBar from './MemoryPendingBar'
+import { isAutoReport } from './reportUtils'
 
 type TypeFilter = ReportType | 'all'
 type SortKey = 'newest' | 'oldest' | 'words'
@@ -60,40 +63,56 @@ function FilterDropdown({
 }
 
 interface ReportListProps {
+  /** 全部报告（含自动记录；列表内部按 isAutoReport 区分） */
   reports: Report[]
+  /** 自动记录日报（收录）：独立成堆，不参与筛选/搜索/统计 */
+  autoReports: Report[]
   highlightId?: string | null
   onOpen: (report: Report) => void
+  onOpenArchive: (report: Report) => void
   onRegenerate: (report: Report) => void
   onDelete: (report: Report) => void
   onGenerate: () => void
 }
 
-/** A. 报告列表：筛选行 + 卡片网格/列表 + 空态（reports.md §A） */
-export default function ReportList({ reports, highlightId, onOpen, onRegenerate, onDelete, onGenerate }: ReportListProps) {
+/** A. 报告列表：自动记录收录堆（顶部）+ 筛选行 + 卡片网格/列表 + 空态（reports.md §A / 收录形态） */
+export default function ReportList({
+  reports,
+  autoReports,
+  highlightId,
+  onOpen,
+  onOpenArchive,
+  onRegenerate,
+  onDelete,
+  onGenerate,
+}: ReportListProps) {
   const [type, setType] = useState<TypeFilter>('all')
   const [year, setYear] = useState<string>('all')
   const [sort, setSort] = useState<SortKey>('newest')
   const [view, setView] = useState<ViewMode>('grid')
   const [query, setQuery] = useState('')
 
+  /** 筛选/搜索/统计只作用于手动生成的报告（Q9）：自动记录日报走卡片堆 */
+  const manualReports = useMemo(() => reports.filter((r) => !isAutoReport(r)), [reports])
+
   const counts = useMemo(() => {
-    const c = { all: reports.length, daily: 0, weekly: 0, monthly: 0 }
-    for (const r of reports) c[r.type] += 1
+    const c = { all: manualReports.length, daily: 0, weekly: 0, monthly: 0 }
+    for (const r of manualReports) c[r.type] += 1
     return c
-  }, [reports])
+  }, [manualReports])
 
   const years = useMemo(() => {
     const set = new Set<string>()
-    for (const r of reports) set.add(String(new Date(r.createdAt).getFullYear()))
+    for (const r of manualReports) set.add(String(new Date(r.createdAt).getFullYear()))
     return [...set].sort((a, b) => Number(b) - Number(a))
-  }, [reports])
+  }, [manualReports])
 
   // 是否有生效的筛选（用于空态提示「清除筛选」）
   const hasFilter = type !== 'all' || year !== 'all' || query.trim() !== ''
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    const list = reports.filter((r) => {
+    const list = manualReports.filter((r) => {
       if (type !== 'all' && r.type !== type) return false
       if (year !== 'all' && String(new Date(r.createdAt).getFullYear()) !== year) return false
       if (q && !`${r.title}\n${r.contentMarkdown}`.toLowerCase().includes(q)) return false
@@ -104,30 +123,73 @@ export default function ReportList({ reports, highlightId, onOpen, onRegenerate,
       if (sort === 'words') return wordCount(b.contentMarkdown) - wordCount(a.contentMarkdown)
       return b.createdAt.localeCompare(a.createdAt)
     })
-  }, [reports, type, year, query, sort])
+  }, [manualReports, type, year, query, sort])
 
-  if (reports.length === 0) {
+  if (manualReports.length === 0 && autoReports.length === 0) {
     return (
-      <EmptyState
-        image="./empty-reports.svg"
-        imageWidth={280}
-        title="还没有报告"
-        description="写几条便签后，点击下方按钮让 AI 帮你汇总成日报。日报积累多了，还能生成周报和月报。"
-        action={<AISparkleButton onClick={onGenerate}>生成第一篇报告</AISparkleButton>}
-        className="py-20"
-      />
+      <div>
+        <MemoryPendingBar />
+        <EmptyState
+          image="./empty-reports.svg"
+          imageWidth={280}
+          title="还没有报告"
+          description="写几条便签后，点击下方按钮让 AI 帮你汇总成日报。日报积累多了，还能生成周报和月报。"
+          action={<AISparkleButton onClick={onGenerate}>生成第一篇报告</AISparkleButton>}
+          className="py-20"
+        />
+      </div>
     )
   }
 
+  /** 只有自动记录日报时收敛成一行提示，不铺开筛选行与网格（Q9） */
+  const onlyAuto = manualReports.length === 0
+
   return (
     <div>
-      {/* A.1 筛选行 */}
-      <motion.div
-        initial={{ y: 8, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-        className="flex flex-wrap items-center justify-between gap-3"
-      >
+      {/* 顶部：今日记忆待确认条（记忆接管日报时出现） */}
+      <MemoryPendingBar />
+
+      {/* A.0 自动记录收录：一张卡高度的卡片堆（Q4/Q5） */}
+      {autoReports.length > 0 && (
+        <motion.section
+          initial={{ y: 8, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+          aria-label="自动记录日报收录"
+        >
+          <div className="flex items-center gap-2 text-sm font-medium tracking-[0.02em] text-ink-400">
+            <span className="h-1.5 w-1.5 rounded-full bg-brand-500" aria-hidden />
+            自动记录 · 已收录 {autoReports.length} 天
+          </div>
+          <div className="mt-2.5">
+            <AutoReportStack reports={autoReports} onOpen={onOpenArchive} />
+          </div>
+        </motion.section>
+      )}
+
+      {onlyAuto ? (
+        autoReports.length > 0 && (
+          <div className="mt-8 flex flex-wrap items-center gap-2 text-sm tracking-[0.02em] text-ink-400">
+            <span>还没有手动生成的报告。</span>
+            <button
+              type="button"
+              onClick={onGenerate}
+              className="font-medium text-brand-600 transition-colors duration-150 hover:text-brand-700"
+            >
+              生成一篇
+            </button>
+            <span>· 自动记录每天帮你汇总，无需手动生成</span>
+          </div>
+        )
+      ) : (
+        <>
+          {/* A.1 筛选行（只筛手动报告） */}
+          <motion.div
+            initial={{ y: 8, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            className={autoReports.length > 0 ? 'mt-8 flex flex-wrap items-center justify-between gap-3' : 'flex flex-wrap items-center justify-between gap-3'}
+          >
         <div className="flex flex-wrap items-center gap-3">
           <SegmentedControl<TypeFilter>
             options={[
@@ -230,6 +292,8 @@ export default function ReportList({ reports, highlightId, onOpen, onRegenerate,
             </AnimatePresence>
           </motion.div>
         </AnimatePresence>
+      )}
+        </>
       )}
     </div>
   )

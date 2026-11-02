@@ -4,6 +4,17 @@ import type { InteractionRecord, InteractionCategory } from '@/types'
 import { uid } from '@/lib/utils'
 import { createThrottledStorage } from '@/lib/persistStorage'
 
+/** 记录条数上限（超出从最旧开始清理） */
+export const MAX_INTERACTION_RECORDS = 1200
+/** 记录总字符预算（input+output 合计，控制 localStorage 体积） */
+export const MAX_INTERACTION_CHARS = 900_000
+
+function totalChars(records: InteractionRecord[]): number {
+  let total = 0
+  for (const r of records) total += r.input.length + r.output.length
+  return total
+}
+
 export interface AddInteractionInput {
   category: InteractionCategory
   input: string
@@ -37,7 +48,18 @@ export const useInteractionHistoryStore = create<InteractionHistoryState>()(
           saved: false,
           createdAt: new Date().toISOString(),
         }
-        set((s) => ({ records: [record, ...s.records] }))
+        set((s) => {
+          const records = [record, ...s.records]
+          let trimTo = records.length
+          let chars = totalChars(records)
+          // 超出条数或字符预算时，从最旧一条开始裁，直到两者都满足
+          while (trimTo > 1 && (trimTo > MAX_INTERACTION_RECORDS || chars > MAX_INTERACTION_CHARS)) {
+            const last = records[trimTo - 1]
+            chars -= last.input.length + last.output.length
+            trimTo -= 1
+          }
+          return { records: trimTo === records.length ? records : records.slice(0, trimTo) }
+        })
         return record
       },
 

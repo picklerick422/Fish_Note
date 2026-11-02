@@ -1,4 +1,5 @@
 import { motion } from 'framer-motion'
+import { innerEnter } from '@/lib/motion'
 import { useNavigate } from 'react-router'
 import { Bug, CalendarDays, GraduationCap, TrendingUp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -31,32 +32,24 @@ export default function EmptyWelcome({ totalNotes, liveNotes, onPick }: EmptyWel
     return (
       <div className="flex flex-col items-center text-center">
         <motion.div
-          initial={{ y: 12, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
+          {...innerEnter(0)}
         >
           <img src="./empty-notes.svg" alt="" width={240} className="animate-float-breathe" />
         </motion.div>
         <motion.h1
-          initial={{ y: 8, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ delay: 0.1, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+          {...innerEnter(1)}
           className="mt-6 text-4xl font-bold leading-8 text-ink-900"
         >
           回忆书需要先吃点「料」
         </motion.h1>
         <motion.p
-          initial={{ y: 8, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ delay: 0.18, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+          {...innerEnter(2)}
           className="mt-2 text-md leading-[22px] text-ink-500"
         >
           先去工作台记录几条便签吧，之后我就能帮你回忆了
         </motion.p>
         <motion.div
-          initial={{ y: 8, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ delay: 0.26, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+          {...innerEnter(3)}
           className="mt-5"
         >
           <Button className="h-9 rounded-sm px-4" onClick={() => navigate('/')}>
@@ -69,38 +62,32 @@ export default function EmptyWelcome({ totalNotes, liveNotes, onPick }: EmptyWel
 
   return (
     <div className="flex flex-col items-center">
-      {/* 标题：词级（逐字）stagger 60ms */}
+      {/* 标题：逐字入场（节拍见 @/lib/motion） */}
       <h1 className="mt-6 flex text-4xl font-bold leading-8 text-ink-900" aria-label={TITLE}>
         {TITLE.split('').map((ch, i) => (
           <motion.span
             key={i}
             aria-hidden
-            initial={{ y: 10, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            transition={{ delay: 0.1 + i * 0.06, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+            {...innerEnter(i)}
           >
             {ch}
           </motion.span>
         ))}
       </h1>
       <motion.p
-        initial={{ y: 8, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        transition={{ delay: 0.5, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+        {...innerEnter(2)}
         className="mt-2 text-md leading-[22px] text-ink-500"
       >
         我已经读完了你的 {totalNotes.toLocaleString()} 条便签。问点什么，比如——
       </motion.p>
 
-      {/* 建议问题卡 2×2：stagger 80ms spring；hover 上浮 + shadow-ai */}
+      {/* 建议问题卡 2×2：轻错峰入场；hover 上浮 + shadow-ai */}
       <div className="mt-7 grid w-full max-w-[560px] grid-cols-2 gap-3">
         {SUGGESTIONS.map((s, i) => (
           <motion.button
             key={s.text}
             type="button"
-            initial={{ y: 12, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            transition={{ delay: 0.56 + i * 0.08, type: 'spring', stiffness: 320, damping: 24 }}
+            {...innerEnter(i + 2)}
             whileHover={{ y: -2 }}
             whileTap={{ scale: 0.97 }}
             onClick={() => onPick(s.text)}

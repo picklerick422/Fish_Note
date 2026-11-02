@@ -54,7 +54,7 @@ bash scripts/sync-webapp.sh   # 构建 app/ 并复制产物到 harmony/entry/...
 - recharts（图表）、framer-motion（动画）、date-fns（日期）
 
 **鸿蒙壳**：
-- HarmonyOS SDK 6.1.0(23)
+- HarmonyOS SDK 26.0.0（API 26；`compatibleSdkVersion` / `targetSdkVersion` 均为 26.0.0，`compileSdkVersion` 由工具链固定为 26.0.0）
 - ArkWeb + ArkTS
 - 图标生成：`scripts/gen-icons.py`（Pillow）
 

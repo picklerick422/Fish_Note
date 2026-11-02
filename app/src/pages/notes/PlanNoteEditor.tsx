@@ -1,6 +1,10 @@
 /**
  * 计划便签编辑器（notes.md）：清单主视图 + 折叠 Markdown 说明区。
- * 与首页 TodayPlan 卡片共享同一份 Note 数据（planItems），双向实时同步。
+ * 与首页「计划」卡片共享同一份 Note 数据（planItems）。
+ * v2 起条目带归属日期（planDate）：一张便签可以跨多天（一次快速记录生成多天计划），
+ * 跨天时每行显示日期徽章；历史条目没有 planDate 时按便签创建日回退（见 lib/plan.ts planItemDate）。
+ * v3 起条目可带区间（planDateEnd）与子步骤（steps）：行内显示范围 chip 与「n/N」步骤进度，
+ * 步骤可单独勾选，父项完成状态由步骤派生（与首页计划卡同一套规则）。
  */
 import { useCallback, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -15,11 +19,13 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import type { PlanItem, PlanPriority } from '@/types'
+import type { Note, PlanItem, PlanPriority } from '@/types'
 import { cn, uid } from '@/lib/utils'
+import { addDaysToKey, dateKey, planDateLabel } from '@/lib/date'
+import { planItemDate, planItemEnd, planItemRangeLabel } from '@/lib/plan'
 import { useNotesStore } from '@/store/useNotesStore'
 import AutoLink from '@/components/shared/AutoLink'
-import type { Note } from '@/types'
+import PlanItemFields from '@/components/shared/PlanItemFields'
 
 const PRIORITY_CONFIG: Record<PlanPriority, { label: string; color: string; bg: string; dot: string }> = {
   high: { label: '高优', color: 'var(--red)', bg: 'var(--red-soft)', dot: 'var(--red)' },
@@ -27,19 +33,51 @@ const PRIORITY_CONFIG: Record<PlanPriority, { label: string; color: string; bg: 
   low: { label: '低优', color: 'var(--ink-500)', bg: 'var(--bg-subtle)', dot: 'var(--ink-300)' },
 }
 
+/**
+ * 条目的完成状态：有子步骤时由「全部步骤完成」派生，否则就是父项自己的勾选状态。
+ * 与首页计划卡的派生规则保持一致（父项 = 全部步骤完成状态）。
+ */
+function isItemDone(item: PlanItem): boolean {
+  const steps = item.steps ?? []
+  return steps.length > 0 ? steps.every((st) => st.done) : item.done
+}
+
 /* ---- 编辑弹窗 ---- */
 function EditPopover({
   item,
+  initialDate,
+  showDate,
   onSave,
   onClose,
 }: {
   item: PlanItem
+  /** 条目当前的有效日期（planDate ?? 便签创建日），日期字段的初值 */
+  initialDate: string
+  /** 是否展示「日期」字段：雅思条目用自己的到期日体系，不显示归属日期 */
+  showDate: boolean
   onSave: (patch: Partial<Omit<PlanItem, 'id'>>) => void
   onClose: () => void
 }) {
-  const [text, setText] = useState(item.text)
-  const [priority, setPriority] = useState<PlanPriority>(item.priority)
-  const [note, setNote] = useState(item.note)
+  // 草稿：字段改动先落本地，点「保存」才一次性写回便签（取消不留痕）
+  const [draft, setDraft] = useState<PlanItem>(() => ({ ...item, planDate: item.planDate ?? initialDate }))
+
+  const save = () => {
+    // 步骤去掉空白项；有步骤时父项完成状态 = 全部步骤完成（与首页派生规则一致）
+    const keptSteps = (draft.steps ?? [])
+      .map((st) => ({ ...st, text: st.text.trim() }))
+      .filter((st) => st.text)
+    const steps = keptSteps.length > 0 ? keptSteps : undefined
+    onSave({
+      text: draft.text.trim() || item.text,
+      priority: draft.priority,
+      period: draft.period,
+      note: draft.note.trim(),
+      ...(showDate ? { planDate: draft.planDate, planDateEnd: draft.planDateEnd } : {}),
+      steps,
+      ...(steps ? { done: steps.every((st) => st.done) } : {}),
+    })
+    onClose()
+  }
 
   return (
     <motion.div
@@ -47,62 +85,29 @@ function EditPopover({
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.95, y: -4 }}
       transition={{ duration: 0.16 }}
-      className="absolute right-0 top-full z-20 mt-1 w-[320px] rounded-lg border border-line bg-surface p-4 shadow-lg"
+      className="absolute right-0 top-full z-20 mt-1 w-[360px] rounded-lg border border-line bg-surface p-4 shadow-lg"
     >
       <div className="mb-3 flex items-center justify-between">
         <span className="text-body font-medium text-ink-700">编辑计划</span>
-        <button onClick={onClose} className="rounded-sm p-0.5 text-ink-400 hover:text-ink-900">
+        <button onClick={onClose} aria-label="关闭" className="rounded-sm p-0.5 text-ink-400 hover:text-ink-900">
           <X size={14} />
         </button>
       </div>
 
-      <label className="mb-1.5 block text-sm text-ink-400">内容</label>
-      <textarea
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        rows={2}
-        className="mb-3 w-full resize-none rounded-sm border border-line bg-surface px-2.5 py-1.5 text-body text-ink-900 outline-none focus:border-ai-500"
+      {/* 字段控件与首页编辑弹窗、快速记录草稿行共用同一份实现 */}
+      <PlanItemFields
+        item={draft}
+        dateValue={initialDate}
+        showText
+        showDate={showDate}
+        onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))}
       />
 
-      <label className="mb-1.5 block text-sm text-ink-400">优先级</label>
-      <div className="mb-3 flex gap-2">
-        {(['high', 'medium', 'low'] as PlanPriority[]).map((p) => (
-          <button
-            key={p}
-            onClick={() => setPriority(p)}
-            className={cn(
-              'rounded-sm px-3 py-1 text-sm font-medium transition-colors',
-              priority === p
-                ? 'text-white'
-                : 'border border-line bg-surface text-ink-500 hover:bg-subtle',
-            )}
-            style={priority === p ? { backgroundColor: PRIORITY_CONFIG[p].color } : {}}
-          >
-            {PRIORITY_CONFIG[p].label}
-          </button>
-        ))}
-      </div>
-
-      <label className="mb-1.5 block text-sm text-ink-400">备注</label>
-      <input
-        type="text"
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-        placeholder="预估耗时、补充说明…"
-        className="mb-3 w-full rounded-sm border border-line bg-surface px-2.5 py-1.5 text-body text-ink-900 outline-none placeholder:text-ink-300 focus:border-ai-500"
-      />
-
-      <div className="flex justify-end gap-2">
+      <div className="mt-4 flex justify-end gap-2">
         <button onClick={onClose} className="rounded-sm px-3 py-1.5 text-sm text-ink-400 hover:bg-subtle">
           取消
         </button>
-        <button
-          onClick={() => {
-            onSave({ text: text.trim() || item.text, priority, note: note.trim() })
-            onClose()
-          }}
-          className="rounded-sm bg-ai-500 px-4 py-1.5 text-sm font-medium text-white hover:bg-ai-600"
-        >
+        <button onClick={save} className="rounded-sm bg-ai-500 px-4 py-1.5 text-sm font-medium text-white hover:bg-ai-600">
           保存
         </button>
       </div>
@@ -113,18 +118,32 @@ function EditPopover({
 /* ---- 单条计划 ---- */
 function PlanRow({
   item,
+  done,
   index,
   total,
+  dateLabel,
+  initialDate,
+  showDate,
   onToggle,
+  onToggleStep,
   onEdit,
   onDelete,
   onMoveUp,
   onMoveDown,
 }: {
   item: PlanItem
+  /** 派生后的完成状态（有步骤时 = 全部步骤完成） */
+  done: boolean
   index: number
   total: number
+  /** 日期徽章文案：跨天条目优先显示区间（10.27–10.28），跨天便签里的单日条目显示归属日 */
+  dateLabel?: string
+  /** 编辑弹窗里日期字段的初值（有效日期） */
+  initialDate: string
+  /** 是否展示日期字段（雅思条目走自己的到期日体系） */
+  showDate: boolean
   onToggle: () => void
+  onToggleStep: (stepId: string) => void
   onEdit: (patch: Partial<Omit<PlanItem, 'id'>>) => void
   onDelete: () => void
   onMoveUp: () => void
@@ -132,6 +151,9 @@ function PlanRow({
 }) {
   const [editing, setEditing] = useState(false)
   const [noteOpen, setNoteOpen] = useState(false)
+  const [stepsOpen, setStepsOpen] = useState(false)
+  const steps = item.steps ?? []
+  const doneSteps = steps.filter((st) => st.done).length
   const p = PRIORITY_CONFIG[item.priority]
 
   return (
@@ -143,17 +165,18 @@ function PlanRow({
       transition={{ duration: 0.2 }}
       className={cn(
         'group relative flex items-start gap-3 rounded-sm px-2 py-2 transition-colors hover:bg-subtle',
-        item.done && 'opacity-50',
+        done && 'opacity-50',
       )}
     >
       <button
         onClick={onToggle}
+        aria-label={done ? '取消完成' : '标记完成'}
         className={cn(
           'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors',
-          item.done ? 'border-brand-500 bg-brand-500 text-white' : 'border-line-strong hover:border-brand-400',
+          done ? 'border-brand-500 bg-brand-500 text-white' : 'border-line-strong hover:border-brand-400',
         )}
       >
-        {item.done && <Check size={11} strokeWidth={3} />}
+        {done && <Check size={11} strokeWidth={3} />}
       </button>
 
       <div className="min-w-0 flex-1">
@@ -161,10 +184,10 @@ function PlanRow({
           text={item.text}
           className={cn(
             'block text-md leading-6 text-ink-900 [overflow-wrap:anywhere]',
-            item.done && 'line-through decoration-ink-300',
+            done && 'line-through decoration-ink-300',
           )}
         />
-        <div className="mt-0.5 flex items-center gap-2">
+        <div className="mt-0.5 flex flex-wrap items-center gap-2">
           <span
             className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
             style={{ backgroundColor: p.bg, color: p.color }}
@@ -172,6 +195,25 @@ function PlanRow({
             <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: p.dot }} />
             {p.label}
           </span>
+          {dateLabel && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-ink-500">
+              {dateLabel}
+            </span>
+          )}
+          {steps.length > 0 && (
+            <button
+              onClick={() => setStepsOpen((v) => !v)}
+              aria-expanded={stepsOpen}
+              aria-label={stepsOpen ? '收起步骤' : '展开步骤'}
+              className={cn(
+                'flex items-center gap-1 text-xs text-ink-400 transition-colors hover:text-ink-700',
+                stepsOpen && 'text-ink-700',
+              )}
+            >
+              <ChevronDown size={12} className={cn('transition-transform', stepsOpen && 'rotate-180')} />
+              步骤 {doneSteps}/{steps.length}
+            </button>
+          )}
           {item.note && (
             <button
               onClick={() => setNoteOpen((v) => !v)}
@@ -198,6 +240,48 @@ function PlanRow({
             </motion.p>
           )}
         </AnimatePresence>
+        {/* 子步骤：缩进列表，逐条可勾选；勾选状态由父组件按派生规则写回便签 */}
+        <AnimatePresence initial={false}>
+          {stepsOpen && steps.length > 0 && (
+            <motion.ul
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.16 }}
+              className="mt-1 space-y-0.5 overflow-hidden border-l border-line pl-3"
+            >
+              {steps.map((st) => (
+                <li key={st.id}>
+                  <button
+                    type="button"
+                    onClick={() => onToggleStep(st.id)}
+                    aria-label={st.done ? `取消完成步骤「${st.text}」` : `标记步骤「${st.text}」完成`}
+                    className="flex w-full items-start gap-2 rounded-sm py-0.5 text-left"
+                  >
+                    <span
+                      className={cn(
+                        'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors',
+                        st.done
+                          ? 'border-brand-500 bg-brand-500 text-white'
+                          : 'border-line-strong hover:border-brand-400',
+                      )}
+                    >
+                      {st.done && <Check size={9} strokeWidth={3} />}
+                    </span>
+                    <span
+                      className={cn(
+                        'text-body leading-5 [overflow-wrap:anywhere]',
+                        st.done ? 'text-ink-400 line-through decoration-ink-300' : 'text-ink-700',
+                      )}
+                    >
+                      {st.text}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </motion.ul>
+          )}
+        </AnimatePresence>
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
@@ -219,6 +303,8 @@ function PlanRow({
         {editing && (
           <EditPopover
             item={item}
+            initialDate={initialDate}
+            showDate={showDate}
             onSave={(patch) => { onEdit(patch); setEditing(false) }}
             onClose={() => setEditing(false)}
           />
@@ -278,7 +364,7 @@ function AddPlanRow({ onAdd }: { onAdd: (item: PlanItem) => void }) {
         <button onClick={handleSubmit} disabled={!text.trim()} className="rounded-sm px-3 py-1 text-sm font-medium text-brand-600 hover:bg-subtle disabled:opacity-40">
           添加
         </button>
-        <button onClick={() => setOpen(false)} className="rounded-sm p-1 text-ink-300 hover:text-ink-700">
+        <button onClick={() => setOpen(false)} aria-label="取消添加" className="rounded-sm p-1 text-ink-300 hover:text-ink-700">
           <X size={14} />
         </button>
       </motion.div>
@@ -303,16 +389,45 @@ export default function PlanNoteEditor({ note }: PlanNoteEditorProps) {
   const sortedItems = useMemo(() => {
     if (!note.planItems) return []
     return [...note.planItems].sort((a, b) => {
-      if (a.done !== b.done) return a.done ? 1 : -1
+      const ad = isItemDone(a)
+      const bd = isItemDone(b)
+      if (ad !== bd) return ad ? 1 : -1
       return a.order - b.order
     })
   }, [note.planItems])
 
+  // 这张便签覆盖了哪些日期：区间条目把 [planDate, planDateEnd] 里的每一天都算进去，
+  // 历史条目回退到创建日。跨天时每行显示日期徽章，单日不显示避免噪音
+  const distinctDates = useMemo(() => {
+    const set = new Set<string>()
+    for (const item of note.planItems ?? []) {
+      const start = planItemDate(note, item)
+      const end = planItemEnd(note, item)
+      // 防御性上限：即使数据里的区间异常长，也不会在这里空转
+      let cursor = start
+      let guard = 0
+      while (cursor <= end && guard < 366) {
+        set.add(cursor)
+        cursor = addDaysToKey(cursor, 1)
+        guard++
+      }
+    }
+    return set
+  }, [note])
+  const multiDay = distinctDates.size > 1
+
+  // 在便签编辑器里新增条目：继承这张便签里最晚的计划日期（没有条目时用创建日）。
+  // 日期必须显式给：首页卡片按日期取条目，缺 planDate 的新条目会掉回创建日、在所选日期上看不到
+  const addDefaultDate = useMemo(() => {
+    const dates = [...distinctDates].sort()
+    return dates[dates.length - 1] ?? dateKey(new Date(note.createdAt))
+  }, [distinctDates, note.createdAt])
+
   const handleAdd = useCallback(
     (item: PlanItem) => {
-      addPlanItem(note.id, { ...item, order: note.planItems?.length ?? 0 })
+      addPlanItem(note.id, { ...item, order: note.planItems?.length ?? 0, planDate: addDefaultDate })
     },
-    [note.id, note.planItems?.length, addPlanItem],
+    [note.id, note.planItems?.length, addDefaultDate, addPlanItem],
   )
 
   const handleMove = useCallback(
@@ -322,8 +437,47 @@ export default function PlanNoteEditor({ note }: PlanNoteEditorProps) {
     [note.id, reorderPlanItems],
   )
 
-  const activeCount = sortedItems.filter((i) => !i.done).length
-  const doneCount = sortedItems.filter((i) => i.done).length
+  /** 父项勾选：有步骤时全部勾选 / 全部取消；无步骤沿用 togglePlanItem */
+  const handleToggle = useCallback(
+    (item: PlanItem) => {
+      const steps = item.steps ?? []
+      if (steps.length === 0) {
+        togglePlanItem(note.id, item.id)
+        return
+      }
+      const nextDone = !isItemDone(item)
+      updatePlanItem(note.id, item.id, {
+        done: nextDone,
+        steps: steps.map((st) => ({ ...st, done: nextDone })),
+      })
+    },
+    [note.id, togglePlanItem, updatePlanItem],
+  )
+
+  /** 单个步骤勾选：步骤全勾 → 父项完成；任一取消 → 父项取消 */
+  const handleToggleStep = useCallback(
+    (item: PlanItem, stepId: string) => {
+      const steps = item.steps ?? []
+      const nextSteps = steps.map((st) => (st.id === stepId ? { ...st, done: !st.done } : st))
+      updatePlanItem(note.id, item.id, {
+        steps: nextSteps,
+        done: nextSteps.length > 0 && nextSteps.every((st) => st.done),
+      })
+    },
+    [note.id, updatePlanItem],
+  )
+
+  /**
+   * AI 说明区只展示清单之前的头部（详细档的一句摘要）。
+   * 简洁档正文就是纯清单，再整段渲染一遍会和下面的条目列表重复。
+   */
+  const summaryHead = useMemo(
+    () => (note.contentMarkdown ?? '').split(/^\s*[-*]\s+\[[ xX]\]\s+/m)[0].replace(/\s+$/, '').trim(),
+    [note.contentMarkdown],
+  )
+
+  const activeCount = sortedItems.filter((i) => !isItemDone(i)).length
+  const doneCount = sortedItems.filter((i) => isItemDone(i)).length
 
   return (
     <div className="flex h-full flex-col bg-surface">
@@ -336,6 +490,7 @@ export default function PlanNoteEditor({ note }: PlanNoteEditorProps) {
           </h2>
         </div>
         <div className="flex items-center gap-3">
+          {multiDay && <span className="text-sm text-ink-400">跨 {distinctDates.size} 天</span>}
           {doneCount > 0 && <span className="text-sm text-ink-400">已完成 {doneCount} 项</span>}
           {activeCount > 0 && (
             <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-sm font-medium text-brand-600">
@@ -345,8 +500,8 @@ export default function PlanNoteEditor({ note }: PlanNoteEditorProps) {
         </div>
       </div>
 
-      {/* AI 说明区（折叠） */}
-      {note.contentMarkdown && note.contentMarkdown.trim() && (
+      {/* AI 说明区（折叠）：没有头部（纯清单）时不显示，避免与条目列表重复 */}
+      {summaryHead && (
         <div className="shrink-0 border-b border-line">
           <button
             onClick={() => setSummaryOpen((v) => !v)}
@@ -369,7 +524,7 @@ export default function PlanNoteEditor({ note }: PlanNoteEditorProps) {
                 className="overflow-hidden"
               >
                 <div className="markdown-body px-6 pb-3 text-body text-ink-700">
-                  <div dangerouslySetInnerHTML={{ __html: note.contentMarkdown.replace(/\n/g, '<br/>') }} />
+                  <div dangerouslySetInnerHTML={{ __html: summaryHead.replace(/\n/g, '<br/>') }} />
                 </div>
               </motion.div>
             )}
@@ -389,19 +544,28 @@ export default function PlanNoteEditor({ note }: PlanNoteEditorProps) {
         ) : (
           <div className="divide-y divide-line py-2">
             <AnimatePresence initial={false}>
-              {sortedItems.map((item, idx) => (
-                <PlanRow
-                  key={item.id}
-                  item={item}
-                  index={idx}
-                  total={sortedItems.length}
-                  onToggle={() => togglePlanItem(note.id, item.id)}
-                  onEdit={(patch) => updatePlanItem(note.id, item.id, patch)}
-                  onDelete={() => deletePlanItem(note.id, item.id)}
-                  onMoveUp={() => handleMove(idx, idx - 1)}
-                  onMoveDown={() => handleMove(idx, idx + 1)}
-                />
-              ))}
+              {sortedItems.map((item, idx) => {
+                const effectiveDate = planItemDate(note, item)
+                const rangeLabel = planItemRangeLabel(note, item)
+                return (
+                  <PlanRow
+                    key={item.id}
+                    item={item}
+                    done={isItemDone(item)}
+                    index={idx}
+                    total={sortedItems.length}
+                    dateLabel={rangeLabel ?? (multiDay ? planDateLabel(effectiveDate) : undefined)}
+                    initialDate={effectiveDate}
+                    showDate={item.planType !== 'ielts'}
+                    onToggle={() => handleToggle(item)}
+                    onToggleStep={(stepId) => handleToggleStep(item, stepId)}
+                    onEdit={(patch) => updatePlanItem(note.id, item.id, patch)}
+                    onDelete={() => deletePlanItem(note.id, item.id)}
+                    onMoveUp={() => handleMove(idx, idx - 1)}
+                    onMoveDown={() => handleMove(idx, idx + 1)}
+                  />
+                )
+              })}
             </AnimatePresence>
           </div>
         )}

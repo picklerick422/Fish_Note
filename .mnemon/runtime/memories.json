@@ -44,23 +44,16 @@
       "importance": "critical"
     },
     {
-      "content": "Harmony 截屏架构（2026-08-27 完整链路定稿）：module.json5 声明 CUSTOM_SCREEN_CAPTURE（user_grant normal）+ KEEP_BACKGROUND_RUNNING；deviceTypes [\"2in1\",\"tablet\",\"phone\"]；backgroundModes [\"dataTransfer\"]；禁止 CUSTOM_SCREEN_RECORDING（restricted 9568289）。核心约束：screenshot.capture({displayId:0}) 仅在应用窗口可见时成功（前台/分屏/自由窗口），完全后台遮盖时返回 1400003——系统隐私设计非 Bug。架构：captureScreenWithMeta 四级回退 system(screenshot.capture)→pick(screenshot.pick,无需权限)→component(window.snapshot→componentSnapshot)→placeholder；原生定时 startNativeCollector + runJavaScript __fishNativeCapturePush 推 Web；M档保活 backgroundTaskManager.startBackgroundRunning(DATA_TRANSFER) + WantAgent + requestSuspendDelay；EntryAbility.onDestroy 清理。Web 侧：screenCapture.ts 壳存在时禁止回退 html2canvas（防全文档长图），captureViaHtml2Canvas 改为视口截取（width/height/windowWidth/windowHeight/x/y 参数）；captureCollector 统一 processAndStore；useCaptureStore 缩略图 12 张（auto 8+manual 4 配额）JPEG 0.6/512px。设置页 CapturePreviewDialog（3列网格+放大+复制+删除）+ 缩略图开关+保活徽章+权限诊断块（2.5s轮询 getPermissionDetail）。",
+      "content": "鱼记自动记录（2026-09-13 二次定案，取代「以 B 录屏为主」）：后台采集正解=`screenshot.capture`（官方定义即「全屏截图」，截 display 合成结果，**与被其他应用遮盖、是否前台无关**）；「遮盖⇒1400003⇒后台记录结构性不可达」是误判（1400003=显示服务瞬时异常，重试即可）。「切走就不记录」真因=退后台后 ArkWeb JS 被冻结，解法=置顶胶囊前台锚+长时任务+原生侧休眠自愈。录屏采集已被用户否决并全部删除，不要再加回来。详见 AGENTS.md。",
       "created_at": "2026-08-27T07:26:25.096Z",
-      "updated_at": "2026-08-27T12:47:02.835Z",
+      "updated_at": "2026-09-13T06:33:06.134Z",
       "target": "memory",
-      "importance": "normal"
+      "importance": "critical"
     },
     {
       "content": "ArkTS `ImagePacker.packing()` 从 API13 起已废弃，替代 API 为 `packToData(source, options): Promise<ArrayBuffer>`（API13+）。ArkTS 禁止 `as { ... }` 字面量类型断言（arkts-no-obj-literals-as-types），需预定义 interface。",
       "created_at": "2026-08-27T09:27:40.440Z",
       "updated_at": "2026-08-27T09:27:40.440Z",
-      "target": "memory",
-      "importance": "normal"
-    },
-    {
-      "content": "Harmony 截屏 round3（2026-08-27）三处根治：①captureScreenWithMeta 链路升级 system→pick→component→placeholder，新增 captureViaPick()（screenshot.pick()，API12+，文档未声明权限要求、错误码仅 801/1400003，2in1 可用）——capture 报 201/801 时 pick 常能救回全屏（source='pick'，Web 当全屏成功）；②pushNativeCapture / Web __fishNativeCapturePush 弃用「err 含 1400003 即丢」改为仅丢 placeholder——原逻辑会把 component 回退证据也丢掉、自动采集整轮无记录；③201 且设置里已授权=进程内 token 未刷新，需杀进程重启应用（hilog 已加指引）；DevEco 重装会重置 user_grant 权限。Web CaptureResult.source 加 'pick'；设置页「最近捕获/手动 toast」对 system/pick 均显示 全屏✅。+round4（2026-08-28）：javaScriptProxy asyncMethodList 在部分设备返回 number 而非 string/Promise（ArkWeb 设备特定 bug），所有异步桥接改走 URL scheme（fishnote://xxx?req=...）+runJavaScript 回调（与 webSearch/pickFiles 同模式）；openPermissionSettings 修正：requestPermissionOnSetting 返回 denied 也视为弹窗已展示→true，错误码 12100011/12100012 亦成功，fallback 增隐式 Want；pushNativeCapture 移除多余 JSON.stringify；Web shellBridge<T>() 通用函数（reqId→__fishShellCb_回调→<a>导航→onLoadIntercept→runJavaScript→Promise，15s 超时）。文档 documents/active/harmony-url-scheme-round4-98fd8d83.md。",
-      "created_at": "2026-08-27T12:27:11.658Z",
-      "updated_at": "2026-08-27T13:22:57.807Z",
       "target": "memory",
       "importance": "normal"
     },
@@ -72,16 +65,37 @@
       "importance": "critical"
     },
     {
-      "content": "Harmony 截屏 round4（2026-08-28）+ round5（保活+UI修复）：round4：raw unknown+typeof 守卫；openPermissionSettings denied→true+隐式 Want fallback；pushNativeCapture 去 double stringify。round5：①Index.ets heartbeatTimer 30s push __fishNativeHeartbeat + keepaliveWatchdog 60s tick（失联重注册+15min 续签+requestSuspendDelay 泄漏修复）；②Web KeepaliveStatus（web/ok/degraded/dead）+ aiQueue.ts 串行队列（Vision+日报共用锁）；③deriveRoute() 从 hash 解析路由修复 file:// path 泄露；④设置页保活状态条（dead 红条+重新开启按钮）。requestPermissionOnSetting 需先调 requestPermissionsFromUser 后才可用。",
-      "created_at": "2026-08-27T13:05:14.295Z",
-      "updated_at": "2026-08-28T02:31:44.043Z",
+      "content": "Fish Note（鱼记）：用户明确禁止使用系统录屏采集方案——理由是录屏期间系统会压低整机**显示**帧率（非采集帧率），体验代价不可接受。2026-09-13 已把 Native 录屏链路（src/main/cpp + ScreenRecordCapture.ets + libfishcapture.so + audioRecording 长时任务类型）整体删除，不要再提议或恢复录屏。",
+      "created_at": "2026-09-13T06:15:15.734Z",
+      "updated_at": "2026-09-13T06:15:15.734Z",
+      "target": "memory",
+      "importance": "critical"
+    },
+    {
+      "content": "Fish_note 工作区（/mnt/linux_share/storage/.../Fish_note，SMB 挂载）上 `write` 工具会 EPERM（原子写用硬链接 .tmpdir → target 失败）；新建/覆盖文件改用 bash heredoc（cat > 文件 <<'EOF'）或 `python3 - <<'PY'` 做字符串替换，`edit` 工具正常可用。",
+      "created_at": "2026-10-27T16:15:04.907Z",
+      "updated_at": "2026-10-27T16:15:04.907Z",
       "target": "memory",
       "importance": "normal"
     },
     {
-      "content": "IELTS 划选菜单架构（2026-08-28 定稿，commits 940322e/165e7df/e94da57/0600e86）：TextSelectionMenu 挂载 fish-assistant/index.tsx 雅思子页（absolute inset-0 z-10），document mouseup 监听 1-200 字符选区；保存词汇两段式=先落盘基础词条→isAIReady 时 ai.chat 生成 IPA/释义/例句/译文（parseVocabFromAI 三重容错）→updateVocabItem 回填。高亮=useIELTSStore.highlights 会话级不持久化（partialize 排除）；HighlightText 自包含（内部读 store），接入 EssayAnalysis/WritingCompare/SpeakingChat（ChatTab 因 MarkdownRenderer 未接入）。EssayAnalysis 双语=句下内联（用户否决双栏）：每句英文下 pl-7 中文译文。翻译持久化（用户要求退出重进仍在）：ModelEssayAnalysisRecord.translation?: string + updateAnalysisRecord 落盘、切换记录恢复秒开、bilingual 不随记录重置；失败旧根因=recordRef+空依赖 useCallback 读旧/空 essay，已改依赖 record prop。",
-      "created_at": "2026-08-27T13:50:58.708Z",
-      "updated_at": "2026-08-28T03:06:07.083Z",
+      "content": "鱼记仓库（/mnt/linux_share/.../Fish_note，共享盘）上 write/edit 工具落盘可能报 EPERM link（文件系统不支持原子硬链接）；改用 bash heredoc 追加写即可成功。",
+      "created_at": "2026-11-01T04:22:28.529Z",
+      "updated_at": "2026-11-01T04:22:28.529Z",
+      "target": "memory",
+      "importance": "normal"
+    },
+    {
+      "content": "鸿蒙构建 CLI（本机）：`/home/user/harmony-cli/command-line-tools/bin/hvigorw`，需 `DEVECO_SDK_HOME=/home/user/harmony-cli/command-line-tools/sdk`、`JAVA_HOME=/home/user/harmony-cli/jdk-17.0.21+9-jre`，PATH 加 bin 后可在 Fish_note/harmony 与 FishNotePhone 跑 `hvigorw assembleHap --no-daemon` 编译 ArkTS（无需 DevEco GUI）。",
+      "created_at": "2026-11-01T04:47:53.156Z",
+      "updated_at": "2026-11-01T04:47:53.156Z",
+      "target": "memory",
+      "importance": "normal"
+    },
+    {
+      "content": "鱼记云同步 presence 心跳禁忌用 writeFileAtomic（.tmp→unlink→rename 会被端云文件协同当成删除+新建，云端存旧版时生成 dev-xxx(1).json 冲突副本并累积，真机上到过 10 份）。正解：CloudFsPort.writeFileInPlace 原地截断覆盖 + 内容指纹判重（未变且距上次成功写 <CLOUD_PRESENCE_REFRESH_MS=60000 则跳过落盘，TTL=120s）+ 读者只认 <safeDeviceId>.json、isPresenceJunkFile 命中即删、ensureLayout/ensureLayoutV2 启动清一次。其他业务文件仍用 writeFileAtomic。",
+      "created_at": "2026-11-01T08:28:30.755Z",
+      "updated_at": "2026-11-01T08:28:30.755Z",
       "target": "memory",
       "importance": "normal"
     }

@@ -163,8 +163,12 @@ export default function IELTSPolishWindow() {
     suggestAbortRef.current = ctrl
     setAnalyzing(true)
     const run = () => {
-      getAIProvider()
-        .suggestPolishDirections({ text }, { signal: ctrl.signal })
+      record(
+        'ielts_polish',
+        `润色方向建议\n${text.slice(0, 160)}`,
+        getAIProvider().suggestPolishDirections({ text }, { signal: ctrl.signal }),
+        { kind: 'directions' },
+      )
         .then((r) => {
           if (!ctrl.signal.aborted) setChips(r.directions.slice(0, 4))
         })

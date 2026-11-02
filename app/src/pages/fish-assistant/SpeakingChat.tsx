@@ -217,11 +217,16 @@ export default function SpeakingChat({
     try {
       const q = group.find((g) => g.id === questionId)
       if (!q) return
-      const result = await getAIProvider().polishSpeech({
-        question: q.question,
-        topic: q.topic,
-        answer,
-      }, { signal: ctrl.signal })
+      const result = await record(
+        'ielts_speak',
+        `语音润色 · ${q.question}`,
+        getAIProvider().polishSpeech({
+          question: q.question,
+          topic: q.topic,
+          answer,
+        }, { signal: ctrl.signal }),
+        { kind: 'polish-speech' },
+      )
       setPolishResults((m) => ({ ...m, [msgId]: result }))
     } catch {
       // 静默失败
@@ -229,7 +234,7 @@ export default function SpeakingChat({
       setPolishLoading((s) => { const next = new Set(s); next.delete(msgId); return next })
       if (polishAbortRef.current === ctrl) polishAbortRef.current = null
     }
-  }, [aiReady, group])
+  }, [aiReady, group, record])
 
   /** 应用润色结果 */
   const applyPolish = useCallback((msgId: string, questionId: string) => {

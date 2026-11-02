@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useImperativeHandle, useMemo, useState, type Ref } from 'react'
-import { motion } from 'framer-motion'
-import { Loader2, Sparkles, Undo2, X, Zap } from 'lucide-react'
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { ChevronDown, CalendarDays, Layers, Loader2, Sparkles, Undo2, X, Zap } from 'lucide-react'
 import type { ReviewSession, VocabDifficulty, VocabItem } from '@/types'
 import { getAIProvider } from '@/ai'
 import { notify } from '@/lib/toast'
+import { cn } from '@/lib/utils'
 import { useVocabStore } from '@/store/useVocabStore'
 import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import { ActionButton, CardHead, ChipGroup, CountPill, FeatureCard, FieldLabel, fieldClass } from './ui'
@@ -60,6 +61,10 @@ export default function VocabTab({ onModeChange, ref }: VocabTabProps) {
   const [reviewQueue, setReviewQueue] = useState<VocabItem[]>([])
   /** 恢复会话时的初始进度；null = 新会话 */
   const [reviewInitial, setReviewInitial] = useState<VocabReviewProps['initial']>(null)
+  /** 复习范围：all = 全部待复习，today = 今天新添加 */
+  const [reviewScope, setReviewScope] = useState<'all' | 'today'>('all')
+  const [scopeOpen, setScopeOpen] = useState(false)
+  const scopeRef = useRef<HTMLDivElement>(null)
 
   const handleGenerate = useCallback(async () => {
     if (!text.trim() || generating) return
@@ -102,12 +107,21 @@ export default function VocabTab({ onModeChange, ref }: VocabTabProps) {
   /* ═══ 开始 / 恢复复习 ═══ */
 
   const startReview = useCallback(() => {
-    const queue = getItemsForReview()
-    if (queue.length === 0) { notify.info('暂无待复习词汇'); return }
+    let queue = getItemsForReview()
+    if (reviewScope === 'today') {
+      const todayStart = new Date()
+      todayStart.setHours(0, 0, 0, 0)
+      const todayIso = todayStart.toISOString()
+      queue = queue.filter((v) => v.createdAt >= todayIso)
+    }
+    if (queue.length === 0) {
+      notify.info(reviewScope === 'today' ? '今天没有新添加的词汇' : '暂无待复习词汇')
+      return
+    }
     setReviewQueue(queue.sort(() => Math.random() - 0.5))
     setReviewInitial(null)
     setReviewMode(true)
-  }, [getItemsForReview])
+  }, [getItemsForReview, reviewScope])
 
   const resumeReview = useCallback(() => {
     const s = reviewSession
@@ -155,6 +169,16 @@ export default function VocabTab({ onModeChange, ref }: VocabTabProps) {
   useEffect(() => {
     onModeChange?.(reviewMode ? 'review' : 'overview')
   }, [reviewMode, onModeChange])
+
+  // 点击外部关闭范围选择下拉
+  useEffect(() => {
+    if (!scopeOpen) return
+    const handler = (e: MouseEvent) => {
+      if (scopeRef.current && !scopeRef.current.contains(e.target as Node)) setScopeOpen(false)
+    }
+    const timer = setTimeout(() => document.addEventListener('mousedown', handler), 0)
+    return () => { clearTimeout(timer); document.removeEventListener('mousedown', handler) }
+  }, [scopeOpen])
 
   /* ═══ 派生数据 ═══ */
 
@@ -415,17 +439,66 @@ export default function VocabTab({ onModeChange, ref }: VocabTabProps) {
               继续上次复习（已完成 {sessionDoneCount}/{reviewSession!.queueIds.length}）
             </button>
           )}
-          <ActionButton
-            accent="blue"
-            disabled={dueCount === 0}
-            onClick={startReview}
-            size="md"
-            className="w-full"
-          >
-            开始闪卡复习
-          </ActionButton>
+          <div className="flex w-full" ref={scopeRef}>
+            <button
+              onClick={startReview}
+              disabled={dueCount === 0}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-l-md bg-blue px-4 py-2.5 text-md font-medium text-white transition-opacity hover:brightness-110 disabled:opacity-40 disabled:hover:brightness-100"
+            >
+              <Sparkles size={15} />
+              开始闪卡复习
+            </button>
+            <div className="relative">
+              <button
+                onClick={() => setScopeOpen((o) => !o)}
+                disabled={dueCount === 0}
+                className="flex h-full items-center justify-center rounded-r-md border-l border-blue-600 bg-blue px-2 text-white transition-opacity hover:brightness-110 disabled:opacity-40 disabled:hover:brightness-100"
+                title="选择复习范围"
+              >
+                <ChevronDown size={14} className={cn('transition-transform', scopeOpen && 'rotate-180')} />
+              </button>
+              <AnimatePresence>
+                {scopeOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -4, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.96 }}
+                    transition={{ duration: 0.12 }}
+                    className="absolute right-0 top-full z-30 mt-1 w-48 overflow-hidden rounded-lg border border-line bg-surface shadow-lg"
+                  >
+                    <button
+                      onClick={() => { setReviewScope('all'); setScopeOpen(false) }}
+                      className={cn(
+                        'flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm transition-colors hover:bg-subtle',
+                        reviewScope === 'all' ? 'font-medium text-blue' : 'text-ink-700',
+                      )}
+                    >
+                      <Layers size={14} className={cn(reviewScope === 'all' ? 'text-blue' : 'text-ink-400')} />
+                      <div>
+                        <p>全部待复习</p>
+                        <p className="text-2xs text-ink-400">所有到期词汇</p>
+                      </div>
+                    </button>
+                    <button
+                      onClick={() => { setReviewScope('today'); setScopeOpen(false) }}
+                      className={cn(
+                        'flex w-full items-center gap-2.5 border-t border-line px-3 py-2.5 text-left text-sm transition-colors hover:bg-subtle',
+                        reviewScope === 'today' ? 'font-medium text-blue' : 'text-ink-700',
+                      )}
+                    >
+                      <CalendarDays size={14} className={cn(reviewScope === 'today' ? 'text-blue' : 'text-ink-400')} />
+                      <div>
+                        <p>今天新添加</p>
+                        <p className="text-2xs text-ink-400">仅今日新增词汇</p>
+                      </div>
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
           <p className="mt-3 text-sm leading-[18px] tracking-[0.02em] text-ink-400">
-            复习时可用空格翻转、←/→ 或 1/2 标记是否认识、Esc 退出
+            {reviewScope === 'today' ? '今日新词模式 · ' : ''}复习时可用空格翻转、←/→ 或 1/2 标记是否认识、Esc 退出
           </p>
         </div>
       </FeatureCard>

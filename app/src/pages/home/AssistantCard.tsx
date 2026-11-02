@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import { motion } from 'framer-motion'
+import { innerEnter } from '@/lib/motion'
 import AISparkleButton from '@/components/shared/AISparkleButton'
 import MarkdownRenderer from '@/components/shared/MarkdownRenderer'
 import StreamingText from '@/components/shared/StreamingText'
@@ -50,9 +51,7 @@ export default function AssistantCard() {
 
   return (
     <motion.section
-      initial={{ y: 14, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={{ delay: 0.64, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+      {...innerEnter(3)}
       className="col-span-12 flex flex-col rounded-xl border border-line bg-surface p-6 shadow-card xl:col-span-4"
     >
       <div className="flex shrink-0 items-center gap-3">
@@ -75,9 +74,7 @@ export default function AssistantCard() {
       </div>
 
       <motion.div
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.74, duration: 0.3 }}
+        {...innerEnter(3)}
         className="mt-auto flex flex-col gap-2 pt-4"
       >
         <AISparkleButton className="w-full" onClick={() => navigate('/reports?generate=weekly')}>

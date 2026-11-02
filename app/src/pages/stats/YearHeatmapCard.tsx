@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { AnimatePresence, motion } from 'framer-motion'
+import { INNER_DURATION, INNER_OFFSET, MOTION_EASE } from '@/lib/motion'
 import { Flame } from 'lucide-react'
 import Heatmap, { HEAT_LEVELS } from '@/components/shared/Heatmap'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -14,7 +15,7 @@ interface YearHeatmapCardProps {
 }
 
 /** R2 · 年度活跃热力图（通栏，14px 大格子 + 年份切换 + 图例，stats.md R2） */
-export default function YearHeatmapCard({ baseDelay = 0.1 }: YearHeatmapCardProps) {
+export default function YearHeatmapCard({ baseDelay = 0 }: YearHeatmapCardProps) {
   const navigate = useNavigate()
   const activity = useScopedActivity()
   const thisYear = new Date().getFullYear()
@@ -37,9 +38,9 @@ export default function YearHeatmapCard({ baseDelay = 0.1 }: YearHeatmapCardProp
   return (
     <motion.section
       id="heatmap"
-      initial={{ y: 14, opacity: 0 }}
+      initial={{ y: INNER_OFFSET, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
-      transition={{ delay: baseDelay, duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+      transition={{ delay: baseDelay, duration: INNER_DURATION, ease: MOTION_EASE }}
       className="col-span-12 scroll-mt-24 rounded-xl border border-line bg-surface p-6 shadow-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">

@@ -3,7 +3,7 @@
  * 读取 useSettingsStore 中的 baseURL / apiKey / model / temperature。
  */
 import { format } from 'date-fns'
-import type { NoteSource, PlanScenario, PlanTimeRange, ThinkingStep, CorrectWritingInput, CorrectWritingResult, GenerateVocabInput, VocabItem, GenerateStudyPlanInput, StudyPlanGroup, PlanItem, KnowledgeDraft, KnowledgeLevel, WritingTopic, WritingTopicChart, WritingTopicType, GenerateWritingTopicInput, GenerateModelAnswerInput, ModelEssayAnalysisItem, AnalyzeModelEssayInput, SpeakingTopic, GenerateSpeakingTopicInput, GradeSpeakingInput, GradeSpeakingResult, SpeakingAssistInput, GenerateSpeakingKeySentencesInput } from '@/types'
+import type { NoteSource, DailyStyle, ThinkingStep, CorrectWritingInput, CorrectWritingResult, GenerateVocabInput, VocabItem, GenerateStudyPlanInput, StudyPlanGroup, PlanItem, KnowledgeDraft, KnowledgeLevel, WritingTopic, WritingTopicChart, WritingTopicType, GenerateWritingTopicInput, GenerateModelAnswerInput, ModelEssayAnalysisItem, AnalyzeModelEssayInput, SpeakingTopic, GenerateSpeakingTopicInput, GradeSpeakingInput, GradeSpeakingResult, SpeakingAssistInput, GenerateSpeakingKeySentencesInput } from '@/types'
 import { KNOWLEDGE_LEVELS, DEFAULT_KNOWLEDGE_LEVEL } from '@/types'
 import type {
   AIChatMessage,
@@ -26,7 +26,9 @@ import type {
   SuggestPolishDirectionsResult,
 } from './provider'
 import { isAbortError } from './provider'
+import { buildAIHeaders } from './opencodeSession'
 import { retrieveNotes } from './mockEngine'
+import { addDaysToKey, dateKey, parseDateKey } from '@/lib/date'
 import { parsePlanOutput } from '@/lib/plan'
 import { buildSearchQuery, searchWeb } from '@/lib/search'
 import { useIELTSStore } from '@/store/useIELTSStore'
@@ -228,10 +230,8 @@ async function callChat(messages: AIChatMessage[], opts?: StreamOptions): Promis
 
   const res = await fetch(`${baseURL.replace(/\/+$/, '')}/chat/completions`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
+    // opencode 等网关要求稳定的 x-opencode-session，统一由 buildAIHeaders 注入
+    headers: buildAIHeaders(baseURL, apiKey),
     body: JSON.stringify({ model, temperature, messages, stream: true }),
     signal: opts?.signal,
   })
@@ -277,87 +277,120 @@ async function callChat(messages: AIChatMessage[], opts?: StreamOptions): Promis
 }
 
 /**
- * FishNote 内置功能清单（注入计划类提示词，引导 AI 把任务落地到具体功能动作，
- * 而不是泛泛的「复习单词」「练写作」——软件里能直接做的事就不需要额外找工具）。
- * 与雅思备考相关的条目重点列出，学习/雅思场景生成计划时优先引用。
+ * 计划生成的 system prompt。
+ * 契约见 docs/aegis/specs/2026-10-26-quick-capture-plan-confirm-redesign.md §4：
+ * - 事项严格 1:1：不新增用户没提的事，也不替用户安排日期
+ * - 相对日期/区间以「今天」为锚换算成本地日期键；区间最宽 14 天，超宽只留开始日并把绝对截止日写进 text
+ * - 简洁档只有一级条目（全中优、无步骤/备注/摘要）；详细档可补执行步骤与备注，开头一句事实性摘要
+ * 换算边界（明天/下周/本周日/月末）直接写死具体日期键，减少模型自己算星期几 / 月末的误差。
  */
-const FISHNOTE_FEATURES_PROMPT = `FishNote 内置功能（生成计划时尽量把任务落到这些具体功能上，计划才可执行）：
-- 便签：Markdown 笔记，支持笔记本/标签/置顶，随手记录与检索
-- 回忆书：AI 对话式记忆检索，用自然语言提问即可召回历史便签
-- 报告：AI 自动生成日报/周报/月报
-- 雅思备考助手（学习场景重点利用）：
-  · 词汇闪卡：从文章提取生词，翻卡复习，词库管理，可双向复习
-  · 写作批改：AI 四维度评分（TR/CC/LR/GRA）+ 逐句修改建议，可练历年真题
-  · 学习计划：按目标分数与考试日期生成分阶段备考方案，到期任务自动出现在首页今日计划
-  · 番茄钟：专注计时，可与学习任务绑定
+function buildPlanSystemPrompt(today: string, todayKey: string, style: DailyStyle): string {
+  const todayDate = parseDateKey(todayKey)
+  // 一周以周一为起点：ISO 星期（周一 1 … 周日 7）
+  const isoWeekday = todayDate.getDay() === 0 ? 7 : todayDate.getDay()
+  const tomorrowKey = addDaysToKey(todayKey, 1)
+  const dayAfterKey = addDaysToKey(todayKey, 2)
+  const dayAfterNextKey = addDaysToKey(todayKey, 3)
+  const weekEndKey = addDaysToKey(todayKey, 7 - isoWeekday)
+  const nextMondayKey = addDaysToKey(todayKey, 8 - isoWeekday)
+  const nextSundayKey = addDaysToKey(nextMondayKey, 6)
+  const monthEndKey = dateKey(new Date(todayDate.getFullYear(), todayDate.getMonth() + 1, 0))
+  const fence = '```'
+  const outputLead = style === 'detailed' ? '开头先写一句 40 字以内的事实性摘要，再接一个' : '只输出一个'
 
-落地写法：学习/雅思类任务优先写成具体功能动作（如「用词汇闪卡复习 20 个生词」「在写作批改中完成一篇 Task 2 并查看逐句建议」「开 25 分钟番茄钟做精听」），不要写泛泛的「复习单词」「练写作」。`
+  return `你是「FishNote」的计划整理助手。今天是 ${today}（日期键 ${todayKey}）。
+任务：把用户随手写下的一段话整理成计划条目。你只负责理解与补齐字段，不替用户规划人生。
 
-/** 根据场景和时间范围构建计划生成 system prompt */
-function buildPlanSystemPrompt(today: string, timeRange: PlanTimeRange, scenario: PlanScenario): string {
-  const timeLabels: Record<PlanTimeRange, string> = {
-    today: '今日',
-    week: '本周',
-    month: '本月',
-  }
-  const timeLabel = timeLabels[timeRange]
+【铁律】
+1. 事项数 = 用户原话里能独立完成的事情数，严格 1:1。不新增用户没提的事（包括「复盘」「整理」「准备」「总结」这类衍生项）。
+2. 日期只能来自用户原话。text 里不保留「明天/后天/下周」等相对时间词——日期一律落到 planDate。
+3. 不编造用户没说的事实（地点、公司、工具、人数、金额、建议、判断）。步骤里可以补执行过程，但不得补事实与判断。
 
-  // 各时间范围策略差异：今日可执行、本周均衡排期、本月里程碑
-  const rangePrompts: Record<PlanTimeRange, string> = {
-    today:
-      '今日计划要具体到当天能照做：每条必须填 period（morning/afternoon/evening），note 必填预估耗时（如 "预估 30 分钟"）。一天安排张弛有度，不要排太满。',
-    week:
-      '本周计划不用 period 字段。任务应在一周内均衡分布，避免头两天堆满；note 可写排期提示（如 "周三前完成"）。',
-    month:
-      '本月计划不用 period 字段。以月目标为纲，拆成关键里程碑（数量随目标复杂度而定），每条有明确交付物；note 写目标产出描述，不写单次耗时。',
-  }
+【日期换算】今天 = ${todayKey}；明天 = ${tomorrowKey}、后天 = ${dayAfterKey}、大后天 = ${dayAfterNextKey}；这周X / 下周X 以周一为一周起点；
+明后两天 → planDate=${tomorrowKey}、planDateEnd=${dayAfterKey}；下周 / 下一周 → ${nextMondayKey} 到 ${nextSundayKey}；本周 / 这周 → ${todayKey} 到 ${weekEndKey}；
+月底 / 本月 → ${todayKey} 到 ${monthEndKey}；明确的「11月3日」「11月3日到5日」按字面；用户说的日期已过 → 一律归今天 ${todayKey}；
+没有任何日期线索 → planDate=${todayKey}。
+区间跨度不得超过 14 天；超过（本月 / 下月 / 今年）→ 只给 planDate=${todayKey}，把绝对截止日写进 text 末尾（如「（11月30日前）」）。
+区间类要求（「这周内写完 X」「下周三前交 Y」）→ planDate=${todayKey}，绝对截止日写进 text 末尾括号。
 
-  const scenarioPrompts: Record<PlanScenario, { label: string; extra: string }> = {
-    work: {
-      label: '高效工作',
-      extra: '按优先级排列（高/中/低）。工作计划要具体可执行，产出明确。',
-    },
-    study: {
-      label: '学习充电',
-      extra:
-        '把学习目标拆解为可执行的步骤，每步有明确的学习产出（如"完成第三章练习题""整理 React hooks 笔记"）。安排复习回顾时间点。' +
-        '涉及雅思备考的任务，优先落在「雅思备考助手」的具体功能上（词汇闪卡/写作批改/学习计划/番茄钟，见下方功能清单）。',
-    },
-    life: {
-      label: '生活综合',
-      extra:
-        '涵盖日常杂务、身体健康、社交提醒。语气温和，注重生活节奏和平衡感（如"下班后去超市买水果 🍎""晚上 9 点做 15 分钟拉伸"）。',
-    },
-  }
+【字段】id / text（保留用户说过的限定条件）/ planDate（必填）/ planDateEnd（仅区间）/
+priority（high|medium|low）/ period（morning|afternoon|evening，仅用户明说才填）/ note（仅详细档）/
+steps（仅详细档，2~4 条 {id,text,done:false}，不得引入其他事项与日期）
 
-  const { label, extra } = scenarioPrompts[scenario]
-  const range = rangePrompts[timeRange]
+【详略】
+- 简洁：只输出一级条目；不输出 steps、note 留空、不写摘要；priority 一律 medium
+- 详细：可补 steps；note 可写「预估 X 分钟」或执行建议；开头一句 ≤40 字事实性摘要（不写「我帮你安排了」）
 
-  return `你是「FishNote」的计划助手。今天是${today}。根据用户的输入，生成一份${timeLabel}计划（场景：${label}）。
+【禁止】按「工作 / 学习 / 生活」模板塞任务；把一条计划拆成多条；给用户没说的事安排日期。
 
-计划格式要求：
-1. 先输出一个简短的自然语言摘要（1-2 句概括计划要点）
-2. 然后输出一个 JSON 代码块 \`\`\`plan-json\n[...]\n\`\`\`，每条计划项的字段：
-   - id: 唯一标识（字符串，如 "pi-1"）
-   - text: 计划内容（一句清晰可执行的话）
-   - done: false
-   - order: 序号（从 0 开始递增）
-   - priority: "high" | "medium" | "low"
-   - period: "morning" | "afternoon" | "evening"（仅今日计划必填，本周/本月省略该字段）
-   - note: 补充说明或预估耗时（今日计划必填，如 "预估 30 分钟"）
+【示例】
+输入：明天看一下 boss 直聘上的 deepseek 职位信息，主要是了解职位情况以及一个完整的 ai 项目的分工情况
+简洁输出：
+${fence}plan-json
+[{"id":"pi-1","text":"了解 Boss 直聘上 DeepSeek 职位情况与 AI 项目分工","planDate":"${tomorrowKey}","priority":"medium"}]
+${fence}
+详细输出：先写摘要「明天调研 DeepSeek 岗位与 AI 项目分工」，再输出同一条目 + steps：
+${fence}plan-json
+[{"id":"pi-1","text":"了解 Boss 直聘上 DeepSeek 职位情况与 AI 项目分工","planDate":"${tomorrowKey}","priority":"medium","note":"预估 45 分钟","steps":[{"id":"ps-1","text":"浏览 DeepSeek 及相关岗位 JD","done":false},{"id":"ps-2","text":"记录岗位职责/技能要求/薪资范围","done":false},{"id":"ps-3","text":"梳理大模型项目的角色分工","done":false}]}]
+${fence}
 
-${range}
+输入：明后两天收拾房间，把书桌和衣柜整理一下
+输出：
+${fence}plan-json
+[{"id":"pi-1","text":"收拾房间：整理书桌和衣柜","planDate":"${tomorrowKey}","planDateEnd":"${dayAfterKey}","priority":"medium"}]
+${fence}
 
-${extra}
+输入：下周准备面试，主要复习算法和项目经历
+输出：
+${fence}plan-json
+[{"id":"pi-1","text":"准备面试：复习算法与项目经历","planDate":"${nextMondayKey}","planDateEnd":"${nextSundayKey}","priority":"medium"}]
+${fence}
 
-${FISHNOTE_FEATURES_PROMPT}
-
-计划条数由输入内容自然决定：覆盖输入中的全部要点，模糊的事项可拆成可执行的子步骤；最多补充 1~2 条与输入强相关的衍生项（如准备、复盘），严禁添加与输入无关的任务。不要为了凑数凭空添加或强行合并。
-
-只输出上述格式，不要额外解释。`
+输出格式：${outputLead} ${fence}plan-json 代码块（JSON 数组），元素字段见【字段】。只输出该格式，不要额外解释。`
 }
 
-const SCREENSHOT_SYSTEM_PROMPT_ZH = `根据当前电脑屏幕截图，记录此刻正在进行的工作活动。
+/** Vision 单次请求硬超时（毫秒）：避免挂死拖垮全局 AI 串行队列 */
+const VISION_TIMEOUT_MS = 45_000
+/**
+ * Vision 单次响应的 token 上限。
+ * 不能用 1000：推理型模型（MiMo / o 系列 / R1 类）会先把 token 全部烧在 reasoning_content 上，
+ * 正文还没开始写就被 max_tokens 截断，表现为「HTTP 200 但 content 为空」。
+ */
+const VISION_MAX_TOKENS = 2048
+
+/**
+ * 把视觉接口的失败翻译成可执行的建议。
+ * 最高频的两种：模型不支持图像输入（如纯文本主模型）、图片过大被拒收 —— 原始 body
+ * 往往是英文 JSON，直接透出对用户没有指导意义。
+ */
+function describeVisionFailure(status: number, body: string, model: string): string {
+  const t = body.slice(0, 200)
+  if (/does not support image|not support.{0,20}image|image.{0,20}not support|不支持.{0,6}图(片|像)|multimodal/i.test(body)) {
+    return `当前模型「${model}」不支持图像输入，自动记录的视觉分析会全部失败，请在「AI 供应商」中改用支持视觉的模型。原始响应：${t}`
+  }
+  if (status === 401) return `API Key 无效或已过期。原始响应：${t}`
+  if (status === 404) return `接口不存在，请检查 Base URL（应到 /v1 为止）或模型名是否正确。原始响应：${t}`
+  if (status === 413) return `图片过大被拒收。原始响应：${t}`
+  if (status === 429) return `触发供应商限流，请稍后重试或降低记录频率。原始响应：${t}`
+  return t
+}
+
+/**
+ * Vision 响应形状。除标准 content 外，还要看三处：
+ * - finish_reason：`length` = 被 max_tokens 截断（推理模型最常见）；
+ * - message.reasoning_content：推理型模型把思考放这里，正文可能为空；
+ * - usage.completion_tokens_details.reasoning_tokens：量化「token 被推理吃掉多少」。
+ */
+interface VisionChatResponse {
+  choices?: Array<{
+    finish_reason?: string
+    message?: { content?: string | null; reasoning_content?: string | null; refusal?: string | null }
+  }>
+  usage?: { completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } }
+  error?: { message?: string; type?: string }
+}
+
+export const SCREENSHOT_SYSTEM_PROMPT_ZH = `根据当前电脑屏幕截图，记录此刻正在进行的工作活动。
 
 核心目标：
 1. 尽可能记录有日报价值的工作内容。
@@ -399,7 +432,7 @@ const SCREENSHOT_SYSTEM_PROMPT_ZH = `根据当前电脑屏幕截图，记录此�
 如果截图里聊天内容是私人闲聊：只输出："当前包含私人沟通内容，具体内容已脱敏，不纳入日报。"
 输出要求：内容要对日报有用；允许保留工作任务细节；不要泄露敏感字段；不要逐字复述；不要输出无关桌面环境；不要编造；隐私与工作冲突时优先保留脱敏后的工作事项。输出格式：只输出 1-2 句工作摘要（60 字以内），不要分段、不要列表、不要引导语、不要提及"截图""屏幕"字样。`;
 
-function buildScreenshotUserPrompt(app?: string, windowTitle?: string): string {
+export function buildScreenshotUserPrompt(app?: string, windowTitle?: string): string {
   if (app) {
     const ctx = [`【当前活跃应用】${app}`]
     if (windowTitle) ctx.push(`【当前窗口标题】${windowTitle}`)
@@ -457,6 +490,8 @@ class OpenAIProvider implements AIProvider {
 
   structure(raw: string, opts?: StructureOptions): Promise<string> {
     const today = format(new Date(), 'yyyy年M月d日')
+    // 计划条目要按日期归属，prompt 里需要本地日期键（yyyy-MM-dd）作换算锚点
+    const todayKey = dateKey()
     const isMemo = opts?.target === 'memo'
     const isPlan = opts?.target === 'plan'
     const isDetailed = opts?.style === 'detailed'
@@ -464,9 +499,7 @@ class OpenAIProvider implements AIProvider {
 
     let systemPrompt: string
     if (isPlan) {
-      const planScenario = opts?.planScenario ?? 'work'
-      const planTimeRange = opts?.planTimeRange ?? 'today'
-      systemPrompt = buildPlanSystemPrompt(today, planTimeRange, planScenario)
+      systemPrompt = buildPlanSystemPrompt(today, todayKey, opts?.style ?? 'concise')
     } else if (isMemo) {
       systemPrompt =
         `你是「FishNote」的整理助手。今天是${today}。把用户的碎碎念整理成一篇自然的随手记。\n` +
@@ -618,21 +651,73 @@ class OpenAIProvider implements AIProvider {
         ],
       },
     ]
+    // 硬超时：自动记录的 Vision 走全局串行队列，一次挂死会把日报 AI 总结一起堵住
+    const ctrl = new AbortController()
+    const timer = window.setTimeout(() => ctrl.abort(), VISION_TIMEOUT_MS)
+    const relayAbort = () => ctrl.abort()
+    opts?.signal?.addEventListener('abort', relayAbort)
     // 直接 fetch（非 SSE，截图分析为单次返回）
-    const res = await fetch(`${baseURL.replace(/\/+$/, '')}/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model, messages, max_tokens: 1000, stream: false }),
-      signal: opts?.signal,
-    })
+    let res: Response
+    try {
+      res = await fetch(`${baseURL.replace(/\/+$/, '')}/chat/completions`, {
+        method: 'POST',
+        // 自动记录自成一条会话（scope=capture）：会话稳定才能吃到网关的路由亲和与 prompt 缓存
+        headers: buildAIHeaders(baseURL, apiKey, 'capture'),
+        body: JSON.stringify({ model, messages, max_tokens: VISION_MAX_TOKENS, stream: false }),
+        signal: ctrl.signal,
+      })
+    } catch (e) {
+      if (opts?.signal?.aborted) throw e
+      if (ctrl.signal.aborted) {
+        throw new Error(`Vision 请求超时（${VISION_TIMEOUT_MS / 1000}s 无响应），请检查网络或供应商可用性`)
+      }
+      throw e
+    } finally {
+      window.clearTimeout(timer)
+      opts?.signal?.removeEventListener('abort', relayAbort)
+    }
     if (!res.ok) {
       const t = await res.text().catch(() => '')
-      throw new Error(`Vision 请求失败（${res.status}）：${t.slice(0, 200)}`)
+      throw new Error(`Vision 请求失败（${res.status}）：${describeVisionFailure(res.status, t, model)}`)
     }
-    const json = await res.json() as { choices?: Array<{ message?: { content?: string } }> }
-    const content = json.choices?.[0]?.message?.content?.trim()
-    if (!content) throw new Error('Vision 返回为空')
-    return { summary: content, provider: 'openai', model }
+    // 先取文本再解析：非 JSON 响应（网关 HTML 错误页、被中间层改写）原先只会抛一句
+    // 无信息量的 JSON 解析错误，日志里完全看不出发生了什么
+    const raw = await res.text()
+    let json: VisionChatResponse
+    try {
+      json = JSON.parse(raw) as VisionChatResponse
+    } catch {
+      throw new Error(`Vision 返回非 JSON（HTTP ${res.status}）：${raw.slice(0, 200) || '（空响应体）'}`)
+    }
+    const choice = json.choices?.[0]
+    const content = choice?.message?.content?.trim()
+    if (content) return { summary: content, provider: 'openai', model }
+
+    // ===== 正文为空：把「为什么空」查清楚，别再抛一句没有信息量的「Vision 返回为空」=====
+    const reasoning = choice?.message?.reasoning_content?.trim()
+    const finish = choice?.finish_reason ?? 'unknown'
+    const completionTokens = json.usage?.completion_tokens ?? 0
+    const reasoningTokens = json.usage?.completion_tokens_details?.reasoning_tokens ?? 0
+    if (reasoning && finish === 'length') {
+      throw new Error(
+        `Vision 正文为空：模型把 ${reasoningTokens || completionTokens} 个 token 全用在推理上，` +
+        `被 max_tokens(${VISION_MAX_TOKENS}) 截断（finish_reason=length）。` +
+        '该模型是推理型模型，不适合做逐条截屏摘要，请在「设置 → AI 供应商」改用支持视觉的非推理模型。',
+      )
+    }
+    // 正文空但推理通道有内容：部分网关把答案整体放在 reasoning_content，直接采用
+    if (reasoning) return { summary: reasoning, provider: 'openai', model }
+    if (choice?.message?.refusal) {
+      throw new Error(`Vision 被模型拒绝（${finish}）：${choice.message.refusal.slice(0, 200)}`)
+    }
+    if (json.error?.message) {
+      throw new Error(`Vision 返回空正文（HTTP ${res.status}）：${json.error.message.slice(0, 200)}`)
+    }
+    throw new Error(
+      `Vision 返回空正文（finish_reason=${finish}，completion_tokens=${completionTokens}）：` +
+      '模型未输出任何内容。最常见原因是该模型不支持图像输入，或网关丢弃了多模态消息 —— ' +
+      '请在「设置 → AI 供应商 → 测试连接」跑一次视觉探针确认。',
+    )
   }
 
   /* ---------------- 个人知识库：知识卡片提炼 ---------------- */
@@ -756,18 +841,22 @@ hasChanges = false 表示原文无需修改。`
     return { polished: input.answer, hasChanges: false }
   }
 
-  /* ---------------- 今日计划单条 AI 完善 ---------------- */
+  /* ---------------- 计划单条 AI 完善 ---------------- */
 
   async refinePlanItem(input: RefinePlanItemInput, opts?: StreamOptions): Promise<RefinePlanItemResult> {
     const today = format(new Date(), 'yyyy年M月d日')
+    // 条目日期以本地日期键传递（yyyy-MM-dd）：AI 需保留原日期，改日期时也按日期键换算
+    const todayKey = dateKey()
+    const tomorrowKey = addDaysToKey(todayKey, 1)
+    const dayAfterKey = addDaysToKey(todayKey, 2)
     const context = input.context
-      .map(
-        (pi, i) =>
-          `${i + 1}. [${pi.priority}${pi.period ? `/${pi.period}` : ''}] ${pi.text}${pi.note ? `（备注：${pi.note}）` : ''}`,
-      )
+      .map((pi, i) => {
+        const steps = pi.steps?.length ? `（步骤：${pi.steps.map((st) => st.text).join('；')}）` : ''
+        return `${i + 1}. [${pi.priority}${pi.period ? `/${pi.period}` : ''} · ${pi.planDate ?? '日期未指定'}${pi.planDateEnd ? `→${pi.planDateEnd}` : ''}] ${pi.text}${pi.note ? `（备注：${pi.note}）` : ''}${steps}`
+      })
       .join('\n')
     const historyText = input.history.map((m) => `${m.role === 'user' ? '用户' : 'AI'}：${m.content}`).join('\n')
-    // 今日计划完整笔记（含摘要等），让 AI 对当天计划有整体认识；截断控制 token
+    // 当前计划完整笔记（含摘要等），让 AI 对当天的计划有整体认识；截断控制 token
     const fullPlan = input.fullPlanMarkdown?.trim() ? input.fullPlanMarkdown.trim().slice(0, 3000) : ''
     // 联网搜索（两段式）：先让 AI 决定搜索词，再检索必应；结果注入 prompt（URL 来自真实搜索结果，AI 不得编造）
     let searchNote = ''
@@ -786,12 +875,11 @@ hasChanges = false 表示原文无需修改。`
       }
     }
     const systemPrompt =
-      `你是「FishNote」的计划助手。今天是${today}。用户正在「今日计划」卡片中对一条计划进行对话式修改。\n` +
-      `今日计划全量（供参考）：\n${context || '（空）'}\n\n` +
-      (fullPlan ? `今日计划完整笔记（含摘要，供整体理解当天计划）：\n${fullPlan}\n\n` : '') +
-      `用户当前选中的条目：${input.item.text}（优先级 ${input.item.priority}${input.item.period ? `，时段 ${input.item.period}` : ''}${input.item.note ? `，备注：${input.item.note}` : ''}）\n\n` +
+      `你是「FishNote」的计划助手。今天是${today}（日期键 ${todayKey}）。用户正在「计划」卡片中对一条计划进行对话式修改。\n` +
+      `当前计划全量（供参考）：\n${context || '（空）'}\n\n` +
+      (fullPlan ? `当前计划完整笔记（含摘要，供整体理解当天计划）：\n${fullPlan}\n\n` : '') +
+      `用户当前选中的条目：${input.item.text}（优先级 ${input.item.priority}${input.item.period ? `，时段 ${input.item.period}` : ''}${input.item.note ? `，备注：${input.item.note}` : ''}，日期 ${input.item.planDate ?? '未指定（默认今天）'}${input.item.planDateEnd ? ` 至 ${input.item.planDateEnd}` : ''}${input.item.steps?.length ? `，步骤：${input.item.steps.map((st) => st.text).join('；')}` : ''}）\n\n` +
       (input.history.length > 0 ? `对话历史（供连贯修改参考）：\n${historyText}\n\n` : '') +
-      `${FISHNOTE_FEATURES_PROMPT}\n\n` +
       '请按用户指令修改选中条目，规则：\n' +
       '1. 先输出一句简短中文说明（50 字内，说明修改思路）\n' +
       '2. 再输出 JSON 代码块 ```plan-json\n[{...}]\n```，数组为修改后的计划条目（1~N 条，替换原条目；多条时按执行顺序排列）。字段：\n' +
@@ -802,7 +890,12 @@ hasChanges = false 表示原文无需修改。`
       '   - priority: "high" | "medium" | "low"\n' +
       '   - period: "morning" | "afternoon" | "evening"（保留原条目的时段；拆分出的子项继承原时段）\n' +
       '   - note: 补充说明或预估耗时（可选）\n' +
-      `只修改与指令相关的条目，其余信息（备注、优先级、时段）除非用户要求否则保持原样。${searchNote}\n只输出上述格式。`
+      '   - planDate: 条目所属日期（"yyyy-MM-dd" 本地日期键；【保留原条目的日期】，只有用户明确要求改日期时才调整；拆分出的子条目继承原日期）\n' +
+      '   - planDateEnd: 区间结束日（"yyyy-MM-dd" 本地日期键；仅跨天区间才填，单日不填，保留原条目的区间）\n' +
+      '   - steps: 子计划（可选；[{id,text,done:false}]，保留原条目已有的步骤）\n' +
+      '3. 日期规则：默认保留原条目日期与区间；用户明确要求改日期时按今天的日期键换算相对日期（明天 = ' + tomorrowKey + '，后天 = ' + dayAfterKey + '），且不得早于今天。\n' +
+      '4. 保留 planDateEnd 与 steps：不得因为完善措辞而丢掉区间或步骤；拆分出的子条目继承原条目的 planDate、planDateEnd 与 steps。\n' +
+      `只修改与指令相关的条目，其余信息（备注、优先级、时段、日期、区间、步骤）除非用户要求否则保持原样。${searchNote}\n只输出上述格式。`
     const reply = await callChat(
       [
         { role: 'system', content: systemPrompt },

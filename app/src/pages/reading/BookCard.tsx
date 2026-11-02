@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { motion } from 'framer-motion'
+import { innerEnter } from '@/lib/motion'
 import { BookOpenText, Headphones } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { WereadBook } from '@/types'
@@ -16,9 +17,7 @@ export default function BookCard({ book, index, onOpen }: { book: WereadBook; in
 
   return (
     <motion.article
-      initial={{ y: 18, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={{ delay: Math.min(index * 0.04, 0.6), duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+      {...innerEnter(index)}
       className="group cursor-pointer select-none"
       onClick={() => onOpen(book.id)}
     >

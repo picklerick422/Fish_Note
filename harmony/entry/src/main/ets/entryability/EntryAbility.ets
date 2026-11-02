@@ -3,6 +3,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
+import { resumeMemoryEngine } from '../memory/MemoryEngine';
 
 const DOMAIN = 0x0000;
 
@@ -13,6 +14,16 @@ export default class EntryAbility extends UIAbility {
     } catch (err) {
       hilog.error(DOMAIN, 'testTag', 'Failed to set colorMode. Cause: %{public}s', JSON.stringify(err));
     }
+    // 上次退出原因（被杀感知）：进程被系统/用户/崩溃结束后，诊断里能看到原因而不是「莫名停摆」
+    try {
+      const exitText: string = launchParam.lastExitReason.toString();
+      const exitMessage: string = launchParam.lastExitMessage;
+      const combined: string = exitText + (exitMessage !== '' ? ':' + exitMessage : '');
+      AppStorage.setOrCreate<string>('fishLastExitReason', combined);
+      hilog.warn(DOMAIN, 'testTag', 'lastExitReason=%{public}s msg=%{public}s', exitText, exitMessage);
+    } catch (e) {
+      hilog.warn(DOMAIN, 'testTag', 'read lastExitReason failed: %{public}s', JSON.stringify(e));
+    }
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onCreate');
   }
 
@@ -20,6 +31,21 @@ export default class EntryAbility extends UIAbility {
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onDestroy');
     // 保活清理：应用销毁时停止长时任务，避免通知残留
     try { backgroundTaskManager.stopBackgroundRunning(this.context).catch(() => {}) } catch {}
+  }
+
+  /**
+   * 已运行状态下再次被拉起（悬浮窗的「确认今日记忆 / 打开」用 startAbility + uri）：
+   * 把 uri 写进 AppStorage，Index 页面转发给 Web 由前端路由消费。
+   */
+  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    try {
+      const uri: string | undefined = want.uri
+      if (uri !== undefined && uri.indexOf('fishnote://') === 0) {
+        AppStorage.setOrCreate<string>('fishMemoryDeepLink', uri)
+      }
+    } catch (e) {
+      hilog.warn(DOMAIN, 'testTag', 'onNewWant uri forward failed: %{public}s', JSON.stringify(e));
+    }
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
@@ -93,9 +119,21 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onForeground');
+    // 通知 Index 页面回前台：原生侧立即体检长时任务与采集定时器并自愈。
+    // 系统休眠或后台被收回后，进程内标志不会自己变 false，必须主动补一次。
+    AppStorage.setOrCreate('fishAppForeground', Date.now());
+    // 原生侧兜底自愈：引擎被系统/用户/崩溃打断后，回前台立刻按已落盘配置重新拉起（不等 Web 桥）
+    try {
+      void resumeMemoryEngine(this.context);
+    } catch (e) {
+      hilog.warn(DOMAIN, 'testTag', 'resumeMemoryEngine failed: %{public}s', JSON.stringify(e));
+    }
   }
 
   onBackground(): void {
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onBackground');
+    // 通知 Index 页面退后台（@StorageProp+@Watch 监听）：触发 localStorage 自动快照，
+    // 防止后续「系统清理缓存」清掉 ArkWeb cache 目录内的 DOM Storage 造成数据丢失
+    AppStorage.setOrCreate('fishAppBackground', Date.now());
   }
 }

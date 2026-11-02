@@ -2,8 +2,9 @@
  * 设置页共享控件（settings.md 通用规范）：
  * SettingCard 白底 r-lg 卡 / SettingRow 表单行 / SgSwitch 40×22 开关 / SgSelect 下拉 / SgModal 弹窗
  */
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
+import { ChevronRight } from 'lucide-react'
 import {
   Select,
   SelectContent,
@@ -21,6 +22,7 @@ export function SettingCard({
   className,
   danger,
   id,
+  keywords,
 }: {
   title?: ReactNode
   caption?: ReactNode
@@ -28,10 +30,16 @@ export function SettingCard({
   className?: string
   danger?: boolean
   id?: string
+  /** 搜索同义词：卡片标题/内容里没有、但用户可能用来找这张卡的说法（如「深色模式」） */
+  keywords?: string
 }) {
   return (
     <section
       id={id}
+      // 设置搜索（SettingsSearch）按 DOM 建索引：卡片标题 + 同义词；标题是 ReactNode 时由搜索侧读 h3
+      data-sg-card
+      data-sg-title={typeof title === 'string' ? title : undefined}
+      data-sg-keywords={keywords}
       className={cn(
         'rounded-lg border bg-surface p-6 shadow-card',
         danger ? 'border-red bg-red-soft' : 'border-line',
@@ -62,12 +70,41 @@ export function SettingRow({
   className?: string
 }) {
   return (
-    <div className={cn('flex items-center justify-between gap-6 py-3', className)}>
+    // data-sg-row 是设置搜索的最小命中/跳转单元；data-sg-label 直接给搜索侧标题（非字符串 label 时回退读 DOM）
+    <div data-sg-row data-sg-label={typeof label === 'string' ? label : undefined} className={cn('flex items-center justify-between gap-6 py-3', className)}>
       <div className="min-w-0">
         <div className="text-md font-medium leading-[22px] text-ink-900">{label}</div>
         {hint && <div className="mt-0.5 text-sm leading-[18px] tracking-[0.02em] text-ink-400">{hint}</div>}
       </div>
       <div className="flex shrink-0 items-center gap-2">{children}</div>
+    </div>
+  )
+}
+
+/* ---------- DiagPanel：折叠的排查信息 ----------
+ * 界面默认只留「结论 + 数字」，链路版本 / 自检 / 最近一次失败原因这类现场事实
+ * 收进这里按需展开 —— 它们平时是噪音，出事时是唯一能定位的证据，不能删只能藏。
+ */
+export function DiagPanel({
+  label = '诊断信息',
+  children,
+}: {
+  label?: string
+  children: ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="mt-2.5 border-t border-line pt-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="inline-flex items-center gap-1 text-sm text-ink-400 transition-colors duration-150 hover:text-ink-700"
+      >
+        <ChevronRight size={13} className={cn('transition-transform duration-150', open && 'rotate-90')} />
+        {label}
+      </button>
+      {open && <div className="mt-1.5 flex flex-col gap-1">{children}</div>}
     </div>
   )
 }

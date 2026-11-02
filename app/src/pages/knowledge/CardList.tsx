@@ -9,6 +9,7 @@ import {
   FilePlus2,
   FileText,
   FolderOpen,
+  FolderUp,
   LayoutGrid,
   MessagesSquare,
   MoreHorizontal,
@@ -27,7 +28,6 @@ import { cn } from '@/lib/utils'
 import { relTime } from '@/lib/date'
 import { useNotePreview } from '@/hooks/useNotePreview'
 import EmptyState from '@/components/shared/EmptyState'
-import Kbd from '@/components/shared/Kbd'
 import { useUIStore } from '@/store/useUIStore'
 import {
   DropdownMenu,
@@ -70,6 +70,8 @@ interface CardListProps {
   onDelete: (id: string) => void
   /** 空态「新建知识卡」入口 */
   onNew: () => void
+  /** 导入本地文件（原先在页头右侧，去顶栏后下沉到本栏工具行） */
+  onImport: () => void
   /** 重新提炼（换提炼级别重跑 AI，覆盖卡片内容） */
   onReextract: (id: string) => void
   /** 新建卡片高亮闪烁 */
@@ -440,6 +442,7 @@ export default function CardList({
   onEdit,
   onDelete,
   onNew,
+  onImport,
   onReextract,
   flashId,
   viewKey = 'all',
@@ -475,8 +478,11 @@ export default function CardList({
 
   return (
     <div className="flex h-full w-full flex-col">
+      {/* 顶部工具区（对齐便签页 NoteListPanel：整块 p-3 + border-b，搜索行 34px，
+          第二行排序 / 显示模式 / 导入 / 新建 —— 导入与新建原先在页头右侧，去顶栏后下沉到这里） */}
+      <div className="shrink-0 border-b border-line p-3">
       {/* 搜索框（对齐便签页：34px、bg-base、聚焦紫描边） */}
-      <div className="flex items-center gap-2 px-3 pb-2 pt-2">
+      <div className="flex items-center gap-2">
         <div className="flex h-[34px] flex-1 items-center gap-2 rounded-sm border border-line bg-base px-2.5 transition-colors focus-within:border-ai-500">
           <Search size={14} className="shrink-0 text-ink-400" />
           <input
@@ -493,46 +499,17 @@ export default function CardList({
         </div>
       </div>
 
-      {/* 计数 + 显示模式切换 + 排序 */}
-      <div className="flex items-center justify-between px-3 pb-1.5">
-        <span className="text-sm text-ink-400">{cards.length} 个{mode === 'file' ? '文件' : '卡片'}</span>
-        <div className="flex items-center gap-1">
-          {/* 卡片 / 文件显示模式（手动切换，全局持久化） */}
-          <div className="mr-0.5 flex rounded-md bg-subtle p-0.5">
-            <button
-              type="button"
-              onClick={() => setMode('card')}
-              aria-pressed={mode === 'card'}
-              title="卡片模式"
-              className={cn(
-                'flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs font-medium transition-colors',
-                mode === 'card' ? 'bg-ai-500 text-white shadow-btn' : 'text-ink-500 hover:text-ink-900',
-              )}
-            >
-              <LayoutGrid size={12} />
-              卡片
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('file')}
-              aria-pressed={mode === 'file'}
-              title="文件模式"
-              className={cn(
-                'flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs font-medium transition-colors',
-                mode === 'file' ? 'bg-ai-500 text-white shadow-btn' : 'text-ink-500 hover:text-ink-900',
-              )}
-            >
-              <FolderOpen size={12} />
-              文件
-            </button>
-          </div>
+      {/* 行 2：计数 + 排序 / 显示模式 / 导入 / 新建（对齐便签页：排序在前，7px 按钮高度） */}
+      <div className="mt-2 flex items-center gap-1.5">
+        <span className="shrink-0 text-sm text-ink-400">{cards.length} 个{mode === 'file' ? '文件' : '卡片'}</span>
+        <div className="ml-auto flex min-w-0 items-center gap-1.5">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="flex h-6 items-center gap-1 rounded-sm px-1.5 text-sm text-ink-400 transition-colors hover:bg-subtle hover:text-ink-700"
+                className="flex h-7 shrink-0 items-center gap-1 rounded-sm px-1.5 text-sm text-ink-500 transition-colors hover:bg-subtle hover:text-ink-700"
               >
-                <ArrowDownUp size={12} />
+                <ArrowDownUp size={13} />
                 {sortBy === 'new' ? '最新优先' : '最早优先'}
               </button>
             </DropdownMenuTrigger>
@@ -554,8 +531,55 @@ export default function CardList({
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          {query && <Kbd className="h-5 text-xs">⌘K 全局搜索</Kbd>}
+          {/* 卡片 / 文件显示模式（icon-only：280px 栏宽要同时放下排序、导入、新建） */}
+          <div className="mr-0.5 flex rounded-md bg-subtle p-0.5">
+            <button
+              type="button"
+              onClick={() => setMode('card')}
+              aria-pressed={mode === 'card'}
+              title="卡片模式"
+              aria-label="卡片模式"
+              className={cn(
+                'flex h-6 w-6 items-center justify-center rounded-sm transition-colors',
+                mode === 'card' ? 'bg-ai-500 text-white shadow-btn' : 'text-ink-500 hover:text-ink-900',
+              )}
+            >
+              <LayoutGrid size={12} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('file')}
+              aria-pressed={mode === 'file'}
+              title="文件模式"
+              aria-label="文件模式"
+              className={cn(
+                'flex h-6 w-6 items-center justify-center rounded-sm transition-colors',
+                mode === 'file' ? 'bg-ai-500 text-white shadow-btn' : 'text-ink-500 hover:text-ink-900',
+              )}
+            >
+              <FolderOpen size={12} />
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={onImport}
+            aria-label="导入本地文件"
+            title="导入本地文件"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-ai-200 text-ai-600 transition-colors hover:bg-ai-50"
+          >
+            <FolderUp size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={onNew}
+            aria-label="新建知识卡"
+            title="新建知识卡"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-ai-500 text-white shadow-btn transition-colors hover:bg-ai-600"
+          >
+            <Plus size={15} />
+          </button>
         </div>
+      </div>
       </div>
 
       {/* 卡片/文件列表：切换分类时整体交叉淡入淡出（viewKey 变化）；行随滚动虚拟挂载 */}

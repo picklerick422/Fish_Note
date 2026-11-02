@@ -12,3 +12,17 @@ harmony/entry/src/main/resources/resfile/webapp/
 
 # 参考/调研下载的临时 HTML 页面
 reference/
+
+# 手机端已拆分独立仓库（https://github.com/picklerick422/FishNotePhone）
+FishNotePhone/
+
+# 调试/审计临时产物与大目录
+.am2/
+.tmp/
+.tmp-ui-audit/
+.verify-shots/
+_backups/
+_tmp/
+app/.npm-cache/
+app/.probe/
+app/.tmp/

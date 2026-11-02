@@ -57,8 +57,10 @@ export default function RefinePopover({
     if (provider.name === 'mock') return
     const ctrl = new AbortController()
     setSuggesting(true)
-    provider
-      .chat(
+    record(
+      'plan',
+      `AI 生成计划完善示例 · ${item.text}`,
+      provider.chat(
         [
           {
             role: 'system',
@@ -68,7 +70,9 @@ export default function RefinePopover({
           { role: 'user', content: item.note ? `${item.text}（备注：${item.note}）` : item.text },
         ],
         { signal: ctrl.signal },
-      )
+      ),
+      { kind: 'refine-suggestion' },
+    )
       .then((s) =>
         setSuggestion(
           s
@@ -82,7 +86,7 @@ export default function RefinePopover({
       })
       .finally(() => setSuggesting(false))
     return () => ctrl.abort()
-  }, [item.text, item.note])
+  }, [item.text, item.note, record])
 
   // 点击气泡外部关闭
   useClickOutside(boxRef, onClose)

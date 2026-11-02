@@ -1,3 +1,4 @@
+import { innerDelay } from '@/lib/motion'
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'react-router'
 import { usePageHeader } from '@/components/Layout'
@@ -58,21 +59,21 @@ export default function Stats() {
   return (
     <div className="grid grid-cols-12 gap-6">
       {/* R1 大数字卡 ×4 */}
-      <BigNumberCards rangeKey={rangeKey} range={range} baseDelay={0} />
+      <BigNumberCards rangeKey={rangeKey} range={range} baseDelay={innerDelay(0)} />
       {/* R2 年度热力图（不受时间范围影响） */}
-      <YearHeatmapCard baseDelay={0.1} />
+      <YearHeatmapCard baseDelay={innerDelay(1)} />
       {/* R3 趋势 + 分类 */}
-      <TrendChartCard range={range} baseDelay={0.2} />
-      <CategoryDonutCard baseDelay={0.26} />
+      <TrendChartCard range={range} baseDelay={innerDelay(2)} />
+      <CategoryDonutCard baseDelay={innerDelay(3)} />
       {/* R4 时段 + 标签 */}
-      <HourChartCard range={range} baseDelay={0.3} />
-      <TopTagsCard range={range} baseDelay={0.36} />
+      <HourChartCard range={range} baseDelay={innerDelay(3)} />
+      <TopTagsCard range={range} baseDelay={innerDelay(3)} />
       {/* R4-2 专注排行 */}
-      <FocusUsageCard range={range} baseDelay={0.38} />
+      <FocusUsageCard range={range} baseDelay={innerDelay(3)} />
       {/* R4-3 截屏时间线 */}
-      <CaptureTimelineCard range={range} baseDelay={0.42} />
+      <CaptureTimelineCard range={range} baseDelay={innerDelay(3)} />
       {/* R5 成就墙 */}
-      <AchievementWall baseDelay={0.4} />
+      <AchievementWall baseDelay={innerDelay(3)} />
     </div>
   )
 }

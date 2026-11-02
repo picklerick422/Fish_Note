@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, ChevronDown, ChevronUp, Clock, Calendar, Loader2, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, Clock, Loader2, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react'
 import type { PlanItem, PlanPriority, StudyPlanGroup } from '@/types'
 import { getAIProvider } from '@/ai'
 import { notify } from '@/lib/toast'
@@ -12,6 +12,7 @@ import { useAIReady } from '@/store/useSettingsStore'
 import { useRecordInteraction } from '@/hooks/useRecordInteraction'
 import { useClickOutside } from '@/hooks/use-click-outside'
 import { format } from 'date-fns'
+import DatePicker from '@/components/shared/DatePicker'
 import EmptyState from '@/components/shared/EmptyState'
 import RefinePopover from '@/pages/home/TodayPlanRefinePopover'
 import {
@@ -84,7 +85,7 @@ export default function PlanTab() {
         ai.generateStudyPlan({ currentScore, targetScore, examDate, weeklyHours }),
       )
       setStudyPlans(plans)
-      const title = `📋 IELTS 备考计划 ${format(new Date(), 'M月d日')}`
+      const title = `IELTS 备考计划 ${format(new Date(), 'M月d日')}`
       const allItems = plans.flatMap((g) => g.items)
       const contentMarkdown = studyPlanGroupsToMarkdown(plans)
       // 重新生成：覆盖今天的 IELTS 计划便签（更新正文与条目），避免首页重复堆积旧计划
@@ -248,17 +249,15 @@ function PlanConfigFields() {
         />
       </div>
       <div>
-        <FieldLabel htmlFor="plan-exam-date">考试日期</FieldLabel>
-        <div className="relative">
-          <Calendar size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
-          <input
-            id="plan-exam-date"
-            type="date"
-            value={examDate}
-            onChange={(e) => setProfile({ examDate: e.target.value })}
-            className={cn(fieldClass('brand', 'pl-9'), 'h-10')}
-          />
-        </div>
+        <FieldLabel>考试日期</FieldLabel>
+        {/* 日期换成站内自建日历：原生 input[type=date] 的面板不跟随深浅色主题 */}
+        <DatePicker
+          className="w-full"
+          value={examDate || undefined}
+          onChange={(v) => setProfile({ examDate: v })}
+          ariaLabel="考试日期"
+          triggerClassName={cn(fieldClass('brand'), 'h-10')}
+        />
       </div>
       <div>
         <FieldLabel>每周学习</FieldLabel>
@@ -431,13 +430,15 @@ function EditItemPopover({
         />
       </div>
       <div className="mt-3">
-        <FieldLabel htmlFor="item-due">到期日（可选，填了会出现在首页「今日计划」）</FieldLabel>
-        <input
-          id="item-due"
-          type="date"
-          value={dueDate}
-          onChange={(e) => setDueDate(e.target.value)}
-          className={cn(fieldClass('brand'), 'h-9 text-sm')}
+        <FieldLabel>到期日（可选，填了会出现在首页「今日计划」）</FieldLabel>
+        <DatePicker
+          className="w-full"
+          value={dueDate || undefined}
+          onChange={(v) => setDueDate(v)}
+          onClear={() => setDueDate('')}
+          placeholder="未设置"
+          ariaLabel="到期日"
+          triggerClassName={cn(fieldClass('brand'), 'h-9 text-sm')}
         />
       </div>
       <div className="mt-4 flex justify-end gap-2">
