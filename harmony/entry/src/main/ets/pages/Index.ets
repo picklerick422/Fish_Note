@@ -112,7 +112,7 @@ const WEREAD_SKILL_READ_TIMEOUT_MS = 30000
 async function saveToUserFile(context: common.Context, filename: string, base64: string): Promise<void> {
   try {
     // 先解码：非法 base64 直接失败，不拉起保存框、不残留空文件
-    const data = new util.Base64Helper().decodeSync(base64)
+    const data: Uint8Array = await new util.Base64Helper().decode(base64)
     const saverPicker = new picker.DocumentViewPicker(context)
     const opt = new picker.DocumentSaveOptions()
     opt.newFileNames = [filename]
@@ -120,11 +120,11 @@ async function saveToUserFile(context: common.Context, filename: string, base64:
     if (!uris || uris.length === 0) {
       return // 用户取消，非错误
     }
-    const file = fs.openSync(uris[0], fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC)
+    const file: fs.File = await fs.open(uris[0], fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC)
     try {
-      fs.writeSync(file.fd, data.buffer)
+      await fs.write(file.fd, data.buffer)
     } finally {
-      fs.closeSync(file)
+      await fs.close(file)
     }
     hilog.info(DOMAIN, TAG, 'saved %{public}s, %{public}d bytes', filename, data.length)
   } catch (e) {
